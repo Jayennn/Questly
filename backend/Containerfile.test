@@ -1,0 +1,41 @@
+# Reproducible backend test image.
+#
+# The backend imports django.contrib.gis, which requires the GDAL and GEOS
+# shared libraries on the host. Not every development machine has them, so the
+# test suite runs inside this image instead of depending on host packages.
+#
+# Build:  podman build -f Containerfile.test -t questly-backend-test .
+# Run:    podman run --rm --network host -v "$PWD:/app" -w /app questly-backend-test
+#
+# The interpreter is newer than the language target on purpose: `requires-python`
+# is >=3.12 and ruff/mypy target py312, so the image runs the code on the newest
+# CPython while the gates keep proving it stays valid on the 3.12 floor.
+FROM python:3.14-slim
+
+ENV PYTHONDONTWRITEBYTECODE=1 \
+    PYTHONUNBUFFERED=1 \
+    UV_LINK_MODE=copy \
+    UV_PROJECT_ENVIRONMENT=/opt/venv
+
+RUN apt-get update \
+    && apt-get install --no-install-recommends --yes \
+        binutils \
+        gdal-bin \
+        libgdal-dev \
+        libgeos-dev \
+        libproj-dev \
+    && rm -rf /var/lib/apt/lists/*
+
+# Pinned: an unpinned installer can resolve a new uv and change the lock
+# resolution of an image that is supposed to be reproducible.
+RUN pip install --no-cache-dir uv==0.13.5
+
+WORKDIR /app
+
+COPY pyproject.toml uv.lock ./
+RUN uv sync --locked --no-install-project
+
+ENV PATH="/opt/venv/bin:${PATH}" \
+    VIRTUAL_ENV=/opt/venv
+
+CMD ["python", "-m", "pytest", "-q"]

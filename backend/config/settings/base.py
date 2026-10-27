@@ -1,0 +1,171 @@
+"""Django settings for Questly's API foundation."""
+
+from datetime import timedelta
+from pathlib import Path
+
+import environ
+
+BASE_DIR = Path(__file__).resolve().parent.parent.parent
+
+env = environ.Env(
+    DJANGO_DEBUG=(bool, False),
+    DJANGO_ALLOWED_HOSTS=(
+        list,
+        ["localhost", "127.0.0.1", ".ngrok-free.app", ".ngrok.io"],
+    ),
+    DATABASE_URL=(str, "postgis://questly:questly-local-only@127.0.0.1:5432/questly"),
+    TEST_DATABASE_NAME=(str, "questly_test"),
+    ASSIGNMENT_START_GRACE_HOURS=(int, 2),
+    AUTO_RELEASE_ENABLED=(bool, True),
+    AUTO_RELEASE_HOURS=(int, 24),
+    KTP_RETENTION_POLICY=(str, "retain_after_decision"),
+    JWT_ACCESS_TTL_MINUTES=(int, 60),
+    JWT_REFRESH_TTL_DAYS=(int, 30),
+    IDEMPOTENCY_TTL_HOURS=(int, 24),
+    CURSOR_TTL_HOURS=(int, 24),
+    CACHE_URL=(str, ""),
+    REDIS_URL=(str, ""),
+    # The payment gateway. A sandbox secret is a placeholder in `.env.example`;
+    # a real one is never committed to version control.
+    XENDIT_SECRET_KEY=(str, ""),
+    XENDIT_WEBHOOK_TOKEN=(str, ""),
+    XENDIT_SANDBOX=(bool, True),
+    XENDIT_LIVE_SANDBOX=(bool, False),
+    WITHDRAWAL_SUBMIT_TIMEOUT_SECONDS=(int, 10),
+)
+environ.Env.read_env(BASE_DIR / ".env")
+
+SECRET_KEY = env("DJANGO_SECRET_KEY")
+DEBUG = env("DJANGO_DEBUG")
+ALLOWED_HOSTS = env("DJANGO_ALLOWED_HOSTS")
+
+INSTALLED_APPS = [
+    "django.contrib.auth",
+    "django.contrib.contenttypes",
+    "django.contrib.gis",
+    "rest_framework",
+    "apps.accounts",
+    "apps.wallet",
+    "apps.escrow",
+    "apps.quests",
+    "apps.chat",
+    "apps.gamification",
+    "apps.ratings",
+    "apps.reports",
+    "apps.notifications",
+    "apps.audit",
+]
+
+MIDDLEWARE = [
+    "django.middleware.security.SecurityMiddleware",
+    "config.middleware.RequestIdMiddleware",
+    "django.middleware.common.CommonMiddleware",
+    "django.middleware.clickjacking.XFrameOptionsMiddleware",
+]
+
+ROOT_URLCONF = "config.urls"
+WSGI_APPLICATION = "config.wsgi.application"
+ASGI_APPLICATION = "config.asgi.application"
+
+DATABASES = {
+    "default": {
+        **env.db("DATABASE_URL"),
+        "TEST": {"NAME": env("TEST_DATABASE_NAME")},
+    }
+}
+
+# Cache-backed state — the login lockout now, request throttling later — must be
+# shared across worker processes. Django's implicit default is per-process
+# locmem, which multiplies any limit by the worker count and is cleared by a
+# restart, so the backend is explicit and driven by one URL. CACHE_URL wins;
+# REDIS_URL is accepted as the shorter name production already sets. With
+# neither set, locmem is the documented single-process fallback. A redis:// URL
+# needs the `redis` client installed alongside it, which a deployment that sets
+# the URL already ships.
+CACHE_FALLBACK_URL = "locmemcache://questly-local"
+CACHE_URL = env("CACHE_URL") or env("REDIS_URL") or CACHE_FALLBACK_URL
+CACHES = {"default": env.cache("CACHE_URL", default=CACHE_URL)}
+
+REST_FRAMEWORK = {
+    "DEFAULT_AUTHENTICATION_CLASSES": ("apps.accounts.permissions.SessionAwareJWTAuthentication",),
+    "DEFAULT_PERMISSION_CLASSES": ("apps.accounts.permissions.AccountGate",),
+    "EXCEPTION_HANDLER": "config.exceptions.api_exception_handler",
+    # The API is JSON only. DRF's default renderer set includes the browsable
+    # HTML API, which would answer a browser with `text/html` and break that
+    # rule.
+    "DEFAULT_RENDERER_CLASSES": ("rest_framework.renderers.JSONRenderer",),
+    # The API has one representation, so the Accept header must not decide the
+    # response: DRF's default negotiator answers an unsatisfiable Accept with
+    # 406, a status the error catalogue does not define.
+    "DEFAULT_CONTENT_NEGOTIATION_CLASS": "config.negotiation.JSONOnlyContentNegotiation",
+}
+
+
+# The custom user model must be in place before any other app migrates.
+AUTH_USER_MODEL = "accounts.User"
+
+# Passwords are hashed with bcrypt using 12 rounds. Django's bcrypt hasher uses
+# 12 by default and never truncates silently, so the 72-byte limit is validated
+# at the API boundary instead.
+PASSWORD_HASHERS = [
+    "django.contrib.auth.hashers.BCryptSHA256PasswordHasher",
+]
+
+# Token lifetimes and claims. `SIGNING_KEY` is not set here: simplejwt defaults
+# it to `settings.SECRET_KEY`, so restating it would pin the key at import time
+# and defeat any later override (such as the test settings generating their own).
+ACCESS_TOKEN_TTL = timedelta(minutes=env("JWT_ACCESS_TTL_MINUTES"))
+REFRESH_TOKEN_TTL = timedelta(days=env("JWT_REFRESH_TTL_DAYS"))
+
+SIMPLE_JWT = {
+    "ACCESS_TOKEN_LIFETIME": ACCESS_TOKEN_TTL,
+    "REFRESH_TOKEN_LIFETIME": REFRESH_TOKEN_TTL,
+    "ALGORITHM": "HS256",
+    "USER_ID_FIELD": "id",
+    "USER_ID_CLAIM": "sub",
+    "AUTH_TOKEN_CLASSES": ("rest_framework_simplejwt.tokens.AccessToken",),
+}
+
+LANGUAGE_CODE = "en-us"
+TIME_ZONE = "UTC"
+USE_I18N = True
+USE_TZ = True
+
+DEFAULT_AUTO_FIELD = "django.db.models.BigAutoField"
+
+ASSIGNMENT_START_GRACE_HOURS = env("ASSIGNMENT_START_GRACE_HOURS")
+AUTO_RELEASE_ENABLED = env("AUTO_RELEASE_ENABLED")
+AUTO_RELEASE_HOURS = env("AUTO_RELEASE_HOURS")
+KTP_RETENTION_POLICY = env("KTP_RETENTION_POLICY")
+IDEMPOTENCY_TTL_HOURS = env("IDEMPOTENCY_TTL_HOURS")
+CURSOR_TTL_HOURS = env("CURSOR_TTL_HOURS")
+XENDIT_SECRET_KEY = env("XENDIT_SECRET_KEY")
+XENDIT_WEBHOOK_TOKEN = env("XENDIT_WEBHOOK_TOKEN", default="")
+XENDIT_SANDBOX = env("XENDIT_SANDBOX")
+XENDIT_LIVE_SANDBOX = env("XENDIT_LIVE_SANDBOX", default=False)
+WITHDRAWAL_SUBMIT_TIMEOUT_SECONDS = env("WITHDRAWAL_SUBMIT_TIMEOUT_SECONDS")
+
+# The XP threshold table is configuration rather than an inline literal in logic,
+# so a later revision is a configuration change rather than a schema change.
+# `level` is the highest threshold reached and `xp_to_next_level` is the next
+# threshold minus the earned XP, or null at the top configured level.
+LEVEL_XP_THRESHOLDS = {
+    1: 0,
+    2: 30,
+    3: 80,
+    4: 150,
+    5: 250,
+    6: 400,
+    7: 600,
+    8: 850,
+    9: 1150,
+    10: 1500,
+}
+
+AWS_S3_ENDPOINT_URL = env("AWS_S3_ENDPOINT_URL", default="http://127.0.0.1:9000")
+AWS_ACCESS_KEY_ID = env("AWS_ACCESS_KEY_ID", default="local-development-only")
+AWS_SECRET_ACCESS_KEY = env("AWS_SECRET_ACCESS_KEY", default="local-development-only")
+AWS_STORAGE_BUCKET_NAME = env("AWS_STORAGE_BUCKET_NAME", default="questly-private")
+AWS_S3_REGION_NAME = env("AWS_S3_REGION_NAME", default="us-east-1")
+AWS_S3_USE_SSL = env("AWS_S3_USE_SSL", default=False)
+AWS_QUERYSTRING_AUTH = env("AWS_QUERYSTRING_AUTH", default=True)

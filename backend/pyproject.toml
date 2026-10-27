@@ -1,0 +1,61 @@
+[project]
+name = "questly-backend"
+version = "0.0.0"
+description = "Questly API development baseline"
+readme = "../README.md"
+requires-python = ">=3.12,<4.0"
+dependencies = [
+    "Django==6.0.9",
+    "django-environ==0.14.0",
+    "djangorestframework==3.18.3",
+    "djangorestframework-simplejwt==5.5.1",
+    "psycopg[binary]==3.3.6",
+    "bcrypt==5.0.0",
+]
+
+[dependency-groups]
+dev = [
+    "django-stubs==5.2.9",
+    "djangorestframework-stubs==3.16.9",
+    "mypy==2.4.0",
+    "pytest==9.1.1",
+    "pytest-django==4.14.0",
+    "ruff==0.17.2",
+]
+
+[tool.uv]
+package = false
+
+[tool.ruff]
+target-version = "py312"
+line-length = 100
+extend-exclude = [".venv", "migrations"]
+
+[tool.ruff.lint]
+# `E501` enforces the configured line length. The formatter cannot split a long
+# docstring or comment, so without this rule such a line passes both `format`
+# and `lint` while breaking the width every other module keeps to.
+select = ["B", "E4", "E501", "E7", "E9", "F", "I", "UP"]
+
+[tool.ruff.lint.isort]
+known-first-party = ["apps", "config", "tests"]
+
+[tool.ruff.format]
+quote-style = "double"
+indent-style = "space"
+line-ending = "lf"
+skip-magic-trailing-comma = false
+
+[tool.mypy]
+python_version = "3.12"
+strict = true
+show_error_codes = true
+plugins = ["mypy_django_plugin.main"]
+exclude = "(^|/)(\\.venv|migrations)/"
+
+[tool.django-stubs]
+django_settings_module = "config.settings.test"
+
+[[tool.mypy.overrides]]
+module = ["django.*", "rest_framework.*", "rest_framework_simplejwt.*", "environ"]
+ignore_missing_imports = true
