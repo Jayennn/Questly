@@ -1,0 +1,82 @@
+# AGENTS.md
+
+Questly is a paid, hyperlocal quest board for a campus MVP. A Quest Giver publishes a task with the money already held in escrow, an Adventurer performs it, the Quest Giver confirms, and the platform releases the funds minus a 10 percent commission.
+
+## Layout and stack
+
+| Path | Stack | Package manager / runner | Current state |
+|---|---|---|---|
+| `backend/` | Python 3.12+ (3.14), Django 6.0, DRF, GeoDjango + PostGIS | `uv` (`uv.lock`), containerized checks via `podman` (`Makefile`) | Tasks 1–9 implemented (`accounts`, `audit`, `wallet`, `escrow`; tests passing via `make container-test`) |
+| `admin/` | React 19, Vite, TypeScript | `npm` (`package-lock.json`) | Buildable shell (Task 1–2); feature work is Task 19 |
+| `mobile/` | React Native, Expo, TypeScript | `npm` (`package-lock.json`) | Buildable shell (Task 1–2); feature work is Task 20 |
+| `bruno/` | OpenCollection YAML (`@usebruno/cli`) | `bru run --env local` | Covers live Phase 0–2 endpoints (`/api/health`, `E-01..E-04`, `E-11`, `E-13..E-20`, `E-62`) |
+| `docs/` | Markdown + Mermaid | — | Authoritative design (`docs/README.md` maps each concern to its file) |
+| `docker-compose.yml` | PostgreSQL 17 + PostGIS 3.5, MinIO | `docker compose` / `podman` | Local database (`127.0.0.1:5432`, or `55432` for container tests) and private S3 bucket |
+
+## Implementation boundary
+
+- **Implemented (`docs/plan.md` Tasks 1–9):** repository layout, quality gates, 10 bounded Django apps, JWT authentication + session revocation + account/verification gates (`E-01..E-04`, `E-11`, `E-13`, `/api/health`), `seed_admin` management command, error catalogue (`§20` verified against `docs/api-contract.md`), cursor/page pagination, `IdempotencyRecord`, `UserVerification` and append-only `AuditLog` models, double-entry ledger (`Wallet`, `LedgerAccount`, `LedgerTransaction`, `LedgerEntry`), `EscrowHold` and `Withdrawal` state machine/reconciliation services, and `XenditSandbox` webhook adapters (`E-20`, `E-62`), wallet read/top-up/withdrawal endpoints (`E-14..E-19`). Every route is mounted under one `/api/` prefix in `config/urls.py`; apps declare paths relative to it, without a trailing slash.
+- **Pending (`docs/plan.md` Tasks 10–24):** quest/location/application models and endpoints, centralized quest state machine (`T1–T14`), Guild spatial queries, S3 presigned URLs and moderation, chat polling, ratings/XP/Trust Score, reports and Admin moderation endpoints, notifications, scheduled jobs, Admin SPA features, mobile features, full acceptance suites, and deployment config.
+
+## Quality gates
+
+Run from `backend/` (uses `podman` and `Containerfile.test` because Fedora host lacks system GDAL/GEOS libraries; expects PostGIS on `127.0.0.1:55432`):
+
+```bash
+make container-test       # pytest -q (mounts repo at /repo so contract-consistency tests run)
+make container-lint       # ruff check .
+make container-typecheck  # mypy apps config tests
+make format-check         # uv run ruff format --check .
+```
+
+Frontend checks:
+- `admin/`: `npm run lint && npm run typecheck && npm run build`
+- `mobile/`: `npm run lint && npm run typecheck && npm run build && npx expo-doctor`
+
+## Where the truth lives
+
+One fact, one file. Start at [`docs/README.md`](docs/README.md). If a document needs a rule that belongs somewhere else, link to that file rather than copying it.
+
+## Rules that hold for every task
+
+1. **Money is conserved.** Every ledger transaction has equal debits and credits. No operation may create or destroy value.
+2. **Balances are derived, never stored.** `WALLET` has no balance column; sum `LEDGER_ENTRY` via `apps.wallet.ledger.SIGNED_AMOUNT`.
+3. **`account_status` outranks `verification_status`.** A suspended or banned account cannot transact even when verified.
+4. **No code sets a quest status directly.** Every status change is a named transition in `docs/lifecycle.md`, and the transition owns its escrow effect.
+5. **Identity documents are KTP only, and they are retained.** Never add KTM, and never add a purge that runs when a verification decision is recorded.
+6. **A locked value changes only in `docs/decisions.md` first**, with a revision entry. Changing it in code or in another document first is a defect.
+7. **Mutating endpoints carry an idempotency key.** A retried publish, top-up, or withdrawal must not double-post.
+8. **No secrets in the repository.** `backend/.env.example` carries placeholders only; `XENDIT_SECRET_KEY` must be non-empty at runtime or `XenditSandbox` refuses to construct.
+9. **Documents in `docs/` are written in English, without emoji.** Repository-facing prose is English.
+10. **Every function, method, and class carries a self-contained docstring explaining its purpose — never section numbers or task IDs.** Document what the function does, what domain invariants it enforces, and why it exists in plain language. Never cite build-plan tasks (`Task 7`), document filenames or section numbers (`§3.12`, `api-contract.md §3.5`, `lifecycle.md §5.2.1`, `ERD View 2`, `AGENTS.md rule 8`), endpoint codes (`E-01`, `E-16`), or review IDs (`R-03`, `D-8`) in code comments or docstrings — code documentation must explain the behavior directly without forcing the reader to look up external numbering.
+11. **Every implementation and review task runs `thermo-nuclear-code-quality-review`.** The skill has `disable-model-invocation: true`, so the operator triggers it at review time. A task is not complete until it passes that review; a green test suite alone is not approval.
+
+## Completion report
+
+When finishing a task, summarize:
+
+1. **What changed and why.**
+2. **Important implementation decisions and trade-offs.**
+3. **Tests and verification commands actually executed.**
+4. **Any remaining limitations, risks, or follow-up work.**
+
+## Decided — do not re-litigate
+
+| Decision | Value | Why it settled |
+|---|---|---|
+| Backend stack | Django plus Django REST Framework, API only | PostGIS queries and the escrow transaction protocol are most mature here. Elysia on Bun and FastAPI were evaluated and rejected |
+| Admin interface | React with Vite and TypeScript; `django.contrib.admin` is not enabled | All Admin features are served by the same API. The first Admin is promoted via `python manage.py seed_admin <email>`, never over HTTP |
+| Payment gateway | Xendit sandbox (`XenditSandbox` in `apps/wallet/providers/xendit.py`) | Chosen over Midtrans because Adventurer withdrawal (`E-18`) requires third-party disbursement and Xendit sandbox ships a pre-funded test balance |
+| Review gate | `thermo-nuclear-code-quality-review` on every implementation and review task | Enforces structural simplicity, 1k-line file ceiling, and zero ad-hoc spaghetti branching |
+| Search radius | 2 km | MVP justification, not the long-term vision |
+| Commission | 10 percent | Locked |
+| Auto-release | Enabled, 24 hours after Completed | Confirmed by the academic supervisor |
+| Assignment start grace | 2 hours after `start_by`, not overridable by the Quest Giver | Covers one class block plus travel while bounding how long a Quest Giver waits |
+| Real-time transport | Short-interval polling | WebSocket is out of MVP scope |
+| Push | Expo Push, not raw FCM | Diagrams and contract aligned |
+| Testing seams | Two: the HTTP API, and the escrow service layer | An HTTP `200` cannot prove the ledger balanced |
+
+## Known-stale
+
+- `..` (the parent `IPPL/` folder) still holds the pre-split monolith documents under `IPPL/docs/` and `IPPL/tugas/`. Do not edit them; `questly/docs/` is the active documentation root.
+- Diagram sources live in `IPPL/diagram/`. Exported PNGs are regenerated from `.puml` whenever a source changes.

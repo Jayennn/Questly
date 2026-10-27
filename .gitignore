@@ -1,0 +1,44 @@
+# Secrets and local environment
+.env
+.env.*
+!.env.example
+**/.env
+**/.env.*
+!**/.env.example
+*.pem
+*.key
+
+# Python
+.venv/
+**/.venv/
+__pycache__/
+*.py[cod]
+.pytest_cache/
+.mypy_cache/
+.ruff_cache/
+.coverage
+htmlcov/
+
+# JavaScript and generated dependencies
+node_modules/
+**/node_modules/
+
+# Builds and application artifacts
+dist/
+**/dist/
+build/
+**/build/
+.expo/
+**/.expo/
+.expo-shared/
+**/.expo-shared/
+web-build/
+coverage/
+*.tsbuildinfo
+
+# Logs, databases, and editor/OS files
+*.log
+*.sqlite3
+.DS_Store
+.idea/
+.vscode/
