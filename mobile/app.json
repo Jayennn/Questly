@@ -1,0 +1,17 @@
+{
+  "expo": {
+    "name": "Questly",
+    "slug": "questly",
+    "version": "0.0.0",
+    "orientation": "portrait",
+    "userInterfaceStyle": "light",
+    "newArchEnabled": true,
+    "platforms": ["android", "ios"],
+    "ios": {
+      "bundleIdentifier": "com.questly.app"
+    },
+    "android": {
+      "package": "com.questly.app"
+    }
+  }
+}
