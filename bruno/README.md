@@ -1,0 +1,123 @@
+# Questly API — Bruno collection
+
+An [OpenCollection](https://docs.usebruno.com/opencollection-yaml/overview) YAML
+collection (`opencollection.yml` + `<folder>/folder.yml` + one `.yml` per request),
+not the older `.bru` format. Open it with **Bruno → Open Collection**, or run it
+headlessly with the CLI.
+
+It documents **the endpoints that exist**: Phase 0–2 of `docs/plan.md`. Everything
+else in `docs/api-contract.md` (quests, applications, chat, notifications,
+moderation, Admin) is spec-only and would answer 404, so it is deliberately not
+here.
+
+| Request | Endpoint | Auth |
+|---|---|---|
+| `system/Health Check` | `GET /api/health` | none |
+| `auth/Register` | `POST /api/auth/register` (E-01) | none |
+| `auth/Log In` | `POST /api/auth/login` (E-02) | none |
+| `auth/Refresh Tokens` | `POST /api/auth/refresh` (E-03) | refresh token in body |
+| `users/Read My Profile` | `GET /api/users/me` (E-11) | bearer |
+| `users/Read Public Profile` | `GET /api/users/{id}` (E-13) | bearer |
+| `wallet/Read My Wallet` | `GET /api/wallet` (E-14) | bearer |
+| `wallet/Read My Wallet Ledger` | `GET /api/wallet/transactions` (E-15) | bearer |
+| `wallet/Request Top-up` | `POST /api/wallet/topup` (E-16) | bearer + `Idempotency-Key` |
+| `wallet/Read Top-up Payment` | `GET /api/wallet/topup/{id}` (E-17) | bearer |
+| `wallet/Request Withdrawal` | `POST /api/wallet/withdraw` (E-18) | bearer + `Idempotency-Key` |
+| `wallet/Read My Withdrawals` | `GET /api/wallet/withdrawals` (E-19) | bearer |
+| `payments/Top-up Callback` | `POST /api/payments/webhook` (E-20) | HMAC signature |
+| `payments/Payout Callback` | `POST /api/payments/payout-webhook` (E-62) | HMAC signature |
+| `session/Log Out` | `POST /api/auth/logout` (E-04) | bearer |
+
+## Running it
+
+Start the backend first:
+
+```bash
+cd backend
+podman run -d --name questly-dev --userns=keep-id --security-opt label=disable \
+  --network host -v "$(pwd)/..:/repo" -w /repo/backend -e HOME=/tmp \
+  -e DJANGO_SECRET_KEY=dev-only-secret \
+  -e DATABASE_URL=postgis://questly:<password>@127.0.0.1:55432/questly \
+  -e XENDIT_SECRET_KEY=bruno-demo-webhook-secret \
+  questly-backend-test python manage.py runserver 0.0.0.0:8000 --noreload
+```
+
+Then, from this directory:
+
+```bash
+npm i -g @usebruno/cli     # once
+bru run --env local
+```
+
+`XENDIT_SECRET_KEY` **must** equal the environment's `webhookSecret`, or the two
+callback requests answer `400 INVALID_SIGNATURE`. That is the endpoint working as
+documented, not a broken request.
+
+### Run order matters
+
+A full `bru run` executes folders by `seq`: `system` (1) → `auth` (2) →
+`users` (3) → `wallet` (4) → `payments` (5) → `session` (9). Folder `seq` starts
+at 1: Bruno treats `seq: 0` as unset and runs that folder last. `session/Log Out` is last on purpose — it revokes
+the token every authenticated request before it uses.
+
+Individual requests can be run from the app in any order once `auth/Register` has
+populated `accessToken`.
+
+## The variables that are not obvious
+
+| Variable | Why it matters |
+|---|---|
+| `webhookSecret` | Signs the two callbacks. Must match `XENDIT_SECRET_KEY`. |
+| `gatewayReference` | Default is a **well-formed reference that matches nothing** — that is what produces the documented `202 unknown_reference` row. An empty value is rejected as a malformed callback (400) before the unknown-reference logic is reached. |
+| `providerReference` | Same reasoning for the payout callback. |
+| `otherUserId` | `users/Read Public Profile` answers `404` while this is empty, which **is** §6.3: it returns 404 for the caller's own id too. Set it to a second account's id to see the 200 body. |
+
+`auth/Register` generates `email`, `phone` and `password` per run, because email
+and phone are unique identifiers — a fixed literal would make the collection pass
+exactly once and then answer `409` forever.
+
+## Seeing the `applied` paths
+
+Both callbacks default to the reconciliation rows because neither has a reference
+to match. To see a credit you need a pending payment. `wallet/Request Top-up`
+creates one and stores its `gatewayReference`, but only for a **verified**
+account — a freshly registered one gets `403 ACCOUNT_NOT_VERIFIED`. For a quick
+demo without the verification flow, seed one in the Django shell:
+
+```bash
+podman exec -w /repo/backend -e PYTHONPATH=/repo/backend questly-dev \
+  python manage.py shell -c "
+from django.contrib.auth import get_user_model
+from apps.wallet.providers.xendit import XenditSandbox
+from apps.wallet.services import request_top_up
+u = get_user_model().objects.get(email='<the email Register used>')
+t = request_top_up(user=u, amount=50000, payment_method='qris',
+                   provider=XenditSandbox(secret='bruno-demo-webhook-secret'))
+print(t.payment.gateway_reference)"
+```
+
+Then override the variable for one run:
+
+```bash
+bru run payments/ --env local --env-var gatewayReference=gw:<the printed uuid>
+```
+
+The callback then answers `200 {"status":"applied","settlement":"settled"}` and the
+wallet is credited. Running it again answers `duplicate`, which is §8.2 rule 1 and
+is why the request's tests accept both 200 bodies.
+
+## Two things about signing that are easy to get wrong
+
+Both were settled by running the CLI, not by reading documentation.
+
+1. **`require("crypto")` does not work.** Bruno 4.3.0's sandbox answers
+   `Cannot find module crypto`, and the `crypto` global has neither `createHmac`
+   nor `subtle`. Use `require("crypto-js")`, which is bundled.
+2. **`req.getBody()` cannot be signed.** It returns the body as a *parsed object
+   before variables are substituted* (`[object Object]` for a JSON body), so a MAC
+   over it never matches the bytes sent. The callbacks therefore build their body
+   with `bru.interpolate(...)`, send it with `req.setBody(...)`, and sign that same
+   string — signing exactly what goes on the wire.
+
+Also: `bru.getVar()` does not read environment variables. Settings come from
+`bru.getEnvVar()`; `bru.setVar()` is for runtime values captured during a run.

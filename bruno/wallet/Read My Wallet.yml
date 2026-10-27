@@ -1,0 +1,48 @@
+info:
+  name: Read My Wallet
+  type: http
+  seq: 1
+  tags:
+    - smoke
+    - wallet
+
+http:
+  method: GET
+  url: "{{baseUrl}}/api/wallet"
+  auth:
+    type: bearer
+    token: "{{accessToken}}"
+
+runtime:
+  scripts:
+    - type: tests
+      code: |-
+        test("returns 200", function () {
+          expect(res.getStatus()).to.equal(200);
+        });
+        test("reports derived balances and ledger sequence windows", function () {
+          const body = res.getBody();
+          expect(body.currency).to.equal("IDR");
+          expect(body.available_balance).to.be.a("number");
+          expect(body.held_balance).to.be.a("number");
+          expect(body.total_balance).to.equal(body.available_balance + body.held_balance);
+          expect(body.clearing_balance).to.be.a("number");
+          expect(body.available_ledger_range).to.be.an("object");
+          expect(body.held_ledger_range).to.be.an("object");
+          expect(body.held_breakdown).to.be.an("array");
+        });
+
+docs: |-
+  E-14 Read my wallet. §7.1. Authenticated (including suspended accounts).
+
+  Derives `available_balance`, `held_balance`, `total_balance` and
+  `clearing_balance` directly from the double-entry ledger, accompanied by the
+  sequence windows (`available_ledger_range`, `held_ledger_range`) and the
+  per-quest `held_breakdown`.
+
+settings:
+  encodeUrl: true
+  timeout: 0
+  followRedirects: true
+  maxRedirects: 5
+  forwardAuthorizationHeader: false

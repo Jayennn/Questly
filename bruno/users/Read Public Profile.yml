@@ -1,0 +1,57 @@
+info:
+  name: Read Public Profile
+  type: http
+  seq: 2
+
+http:
+  method: GET
+  url: "{{baseUrl}}/api/users/:id"
+  params:
+    - name: id
+      value: "{{otherUserId}}"
+      type: path
+      description: >-
+        Another account's id. Left unset by default, which produces the
+        documented 404 — see the docs block.
+  auth:
+    type: bearer
+    token: "{{accessToken}}"
+
+runtime:
+  scripts:
+    - type: tests
+      code: |-
+        test("a profile that is absent answers 404, never a 401 or a 500", function () {
+          expect(res.getStatus()).to.equal(404);
+        });
+        test("the envelope names the code, and the body leaks nothing about the target", function () {
+          const body = res.getBody();
+          expect(body.error.code).to.equal("RESOURCE_NOT_FOUND");
+          expect(body.error.details).to.equal(null);
+        });
+
+docs: |-
+  Read another user's public profile (`GET /api/users/:id`). Authenticated.
+  Read-only view used when inspecting quest applicants or filing a report.
+
+  Deliberately absent, and this is the point of the endpoint: `email`,
+  `phone_number`, `account_status`, `verification_status`, wallet figures, and any
+  location. The 200 body carries `full_name`, `photo_url`, `level`,
+  `trust_score`, `completion_rate`, `completed_quests`, `badges`, and
+  `member_since`, and nothing else.
+
+  THE 404 IS THE DEFAULT HERE, AND IT IS CORRECT. This endpoint answers 404 for
+  an id that does not exist AND for the caller's own id — use `GET /api/users/me`
+  for your own profile. With `otherUserId` unset the request demonstrates that
+  rule.
+
+  To see the 200 body, put another account's id into the environment's
+  `otherUserId` (Users → the profile id from a second registration), then this
+  request returns their public profile instead.
+
+settings:
+  encodeUrl: true
+  timeout: 0
+  followRedirects: true
+  maxRedirects: 5
+  forwardAuthorizationHeader: false

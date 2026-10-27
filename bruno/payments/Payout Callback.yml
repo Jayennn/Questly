@@ -1,0 +1,116 @@
+info:
+  name: Payout Callback
+  type: http
+  seq: 2
+  tags:
+    - webhook
+
+http:
+  method: POST
+  url: "{{baseUrl}}/api/payments/payout-webhook"
+  headers:
+    - name: Content-Type
+      value: application/json
+  body:
+    type: text
+    data: "{{signedBody}}"
+
+runtime:
+  scripts:
+    - type: before-request
+      code: |-
+        const CryptoJS = require("crypto-js");
+
+        // Built here and signed here, for the reason spelled out in Top-up
+        // Callback: a signature must cover the bytes actually sent, and
+        // `req.getBody()` cannot give them to you.
+        bru.setVar("eventId", "evt-" + Date.now() + "-" + Math.floor(Math.random() * 1000));
+        const body = bru.interpolate(
+          '{"event_id":"{{eventId}}",' +
+          '"event_type":"payout.rejected",' +
+          '"provider_reference":"{{providerReference}}",' +
+          '"transaction_status":"rejected"}'
+        );
+        req.setBody(body);
+
+        const ts = Math.floor(Date.now() / 1000).toString();
+        const secret = bru.getEnvVar("webhookSecret");
+        const signature = CryptoJS.HmacSHA256(ts + "." + body, secret).toString(CryptoJS.enc.Hex);
+        req.setHeader("X-Callback-Timestamp", ts);
+        req.setHeader("X-Callback-Signature", signature);
+
+        console.log("signed body: " + body);
+    - type: tests
+      code: |-
+        // Same two-row shape as the top-up callback: an unmatched reference is
+        // queued (202), a real submitted withdrawal resolves (200). A rejection
+        // answers `applied` with `settlement: unsettled` — the funds came back, so
+        // `settled` would be a lie.
+        const status = res.getStatus();
+        const body = res.getBody();
+
+        test("answers one of the two documented rows, and nothing else", function () {
+          expect([200, 202]).to.include(status);
+        });
+
+        test("202 means queued by reference, because nothing matched", function () {
+          if (status !== 202) return;
+          expect(body).to.eql({
+            status: "accepted",
+            settlement: "reconciling",
+            reason: "unknown_reference"
+          });
+        });
+
+        test("200 means the reversal was applied, and never claims settlement", function () {
+          if (status !== 200) return;
+          const legal = [
+            { status: "applied", settlement: "unsettled" },
+            { status: "duplicate", settlement: "unsettled" }
+          ];
+          expect(legal.some((r) => JSON.stringify(r) === JSON.stringify(body))).to.equal(true);
+        });
+
+docs: |-
+  Receive a payout webhook callback (`POST /api/payments/payout-webhook`).
+  Provider-authenticated via HMAC signature; no user bearer token.
+
+  Uses the same signed webhook envelope as the top-up callback, with
+  `event_type` in `payout.settled`, `payout.failed`, or `payout.rejected`, and
+  `provider_reference` in place of `gateway_reference`.
+
+  WHY THE DEFAULT ANSWER IS 202: `providerReference` defaults to a synthetic
+  reference that matches no stored `WITHDRAWAL`, so the event is recorded and
+  queued for reconciliation.
+
+  TO SEE a resolved payout, set `providerReference` to a submitted withdrawal's
+  reference. The payout state transition rules are:
+
+    settled            submitted or unknown -> settled.
+                       Journal: debit WITHDRAWAL_CLEARING, credit EXTERNAL_GATEWAY.
+    rejected / failed  submitted or unknown -> failed.
+                       Journal: debit WITHDRAWAL_CLEARING, credit USER_AVAILABLE —
+                       the funds return to the customer.
+    pending            No change; the event is recorded.
+
+  And the two rules that matter most:
+    1. A terminal callback on an already terminal withdrawal is `200 duplicate`
+       and posts nothing.
+    2. A settlement for a withdrawal already `failed` — or a failure for one
+       already `settled` — is a provider contradiction. It is recorded, the row is
+       NOT moved, and a `payment_reconciliation_required` escalation is opened,
+       because either the payout happened twice or the local reversal was wrong.
+
+  `settled` is reserved for money actually leaving the platform. A rejection
+  answers `applied` with `settlement: unsettled`, because the funds came back.
+
+  This endpoint handles asynchronous provider callbacks for withdrawals; when no
+  callback arrives after a timeout, an Admin reconciles the `unknown` withdrawal
+  through the manual reconciliation endpoint.
+
+settings:
+  encodeUrl: true
+  timeout: 0
+  followRedirects: true
+  maxRedirects: 5
+  forwardAuthorizationHeader: false

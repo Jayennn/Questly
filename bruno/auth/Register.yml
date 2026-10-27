@@ -1,0 +1,90 @@
+info:
+  name: Register
+  type: http
+  seq: 1
+  tags:
+    - smoke
+
+http:
+  method: POST
+  url: "{{baseUrl}}/api/auth/register"
+  body:
+    type: json
+    data: |-
+      {
+        "email": "{{email}}",
+        "phone_number": "{{phone}}",
+        "password": "{{password}}",
+        "full_name": "Rani Puspita"
+      }
+
+runtime:
+  scripts:
+    - type: before-request
+      code: |-
+        // Email and phone are account identifiers and must be unique, so a fixed
+        // literal makes this request pass exactly once. Generating them per run
+        // keeps the collection re-runnable instead of leaving a 409 behind.
+        const tail = String(Date.now()).slice(-8) + String(Math.floor(Math.random() * 90) + 10);
+        bru.setVar("email", "adventurer." + tail + "@example.com");
+        bru.setVar("phone", "+62811" + tail);
+        bru.setVar("password", "Questly123");
+    - type: after-response
+      code: |-
+        const body = res.getBody();
+        if (body && body.access_token) {
+          bru.setVar("accessToken", body.access_token);
+          bru.setVar("refreshToken", body.refresh_token);
+        }
+        if (body && body.user && body.user.id) {
+          bru.setVar("userId", body.user.id);
+        }
+    - type: tests
+      code: |-
+        test("returns 201", function () {
+          expect(res.getStatus()).to.equal(201);
+        });
+        test("the account starts active, unverified, level 1", function () {
+          const user = res.getBody().user;
+          expect(user.account_status).to.equal("active");
+          expect(user.verification_status).to.equal("unverified");
+          expect(user.level).to.equal(1);
+          expect(user.xp).to.equal(0);
+        });
+        test("a wallet exists and its balance is zero, not absent", function () {
+          const wallet = res.getBody().wallet;
+          expect(wallet.available_balance).to.equal(0);
+          expect(wallet.currency).to.equal("IDR");
+        });
+        test("tokens are issued, so login is not required first", function () {
+          expect(res.getBody().access_token).to.be.a("string");
+          expect(res.getBody().refresh_token).to.be.a("string");
+          expect(res.getBody().token_type).to.equal("Bearer");
+        });
+        test("the tokens were captured for the requests that need them", function () {
+          expect(bru.getVar("accessToken")).to.be.a("string");
+          expect(bru.getVar("accessToken").length).to.be.above(20);
+          expect(bru.getVar("userId")).to.be.a("string");
+        });
+
+docs: |-
+  Register a new user account (`POST /api/auth/register`). Public.
+
+  Creates the account, its wallet, its USER_AVAILABLE ledger account, and its
+  gamification row in one transaction, then issues both access and refresh
+  tokens.
+
+  Generates `email` and `phone` per run because both are unique identifiers.
+  Captures `accessToken`, `refreshToken`, and `userId` for the requests that
+  need them — run this before anything authenticated.
+
+  Expected: 201 with a `user` object, a `wallet` object, and both tokens.
+  Errors: 400 VALIDATION_ERROR, 409 EMAIL_ALREADY_REGISTERED,
+  409 PHONE_ALREADY_REGISTERED, 429 RATE_LIMITED.
+
+settings:
+  encodeUrl: true
+  timeout: 0
+  followRedirects: true
+  maxRedirects: 5
+  forwardAuthorizationHeader: false

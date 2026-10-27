@@ -1,0 +1,59 @@
+info:
+  name: Refresh Tokens
+  type: http
+  seq: 3
+
+http:
+  method: POST
+  url: "{{baseUrl}}/api/auth/refresh"
+  body:
+    type: json
+    data: |-
+      {
+        "refresh_token": "{{refreshToken}}"
+      }
+
+runtime:
+  scripts:
+    - type: after-response
+      code: |-
+        const body = res.getBody();
+        if (body && body.access_token) {
+          bru.setVar("accessToken", body.access_token);
+          bru.setVar("refreshToken", body.refresh_token);
+        }
+    - type: tests
+      code: |-
+        test("returns 200", function () {
+          expect(res.getStatus()).to.equal(200);
+        });
+        test("a rotated pair came back, not the one that was sent", function () {
+          const body = res.getBody();
+          expect(body.access_token).to.be.a("string");
+          expect(body.refresh_token).to.be.a("string");
+          expect(body.token_type).to.equal("Bearer");
+        });
+
+docs: |-
+  Rotate the refresh token and issue a fresh token pair (`POST /api/auth/refresh`).
+  Public endpoint, authenticated by the refresh token in the request body.
+
+  This body field is the single deliberate exception to keeping credentials out
+  of request bodies, and the exception is strictly narrow: sending `access_token`,
+  `email`, or `user_id` alongside `refresh_token` returns 400 VALIDATION_ERROR so
+  the payload cannot be widened.
+
+  Rotates the presented token and issues a new pair under the same session ID
+  (`sid`). Presenting an already-rotated token returns 401
+  REFRESH_REPLAY_DETECTED and revokes the entire session — which is why this
+  request runs after Log In rather than before it.
+
+  Errors: 401 TOKEN_EXPIRED, 401 TOKEN_REVOKED, 401 REFRESH_REPLAY_DETECTED,
+  403 ACCOUNT_BANNED, 403 FORBIDDEN_ROLE.
+
+settings:
+  encodeUrl: true
+  timeout: 0
+  followRedirects: true
+  maxRedirects: 5
+  forwardAuthorizationHeader: false

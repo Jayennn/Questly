@@ -1,0 +1,37 @@
+info:
+  name: Read My Withdrawals
+  type: http
+  seq: 6
+  tags:
+    - wallet
+
+http:
+  method: GET
+  url: "{{baseUrl}}/api/wallet/withdrawals"
+  auth:
+    type: bearer
+    token: "{{accessToken}}"
+
+runtime:
+  scripts:
+    - type: tests
+      code: |-
+        test("returns 200 with a cursor pagination envelope", function () {
+          expect(res.getStatus()).to.equal(200);
+          const body = res.getBody();
+          expect(body.results).to.be.an("array");
+          expect(body.has_more).to.be.a("boolean");
+        });
+
+docs: |-
+  E-19 Read my withdrawals. §7.6. Authenticated.
+
+  Cursor-paginated withdrawal history including `state_history`, `settled_at`,
+  `failure_reason` and `reconciliation` metadata.
+
+settings:
+  encodeUrl: true
+  timeout: 0
+  followRedirects: true
+  maxRedirects: 5
+  forwardAuthorizationHeader: false

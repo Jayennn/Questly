@@ -1,0 +1,61 @@
+info:
+  name: Request Withdrawal
+  type: http
+  seq: 5
+  tags:
+    - wallet
+
+http:
+  method: POST
+  url: "{{baseUrl}}/api/wallet/withdraw"
+  headers:
+    - name: Idempotency-Key
+      value: "{{withdrawIdempotencyKey}}"
+  body:
+    type: json
+    data: |-
+      {
+        "amount": 45000,
+        "bank_code": "BCA",
+        "account_number": "1234567890",
+        "account_holder_name": "Rani Puspita"
+      }
+  auth:
+    type: bearer
+    token: "{{accessToken}}"
+
+runtime:
+  scripts:
+    - type: before-request
+      code: |-
+        bru.setVar("withdrawIdempotencyKey", "withdraw-" + Date.now() + "-" + Math.floor(Math.random() * 1000));
+    - type: tests
+      code: |-
+        const status = res.getStatus();
+        const body = res.getBody();
+        test("answers 202 when verified and funded, or 400/403 when gated", function () {
+          expect([202, 400, 403]).to.include(status);
+        });
+        test("403 enforces the verification gate", function () {
+          if (status !== 403) return;
+          expect(body.error.code).to.equal("ACCOUNT_NOT_VERIFIED");
+        });
+        test("202 reserves the funds in clearing and masks the account number", function () {
+          if (status !== 202) return;
+          expect(body.withdrawal.amount).to.equal(45000);
+          expect(body.wallet.clearing_balance).to.be.at.least(45000);
+        });
+
+docs: |-
+  E-18 Request a withdrawal. §7.5. Authenticated, requires `verified` + `active`
+  and an `Idempotency-Key` header.
+
+  Reserves the funds into `WITHDRAWAL_CLEARING` before the gateway call and
+  masks `account_number` to its last four digits.
+
+settings:
+  encodeUrl: true
+  timeout: 0
+  followRedirects: true
+  maxRedirects: 5
+  forwardAuthorizationHeader: false

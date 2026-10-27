@@ -1,0 +1,69 @@
+info:
+  name: Request Top-up
+  type: http
+  seq: 3
+  tags:
+    - wallet
+
+http:
+  method: POST
+  url: "{{baseUrl}}/api/wallet/topup"
+  headers:
+    - name: Idempotency-Key
+      value: "{{topUpIdempotencyKey}}"
+  body:
+    type: json
+    data: |-
+      {
+        "amount": 50000,
+        "payment_method": "qris"
+      }
+  auth:
+    type: bearer
+    token: "{{accessToken}}"
+
+runtime:
+  scripts:
+    - type: before-request
+      code: |-
+        bru.setVar("topUpIdempotencyKey", "topup-" + Date.now() + "-" + Math.floor(Math.random() * 1000));
+    - type: after-response
+      code: |-
+        const body = res.getBody();
+        if (res.getStatus() === 201 && body && body.payment) {
+          bru.setVar("paymentId", body.payment.id);
+          bru.setVar("gatewayReference", body.payment.gateway_reference);
+        }
+    - type: tests
+      code: |-
+        const status = res.getStatus();
+        const body = res.getBody();
+        test("answers 201 when verified or 403 ACCOUNT_NOT_VERIFIED when unverified", function () {
+          expect([201, 403]).to.include(status);
+        });
+        test("403 enforces the identity verification gate on money mutations", function () {
+          if (status !== 403) return;
+          expect(body.error.code).to.equal("ACCOUNT_NOT_VERIFIED");
+        });
+        test("201 issues a pending payment instruction without changing the balance", function () {
+          if (status !== 201) return;
+          expect(body.payment.status).to.equal("pending");
+          expect(body.payment.amount).to.equal(50000);
+          expect(body.payment_instructions.type).to.equal("qris");
+        });
+
+docs: |-
+  E-16 Request a top-up. §7.3. Authenticated, requires `verified` + `active`
+  and an `Idempotency-Key` header.
+
+  A freshly registered account is `unverified`, so a default collection run
+  receives `403 ACCOUNT_NOT_VERIFIED`. When called by a verified account, it
+  returns `201 Created`, captures `paymentId` and `gatewayReference`, and
+  `payments/Top-up Callback` automatically settles that payment.
+
+settings:
+  encodeUrl: true
+  timeout: 0
+  followRedirects: true
+  maxRedirects: 5
+  forwardAuthorizationHeader: false

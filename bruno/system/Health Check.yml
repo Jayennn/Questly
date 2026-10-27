@@ -1,0 +1,40 @@
+info:
+  name: Health Check
+  type: http
+  seq: 1
+  tags:
+    - smoke
+
+http:
+  method: GET
+  url: "{{baseUrl}}/api/health"
+  auth:
+    type: none
+
+runtime:
+  scripts:
+    - type: tests
+      code: |-
+        test("returns 200 with status ok", function () {
+          expect(res.getStatus()).to.equal(200);
+          expect(res.getBody()).to.eql({ status: "ok" });
+        });
+        test("echoes a request id for log correlation", function () {
+          expect(res.getHeader("x-request-id")).to.be.a("string");
+        });
+
+docs: |-
+  Liveness probe (`GET /api/health`). Public, no database query.
+
+  Lives under the same `/api/` prefix as every other route, without a trailing
+  slash. Use it to confirm the server is up before running the rest of the
+  collection, and as the target for deployment health checks.
+
+  Expected: 200 {"status": "ok"}.
+
+settings:
+  encodeUrl: true
+  timeout: 0
+  followRedirects: true
+  maxRedirects: 5
+  forwardAuthorizationHeader: false

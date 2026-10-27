@@ -1,0 +1,61 @@
+info:
+  name: Read My Profile
+  type: http
+  seq: 1
+  tags:
+    - smoke
+
+http:
+  method: GET
+  url: "{{baseUrl}}/api/users/me"
+  auth:
+    type: bearer
+    token: "{{accessToken}}"
+
+runtime:
+  scripts:
+    - type: tests
+      code: |-
+        test("returns 200", function () {
+          expect(res.getStatus()).to.equal(200);
+        });
+        test("the gamification fields are computed, not omitted", function () {
+          const body = res.getBody();
+          expect(body.level).to.equal(1);
+          expect(body.xp).to.equal(0);
+          expect(body.xp_to_next_level).to.be.a("number");
+          expect(body.completion_rate).to.equal(0);
+          expect(body.completed_quests).to.equal(0);
+          expect(body.badges).to.be.an("array");
+        });
+        test("the account's own identifiers are present here and nowhere else", function () {
+          const body = res.getBody();
+          expect(body.email).to.be.a("string");
+          expect(body.phone_number).to.be.a("string");
+          expect(body.account_status).to.equal("active");
+          expect(body.verification_status).to.equal("unverified");
+        });
+
+docs: |-
+  Read the authenticated caller's own profile (`GET /api/users/me`).
+  Authenticated.
+
+  This is the only user profile endpoint that returns the caller's own `email`
+  and `phone_number`; the public profile endpoint deliberately omits both.
+
+  `xp_to_next_level` is computed from the level threshold table, and
+  `completion_rate`, `completed_quests`, `cancelled_after_approval`, and `badges`
+  are always included in the response body.
+
+  `photo_url` is null until a photo is uploaded; when present it is a signed URL
+  valid for 10 minutes and reissued on every read.
+
+  Expected: 200 with the profile object. Errors: 401 AUTHENTICATION_REQUIRED,
+  403 ACCOUNT_BANNED.
+
+settings:
+  encodeUrl: true
+  timeout: 0
+  followRedirects: true
+  maxRedirects: 5
+  forwardAuthorizationHeader: false

@@ -1,0 +1,144 @@
+info:
+  name: Top-up Callback
+  type: http
+  seq: 1
+  tags:
+    - webhook
+
+http:
+  method: POST
+  url: "{{baseUrl}}/api/payments/webhook"
+  headers:
+    - name: Content-Type
+      value: application/json
+  body:
+    type: text
+    data: "{{signedBody}}"
+
+runtime:
+  scripts:
+    - type: before-request
+      code: |-
+        const CryptoJS = require("crypto-js");
+
+        // The body is BUILT HERE, not written in the http.body block, and this is
+        // deliberate: the signature must cover the exact bytes that go on the wire.
+        // `req.getBody()` is unusable for that — it returns the body as a parsed
+        // object BEFORE variables are substituted, so signing it produces a
+        // signature the server never agrees with. `bru.interpolate` resolves the
+        // template into the same string this script then signs, and `req.setBody`
+        // sends exactly that string.
+        bru.setVar("eventId", "evt-" + Date.now() + "-" + Math.floor(Math.random() * 1000));
+        const body = bru.interpolate(
+          '{"event_id":"{{eventId}}",' +
+          '"event_type":"payment.settled",' +
+          '"gateway_reference":"{{gatewayReference}}",' +
+          '"transaction_status":"settlement",' +
+          '"amount":{{amount}},' +
+          '"currency":"IDR",' +
+          '"paid_at":"' + new Date().toISOString().split(".")[0] + 'Z"}'
+        );
+        req.setBody(body);
+
+        // The timestamp is signed material, not merely a header: the adapter
+        // recomputes the MAC over `timestamp + "." + raw_body`, so a captured body
+        // replayed with a fresh timestamp fails. It must also be within 5 minutes
+        // of server time, which is why it is computed per run.
+        const ts = Math.floor(Date.now() / 1000).toString();
+        const secret = bru.getEnvVar("webhookSecret");
+        const signature = CryptoJS.HmacSHA256(ts + "." + body, secret).toString(CryptoJS.enc.Hex);
+        req.setHeader("X-Callback-Timestamp", ts);
+        req.setHeader("X-Callback-Signature", signature);
+
+        console.log("signed body: " + body);
+    - type: tests
+      code: |-
+        // Two documented rows are reachable here, and which one depends on the
+        // reference: an unmatched reference is recorded and queued (202), while a
+        // real pending payment is credited in this request (200). Asserting only
+        // the default would fail the moment someone supplied a real reference, and
+        // asserting only "200 or 202" would pin neither body.
+        const status = res.getStatus();
+        const body = res.getBody();
+
+        test("answers one of the two documented rows, and nothing else", function () {
+          expect([200, 202]).to.include(status);
+        });
+
+        test("202 means recorded and queued, never credited here", function () {
+          if (status !== 202) return;
+          expect(body).to.eql({
+            status: "accepted",
+            settlement: "reconciling",
+            reason: "unknown_reference"
+          });
+        });
+
+        test("200 means applied, or a duplicate of a delivery already applied", function () {
+          if (status !== 200) return;
+          // Both are legal 200 rows. `duplicate` is what a repeat delivery
+          // answers, and re-running this collection is normal, so pinning only
+          // `applied` would report a correct replay as a failure.
+          const legal = [
+            { status: "applied", settlement: "settled" },
+            { status: "duplicate", settlement: "settled" }
+          ];
+          expect(legal.some((r) => JSON.stringify(r) === JSON.stringify(body))).to.equal(true);
+        });
+
+        test("it echoes no balance, no user id and no ledger id", function () {
+          expect(Object.keys(body).every((k) => ["status", "settlement", "reason"].includes(k))).to.equal(true);
+          expect(JSON.stringify(body)).to.not.contain("balance");
+          expect(JSON.stringify(body)).to.not.contain("ledger");
+        });
+
+docs: |-
+  Receive a top-up payment webhook callback (`POST /api/payments/webhook`).
+  Provider-authenticated: the HMAC signature IS the authentication, so there is
+  no bearer token here.
+
+  RUN THIS AFTER auth/Register. It signs with `webhookSecret`, which must equal
+  XENDIT_SECRET_KEY in the backend environment.
+
+  WHY THE DEFAULT ANSWER IS 202: `gatewayReference` defaults to a synthetic
+  reference that matches no `PAYMENT_TRANSACTION`, so the callback takes the
+  unknown-reference path — recorded, queued for reconciliation, and never
+  dropped. That is a valid documented outcome, not a failure.
+
+  TO SEE 200 {"status":"applied","settlement":"settled"}: run
+  wallet/Request Top-up as a VERIFIED account first; it captures the pending
+  payment's `gatewayReference` and this request then credits the wallet. A
+  freshly registered account is unverified and gets 403 there, so for a quick
+  demo you can instead seed a pending payment in the Django shell and copy the
+  printed reference into `gatewayReference`:
+
+    python manage.py shell -c "
+    from django.contrib.auth import get_user_model
+    from apps.wallet.providers.xendit import XenditSandbox
+    from apps.wallet.services import request_top_up
+    u = get_user_model().objects.get(email='<the email Register used>')
+    t = request_top_up(user=u, amount=50000, payment_method='qris',
+                       provider=XenditSandbox(secret='bruno-demo-webhook-secret'))
+    print(t.payment.gateway_reference)"
+
+  The response table, and what each row means for the gateway:
+    200 applied/settled     ledger posted in this request — the only response
+                            that means financially resolved. Do not retry.
+    200 duplicate/settled   same event_id or reference already applied.
+    200 pending/unsettled   transaction_status was pending; recorded, nothing posted.
+    202 accepted/reconciling late_settlement or unknown_reference — recorded and
+                            queued. Not credited in this request.
+    400 INVALID_SIGNATURE   signature or timestamp invalid.
+    400 AMOUNT_MISMATCH     differs from the stored payment. Never a partial credit.
+    400 CURRENCY_MISMATCH   differs from the stored currency.
+    500 INTERNAL_ERROR      processing failed before any commit. Retry.
+
+  Re-running with the SAME event_id is answered `duplicate` and credits once —
+  each run generates a fresh event_id so that this request stays re-runnable.
+
+settings:
+  encodeUrl: true
+  timeout: 0
+  followRedirects: true
+  maxRedirects: 5
+  forwardAuthorizationHeader: false

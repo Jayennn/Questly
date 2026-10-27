@@ -1,0 +1,49 @@
+info:
+  name: Read Top-up Payment
+  type: http
+  seq: 4
+  tags:
+    - wallet
+
+http:
+  method: GET
+  url: "{{baseUrl}}/api/wallet/topup/:id"
+  params:
+    - name: id
+      value: "{{paymentId}}"
+      type: path
+  auth:
+    type: bearer
+    token: "{{accessToken}}"
+
+runtime:
+  scripts:
+    - type: tests
+      code: |-
+        const status = res.getStatus();
+        const body = res.getBody();
+        test("answers 200 for an owned payment or 404 when absent", function () {
+          expect([200, 404]).to.include(status);
+        });
+        test("200 reports settlement_state and event_seq", function () {
+          if (status !== 200) return;
+          expect(body.settlement_state).to.be.a("string");
+          expect(body.event_seq).to.be.a("number");
+        });
+        test("404 uses RESOURCE_NOT_FOUND", function () {
+          if (status !== 404) return;
+          expect(body.error.code).to.equal("RESOURCE_NOT_FOUND");
+        });
+
+docs: |-
+  E-17 Read one top-up payment. §7.4. Authenticated owner.
+
+  Polls `settlement_state` (`unsettled`, `settled`, `late_settled`,
+  `reconciling`) and `event_seq`.
+
+settings:
+  encodeUrl: true
+  timeout: 0
+  followRedirects: true
+  maxRedirects: 5
+  forwardAuthorizationHeader: false

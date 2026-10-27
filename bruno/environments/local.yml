@@ -1,0 +1,61 @@
+name: local
+variables:
+  - name: baseUrl
+    value: http://127.0.0.1:8000
+    description: Django development server. `python manage.py runserver` from backend/.
+  - name: accessToken
+    value: ""
+    description: Set by auth/Register or auth/Log In. Do not fill by hand.
+  - name: refreshToken
+    value: ""
+    description: Set by auth/Register or auth/Log In. Do not fill by hand.
+  - name: userId
+    value: ""
+    description: Set by auth/Register. The caller's own id.
+  - name: otherUserId
+    value: ""
+    description: >-
+      A SECOND account's id, for users/Read Public Profile. Left empty the request
+      answers the documented 404, because the public profile endpoint returns 404
+      for the caller's own id as well.
+  - name: email
+    value: ""
+    description: Set by auth/Register each run. Not a real inbox.
+  - name: phone
+    value: ""
+    description: Set by auth/Register each run.
+  - name: password
+    value: ""
+    description: Set by auth/Register each run.
+  - name: webhookSecret
+    value: bruno-demo-webhook-secret
+    description: >-
+      Must equal XENDIT_SECRET_KEY in the backend environment. The two webhook
+      requests sign their own body with this, so a mismatch is 400
+      INVALID_SIGNATURE — the endpoint working as documented, not a broken request.
+  - name: gatewayReference
+    value: gw:11111111-1111-1111-1111-111111111111
+    description: >-
+      A pending PAYMENT_TRANSACTION's gateway_reference, for
+      payments/Top-up Callback. The default is a WELL-FORMED reference that
+      matches nothing, which is what produces the documented 202
+      unknown_reference row: an empty value is rejected as a malformed callback
+      before the unknown-reference logic is ever reached. wallet/Request Top-up
+      overwrites it with a real pending reference when the caller is verified.
+  - name: providerReference
+    value: pout-unknown-0001
+    description: >-
+      A submitted WITHDRAWAL's provider_reference, for payments/Payout Callback.
+      The default is well-formed and matches nothing, producing the documented
+      202 unknown_reference row. Set it to a real submitted withdrawal's
+      reference to see a payout resolve.
+  - name: paymentId
+    value: "00000000-0000-0000-0000-000000000000"
+    description: >-
+      Populated by wallet/Request Top-up when called by a verified account;
+      defaults to an all-zero UUID that returns 404 RESOURCE_NOT_FOUND.
+  - name: amount
+    value: "50000"
+    description: >-
+      Must equal the stored payment's amount, or the callback is 400
+      AMOUNT_MISMATCH. A mismatch is never a partial credit.

@@ -1,0 +1,51 @@
+info:
+  name: Log Out
+  type: http
+  seq: 4
+
+http:
+  method: POST
+  url: "{{baseUrl}}/api/auth/logout"
+  body:
+    type: json
+    data: |-
+      {
+        "all_devices": false
+      }
+  auth:
+    type: bearer
+    token: "{{accessToken}}"
+
+runtime:
+  scripts:
+    - type: tests
+      code: |-
+        test("returns 204 with an empty body", function () {
+          expect(res.getStatus()).to.equal(204);
+        });
+
+docs: |-
+  Log out the current session or all sessions (`POST /api/auth/logout`).
+  Authenticated, allowed for active and suspended accounts.
+
+  Logout succeeds for a suspended account as well: ending a session is not a
+  marketplace transaction, so suspended users may still sign out. Banned
+  accounts are rejected at authentication before reaching the view.
+
+  `all_devices: true` revokes every session of the account instead of this one.
+
+  Answers 401 AUTHENTICATION_REQUIRED or 401 TOKEN_REVOKED when the token is
+  already invalid, rather than 204, so a client can tell "logged out now" from
+  "was already logged out".
+
+  No audit entry: logout is not an Admin action and moves no money.
+
+  Run this LAST among the auth requests — it revokes the token every other
+  authenticated request uses.
+
+settings:
+  encodeUrl: true
+  timeout: 0
+  followRedirects: true
+  maxRedirects: 5
+  forwardAuthorizationHeader: false

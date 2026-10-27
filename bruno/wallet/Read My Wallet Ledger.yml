@@ -1,0 +1,39 @@
+info:
+  name: Read My Wallet Ledger
+  type: http
+  seq: 2
+  tags:
+    - wallet
+
+http:
+  method: GET
+  url: "{{baseUrl}}/api/wallet/transactions"
+  auth:
+    type: bearer
+    token: "{{accessToken}}"
+
+runtime:
+  scripts:
+    - type: tests
+      code: |-
+        test("returns 200 with a cursor pagination envelope", function () {
+          expect(res.getStatus()).to.equal(200);
+          const body = res.getBody();
+          expect(body.results).to.be.an("array");
+          expect(body.has_more).to.be.a("boolean");
+        });
+
+docs: |-
+  E-15 Read my wallet ledger. §7.2. Authenticated.
+
+  Lists the caller's ledger entries newest-first by `seq`, with running
+  `balance_after` and `ledger_range` on each row. Supports optional filters:
+  `event_type`, `direction`, `account_code`, `quest_id`, `created_from`,
+  `created_to`, `cursor`, `limit`.
+
+settings:
+  encodeUrl: true
+  timeout: 0
+  followRedirects: true
+  maxRedirects: 5
+  forwardAuthorizationHeader: false
