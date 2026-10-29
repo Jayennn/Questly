@@ -49,10 +49,11 @@ from apps.wallet.services import (
     serialize_ledger_entry,
     serialize_payment,
     serialize_withdrawal,
+    submit_withdrawal,
     wallet_summary,
 )
 from apps.wallet.webhooks import WebhookResponse, handle_payout, handle_top_up
-from apps.wallet.withdrawals import Destination, request_withdrawal
+from apps.wallet.withdrawals import Destination
 from config.pagination import CursorPagination
 from config.query_params import invalid_param, parse_window, split_enum_param
 
@@ -208,7 +209,12 @@ class WithdrawCreateView(APIView):
 
     @idempotent("wallet.withdraw", resource_scoped=False)
     def post(self, request: Request) -> Response:
-        """Validate the destination, reserve funds in clearing, and return the position."""
+        """Validate the destination, reserve the funds, and ask the gateway to pay out.
+
+        The answer decides the reported state: the gateway took it, refused it, or
+        did not answer. A refusal has already returned the money by the time this
+        returns, and a silent gateway has left it in clearing rather than guessing.
+        """
         serializer = WithdrawalRequestSerializer(data=request.data)
         serializer.is_valid(raise_exception=True)
         user = cast(User, request.user)
@@ -219,11 +225,12 @@ class WithdrawCreateView(APIView):
             account_holder_name=data["account_holder_name"],
         )
         client_key = str(request.headers.get(IDEMPOTENCY_HEADER, ""))
-        withdrawal = request_withdrawal(
+        withdrawal = submit_withdrawal(
             user=user,
             amount=data["amount"],
             destination=destination,
             idempotency_key=client_key,
+            provider=default_provider(),
         )
         summary = wallet_summary(user)
         return Response(

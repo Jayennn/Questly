@@ -1,9 +1,10 @@
-"""Tests for payment top-up requests and top-up and payout webhook callbacks.
+"""Top-up requests, and the callbacks that settle them.
 
-Exercises every callback disposition and the three core properties of webhook
-handling: acknowledgement is not settlement, late settlement is reconciled
-rather than discarded, and an unknown gateway reference is queued rather than
-lost.
+Money in only. The payout direction has its own module, because the two raise
+different questions: a top-up must not credit twice or credit before the money
+arrives, while a payout must not pay twice and must not return funds it never
+proved it kept. The signed delivery helper these tests use is shared, so both
+suites sign exactly what the adapter verifies.
 """
 
 from __future__ import annotations
@@ -11,7 +12,6 @@ from __future__ import annotations
 import json
 import uuid
 from datetime import UTC, datetime, timedelta
-from typing import Any
 
 import pytest
 from django.conf import settings
@@ -30,8 +30,6 @@ from apps.wallet.models import (
     SettlementState,
     WebhookDisposition,
     WebhookEvent,
-    Withdrawal,
-    WithdrawalStatus,
 )
 from apps.wallet.providers.base import (
     CallbackCredentials,
@@ -42,65 +40,22 @@ from apps.wallet.providers.base import (
 from apps.wallet.providers.xendit import XenditProvider
 from apps.wallet.services import request_top_up
 from apps.wallet.withdrawals import (
-    Destination,
     PayoutResult,
-    request_withdrawal,
-    submit,
-)
-from apps.wallet.withdrawals import (
-    PayoutOutcome as SubmissionOutcome,
 )
 from tests.escrow.ledger_assertions import assert_money_is_conserved
-from tests.factories import fund, make_user
+from tests.factories import make_user
+from tests.webhook_delivery import SECRET, now_timestamp, post_signed
 
-# The same value `config/settings/test.py` gives the adapter, read from there so
-# the signer and the verifier cannot drift apart.
-SECRET = settings.XENDIT_SECRET_KEY
 TOP_UP_URL = "/api/payments/webhook"
-PAYOUT_URL = "/api/payments/payout-webhook"
 
-DESTINATION = Destination(
-    bank_code="BCA",
-    account_number="1234567890123",
-    account_holder_name="Rani Puspita",
-)
+#: The signed delivery helper is shared with the payout suite; each URL stays
+#: beside the tests that use it, so a reader sees which endpoint a suite is about.
 
 
 @pytest.fixture
 def provider() -> XenditProvider:
     """Return a sandbox payment provider configured with the test secret."""
     return XenditProvider(secret=SECRET)
-
-
-def _now_ts() -> str:
-    """Return the current UTC UNIX timestamp as a string."""
-    return str(int(datetime.now(tz=UTC).timestamp()))
-
-
-def _post(
-    client: Client,
-    url: str,
-    payload: dict[str, Any],
-    *,
-    timestamp: str | None = None,
-) -> Any:
-    """POST a signed callback the way a provider would.
-
-    The signature covers the exact bytes sent, so the body is serialised once and
-    reused for both signing and transmission — the same discipline the adapter
-    depends on.
-    """
-    raw = json.dumps(payload).encode()
-    ts = timestamp if timestamp is not None else _now_ts()
-    return client.post(
-        url,
-        data=raw,
-        content_type="application/json",
-        headers={
-            "X-Callback-Signature": sign(SECRET, timestamp=ts, raw_body=raw),
-            "X-Callback-Timestamp": ts,
-        },
-    )
 
 
 def _payment(user: User, amount: int = 50_000) -> PaymentTransaction:
@@ -199,6 +154,17 @@ def test_a_gateway_without_instructions_leaves_no_payment(
             """Return an empty dictionary to simulate missing gateway instructions."""
             return {}
 
+        def submit_payout(
+            self,
+            *,
+            amount: int,
+            destination: object,
+            reference: str,
+            idempotency_key: str,
+        ) -> PayoutResult:
+            """Fail if this stub is ever asked to send money out."""
+            raise AssertionError("not used")
+
     user = make_user()
     with pytest.raises(ApiError) as caught:
         request_top_up(user=user, amount=50_000, payment_method="qris", provider=Silent())
@@ -217,7 +183,7 @@ def test_a_settlement_credits_the_wallet_and_answers_applied(client: Client) -> 
     user = make_user()
     payment = _payment(user)
 
-    response = _post(client, TOP_UP_URL, _settled_payload(payment))
+    response = post_signed(client, TOP_UP_URL, _settled_payload(payment))
 
     assert response.status_code == 200
     assert response.json() == {"status": "applied", "settlement": "settled"}
@@ -236,7 +202,7 @@ def test_the_settlement_posts_one_balanced_top_up_journal(client: Client) -> Non
     user = make_user()
     payment = _payment(user)
 
-    _post(client, TOP_UP_URL, _settled_payload(payment))
+    post_signed(client, TOP_UP_URL, _settled_payload(payment))
 
     payment.refresh_from_db()
     journal = payment.ledger_transaction
@@ -255,8 +221,8 @@ def test_the_same_event_id_twice_answers_duplicate_and_credits_once(
     payment = _payment(user)
     payload = _settled_payload(payment, event_id="evt_repeat")
 
-    first = _post(client, TOP_UP_URL, payload)
-    second = _post(client, TOP_UP_URL, payload)
+    first = post_signed(client, TOP_UP_URL, payload)
+    second = post_signed(client, TOP_UP_URL, payload)
 
     assert first.json() == {"status": "applied", "settlement": "settled"}
     assert second.status_code == 200
@@ -275,7 +241,7 @@ def test_a_pending_callback_changes_no_state(client: Client) -> None:
     payload["transaction_status"] = "pending"
     payload.pop("paid_at")
 
-    response = _post(client, TOP_UP_URL, payload)
+    response = post_signed(client, TOP_UP_URL, payload)
 
     assert response.status_code == 200
     assert response.json() == {"status": "pending", "settlement": "unsettled"}
@@ -292,7 +258,7 @@ def test_a_late_settlement_is_recorded_and_not_credited(client: Client) -> None:
     payment = _payment(user)
     PaymentTransaction.objects.filter(pk=payment.pk).update(status=PaymentStatus.EXPIRED)
 
-    response = _post(client, TOP_UP_URL, _settled_payload(payment))
+    response = post_signed(client, TOP_UP_URL, _settled_payload(payment))
 
     assert response.status_code == 202
     assert response.json() == {
@@ -323,7 +289,7 @@ def test_an_unknown_reference_is_queued_not_lost(client: Client) -> None:
         "paid_at": "2026-10-20T07:18:41Z",
     }
 
-    response = _post(client, TOP_UP_URL, payload)
+    response = post_signed(client, TOP_UP_URL, payload)
 
     assert response.status_code == 202
     assert response.json()["reason"] == "unknown_reference"
@@ -340,7 +306,7 @@ def test_an_amount_mismatch_is_refused_and_credits_nothing(client: Client) -> No
     payload = _settled_payload(payment)
     payload["amount"] = 49_000
 
-    response = _post(client, TOP_UP_URL, payload)
+    response = post_signed(client, TOP_UP_URL, payload)
 
     assert response.status_code == 400
     assert response.json() == {"error": {"code": "AMOUNT_MISMATCH"}}
@@ -355,7 +321,7 @@ def test_a_currency_mismatch_is_refused(client: Client) -> None:
     payload = _settled_payload(payment)
     payload["currency"] = "USD"
 
-    response = _post(client, TOP_UP_URL, payload)
+    response = post_signed(client, TOP_UP_URL, payload)
 
     assert response.status_code == 400
     assert response.json() == {"error": {"code": "CURRENCY_MISMATCH"}}
@@ -375,7 +341,7 @@ def test_a_bad_signature_is_refused_before_anything_is_stored(client: Client) ->
         content_type="application/json",
         headers={
             "X-Callback-Signature": "not-a-real-signature",
-            "X-Callback-Timestamp": _now_ts(),
+            "X-Callback-Timestamp": now_timestamp(),
         },
     )
 
@@ -394,7 +360,7 @@ def test_a_stale_timestamp_is_refused_even_with_a_valid_signature(
     payment = _payment(user)
     stale = str(int((datetime.now(tz=UTC) - timedelta(minutes=6)).timestamp()))
 
-    response = _post(client, TOP_UP_URL, _settled_payload(payment), timestamp=stale)
+    response = post_signed(client, TOP_UP_URL, _settled_payload(payment), timestamp=stale)
 
     assert response.status_code == 400
     assert response.json() == {"error": {"code": "INVALID_SIGNATURE"}}
@@ -411,7 +377,7 @@ def test_a_failure_event_posts_no_ledger_entry(client: Client) -> None:
     payload["transaction_status"] = "deny"
     payload.pop("paid_at")
 
-    response = _post(client, TOP_UP_URL, payload)
+    response = post_signed(client, TOP_UP_URL, payload)
 
     assert response.status_code == 200
     assert response.json() == {"status": "applied", "settlement": "unsettled"}
@@ -430,7 +396,7 @@ def test_a_settlement_after_a_failure_is_reconciled_not_credited(
     payment = _payment(user)
     PaymentTransaction.objects.filter(pk=payment.pk).update(status=PaymentStatus.FAILED)
 
-    response = _post(client, TOP_UP_URL, _settled_payload(payment))
+    response = post_signed(client, TOP_UP_URL, _settled_payload(payment))
 
     assert response.status_code == 202
     assert response.json()["reason"] == "late_settlement"
@@ -443,170 +409,12 @@ def test_the_callback_echoes_no_account_data(client: Client) -> None:
     user = make_user()
     payment = _payment(user)
 
-    body = _post(client, TOP_UP_URL, _settled_payload(payment)).json()
+    body = post_signed(client, TOP_UP_URL, _settled_payload(payment)).json()
 
     assert set(body) == {"status", "settlement"}
     text = json.dumps(body)
     for leaked in (str(user.id), payment.gateway_reference, "balance", "ledger"):
         assert leaked not in text
-
-
-# --- Payout webhook callbacks ------------------------------------------------
-
-
-def _withdrawal(user: User, amount: int = 45_000) -> Withdrawal:
-    """Fund the user and create a reserved withdrawal request."""
-    fund(user, amount, key=f"top_up:wd:{uuid.uuid4()}")
-    return request_withdrawal(
-        user=user,
-        amount=amount,
-        destination=DESTINATION,
-        idempotency_key=f"wd:{uuid.uuid4()}",
-    )
-
-
-def _submitted(user: User, amount: int = 45_000) -> Withdrawal:
-    """Create a withdrawal and transition it to the submitted state."""
-    withdrawal = _withdrawal(user, amount)
-    return submit(
-        withdrawal,
-        PayoutResult(
-            outcome=SubmissionOutcome.ACCEPTED,
-            provider_reference=f"pout-{uuid.uuid4()}",
-        ),
-    )
-
-
-def _payout_payload(withdrawal: Withdrawal, event_type: str, status: str) -> dict[str, object]:
-    """Build a payout webhook payload for the given withdrawal and status."""
-    return {
-        "event_id": f"evt_{uuid.uuid4()}",
-        "event_type": event_type,
-        "provider_reference": withdrawal.provider_reference,
-        "transaction_status": status,
-    }
-
-
-@pytest.mark.django_db
-def test_a_payout_settlement_moves_the_funds_out(client: Client) -> None:
-    """Verify that a payout settlement transitions a submitted withdrawal to settled."""
-    user = make_user()
-    withdrawal = _submitted(user)
-
-    response = _post(client, PAYOUT_URL, _payout_payload(withdrawal, "payout.settled", "settled"))
-
-    assert response.status_code == 200
-    assert response.json() == {"status": "applied", "settlement": "settled"}
-    withdrawal.refresh_from_db()
-    assert withdrawal.status == WithdrawalStatus.SETTLED
-    assert withdrawal.settled_at is not None
-    assert_money_is_conserved()
-
-
-@pytest.mark.django_db
-def test_a_payout_rejection_returns_the_funds(client: Client) -> None:
-    """Verify that a payout rejection marks the withdrawal failed and restores funds."""
-    user = make_user()
-    withdrawal = _submitted(user)
-
-    response = _post(client, PAYOUT_URL, _payout_payload(withdrawal, "payout.rejected", "rejected"))
-
-    assert response.status_code == 200
-    withdrawal.refresh_from_db()
-    assert withdrawal.status == WithdrawalStatus.FAILED
-    assert account_balance(user_available_account(user)) == 45_000
-    assert_money_is_conserved()
-
-
-@pytest.mark.django_db
-def test_a_duplicate_payout_callback_posts_once(client: Client) -> None:
-    """Verify that repeating a settled payout callback returns duplicate."""
-    user = make_user()
-    withdrawal = _submitted(user)
-    payload = _payout_payload(withdrawal, "payout.settled", "settled")
-
-    first = _post(client, PAYOUT_URL, payload)
-    second = _post(client, PAYOUT_URL, payload)
-
-    assert first.json() == {"status": "applied", "settlement": "settled"}
-    assert second.json() == {"status": "duplicate", "settlement": "settled"}
-    assert WebhookEvent.objects.count() == 1
-
-
-@pytest.mark.django_db
-def test_a_settlement_on_a_failed_withdrawal_is_escalated(client: Client) -> None:
-    """Verify that a settlement callback on a failed withdrawal is escalated as 202."""
-    user = make_user()
-    withdrawal = _submitted(user)
-    _post(client, PAYOUT_URL, _payout_payload(withdrawal, "payout.rejected", "rejected"))
-
-    response = _post(client, PAYOUT_URL, _payout_payload(withdrawal, "payout.settled", "settled"))
-
-    assert response.status_code == 202
-    assert response.json()["reason"] == "settled_after_failure"
-    withdrawal.refresh_from_db()
-    assert withdrawal.status == WithdrawalStatus.FAILED
-    assert WebhookEvent.objects.filter(
-        disposition=WebhookDisposition.SETTLED_AFTER_FAILURE
-    ).exists()
-
-
-@pytest.mark.django_db
-def test_a_failure_on_a_settled_withdrawal_is_escalated(client: Client) -> None:
-    """Verify that a failure callback on a settled withdrawal is escalated as 202."""
-    user = make_user()
-    withdrawal = _submitted(user)
-    _post(client, PAYOUT_URL, _payout_payload(withdrawal, "payout.settled", "settled"))
-
-    response = _post(client, PAYOUT_URL, _payout_payload(withdrawal, "payout.failed", "failed"))
-
-    assert response.status_code == 202
-    assert response.json()["reason"] == "failure_after_settlement"
-    withdrawal.refresh_from_db()
-    assert withdrawal.status == WithdrawalStatus.SETTLED
-
-
-@pytest.mark.django_db
-def test_an_unknown_payout_reference_is_queued(client: Client) -> None:
-    """Verify that a payout callback with an unknown provider reference is queued."""
-    payload = {
-        "event_id": f"evt_{uuid.uuid4()}",
-        "event_type": "payout.settled",
-        "provider_reference": f"pout-{uuid.uuid4()}",
-        "transaction_status": "settled",
-    }
-
-    response = _post(client, PAYOUT_URL, payload)
-
-    assert response.status_code == 202
-    assert response.json()["reason"] == "unknown_reference"
-    assert WebhookEvent.objects.get().disposition == WebhookDisposition.UNKNOWN_REFERENCE
-
-
-@pytest.mark.django_db
-def test_a_payout_callback_for_a_reserved_row_resolves_it(client: Client) -> None:
-    """A payout callback can only arrive after submission.
-
-    A `reserved` row with a provider reference means the submission was recorded
-    but the process died before the state moved; the honest state is `unknown`,
-    which the callback then resolves.
-    """
-    user = make_user()
-    withdrawal = _withdrawal(user)
-    Withdrawal.objects.filter(pk=withdrawal.pk).update(
-        status=WithdrawalStatus.RESERVED, provider_reference="pout-stranded"
-    )
-    withdrawal.refresh_from_db()
-
-    response = _post(client, PAYOUT_URL, _payout_payload(withdrawal, "payout.settled", "settled"))
-
-    assert response.status_code == 200
-    withdrawal.refresh_from_db()
-    assert withdrawal.status == WithdrawalStatus.SETTLED
-    assert_money_is_conserved()
-
-
-# --- regressions: the branches a green suite did not cover -------------------
 
 
 @pytest.mark.django_db
@@ -616,10 +424,10 @@ def test_a_second_settlement_with_a_new_event_id_is_a_duplicate(
     """Verify that a second settlement for the same reference answers duplicate."""
     user = make_user()
     payment = _payment(user)
-    first = _post(client, TOP_UP_URL, _settled_payload(payment))
+    first = post_signed(client, TOP_UP_URL, _settled_payload(payment))
     assert first.json() == {"status": "applied", "settlement": "settled"}
 
-    second = _post(client, TOP_UP_URL, _settled_payload(payment))
+    second = post_signed(client, TOP_UP_URL, _settled_payload(payment))
 
     assert second.status_code == 200
     assert second.json() == {"status": "duplicate", "settlement": "settled"}
@@ -642,13 +450,13 @@ def test_a_failure_after_a_settlement_is_escalated_not_500(client: Client) -> No
     """
     user = make_user()
     payment = _payment(user)
-    _post(client, TOP_UP_URL, _settled_payload(payment))
+    post_signed(client, TOP_UP_URL, _settled_payload(payment))
 
     payload = _settled_payload(payment)
     payload["event_type"] = "payment.failed"
     payload["transaction_status"] = "deny"
     payload.pop("paid_at")
-    response = _post(client, TOP_UP_URL, payload)
+    response = post_signed(client, TOP_UP_URL, payload)
 
     assert response.status_code == 202
     assert response.json() == {
@@ -677,8 +485,8 @@ def test_a_replayed_pending_event_does_not_claim_settlement(client: Client) -> N
     payload["transaction_status"] = "pending"
     payload.pop("paid_at")
 
-    first = _post(client, TOP_UP_URL, payload)
-    second = _post(client, TOP_UP_URL, payload)
+    first = post_signed(client, TOP_UP_URL, payload)
+    second = post_signed(client, TOP_UP_URL, payload)
 
     assert first.json() == {"status": "pending", "settlement": "unsettled"}
     assert second.json() == {"status": "pending", "settlement": "unsettled"}
@@ -691,7 +499,7 @@ def test_a_malformed_body_with_a_valid_signature_is_a_validation_error(
 ) -> None:
     """An authentic body that is not an object is a provider bug, not a 500."""
     raw = json.dumps([1, 2, 3]).encode()
-    ts = _now_ts()
+    ts = now_timestamp()
 
     response = client.post(
         TOP_UP_URL,
@@ -715,7 +523,7 @@ def test_a_settlement_without_a_known_status_is_refused(client: Client) -> None:
     payload = _settled_payload(payment)
     payload["transaction_status"] = "authorize"
 
-    response = _post(client, TOP_UP_URL, payload)
+    response = post_signed(client, TOP_UP_URL, payload)
 
     assert response.status_code == 400
     assert response.json() == {"error": {"code": "VALIDATION_ERROR"}}
@@ -740,27 +548,12 @@ def test_a_pending_event_is_not_recorded_as_applied(client: Client) -> None:
     payload["transaction_status"] = "pending"
     payload.pop("paid_at")
 
-    _post(client, TOP_UP_URL, payload)
+    post_signed(client, TOP_UP_URL, payload)
 
     event = WebhookEvent.objects.get()
     assert event.disposition == WebhookDisposition.PENDING
     assert event.applied is False
     assert event.applied_at is None
-
-
-@pytest.mark.django_db
-def test_a_rejected_payout_does_not_answer_settled(client: Client) -> None:
-    """Verify that a rejected payout returns settlement unsettled, never settled."""
-    user = make_user()
-    withdrawal = _submitted(user)
-
-    response = _post(client, PAYOUT_URL, _payout_payload(withdrawal, "payout.rejected", "rejected"))
-
-    assert response.status_code == 200
-    assert response.json() == {"status": "applied", "settlement": "unsettled"}
-    withdrawal.refresh_from_db()
-    assert withdrawal.status == WithdrawalStatus.FAILED
-    assert account_balance(user_available_account(user)) == 45_000
 
 
 @pytest.mark.django_db
@@ -771,7 +564,7 @@ def test_a_mismatch_is_audited_so_a_human_can_find_it(client: Client) -> None:
     payload = _settled_payload(payment)
     payload["amount"] = 49_000
 
-    _post(client, TOP_UP_URL, payload)
+    post_signed(client, TOP_UP_URL, payload)
 
     event = WebhookEvent.objects.get()
     assert event.disposition == WebhookDisposition.AMOUNT_MISMATCH
@@ -805,7 +598,7 @@ def test_a_failed_commit_leaves_no_event_row_and_is_not_labelled_duplicate(
 
     monkeypatch.setattr("apps.wallet.webhooks.post_journal", explode)
 
-    failed = _post(client, TOP_UP_URL, payload)
+    failed = post_signed(client, TOP_UP_URL, payload)
 
     assert failed.status_code == 500
     # The event row rolled back with the money, so the retry re-processes.
@@ -813,7 +606,7 @@ def test_a_failed_commit_leaves_no_event_row_and_is_not_labelled_duplicate(
     assert account_balance(user_available_account(user)) == 0
 
     monkeypatch.undo()
-    retried = _post(client, TOP_UP_URL, payload)
+    retried = post_signed(client, TOP_UP_URL, payload)
 
     assert retried.status_code == 200
     assert retried.json() == {"status": "applied", "settlement": "settled"}
@@ -827,34 +620,13 @@ def test_applying_a_top_up_audits_the_documented_action(client: Client) -> None:
     user = make_user()
     payment = _payment(user)
 
-    _post(client, TOP_UP_URL, _settled_payload(payment, event_id="evt_audited"))
+    post_signed(client, TOP_UP_URL, _settled_payload(payment, event_id="evt_audited"))
 
     entry = AuditLog.objects.get(action=AuditAction.PAYMENT_TOP_UP_APPLIED)
     assert entry.object_type == "payment_transaction"
     assert entry.object_id == payment.id
     assert entry.metadata["amount"] == 50_000
     assert entry.metadata["event_id"] == "evt_audited"
-
-
-@pytest.mark.django_db
-def test_a_repeated_rejection_does_not_answer_settled(client: Client) -> None:
-    """The same rejection under a new event id, on a row already `failed`.
-
-    Deriving the duplicate's settlement word from the *disposition* rather than
-    from a stored-settlement flag is what this pins: the funds are back in the
-    customer's balance, so neither delivery may say `settled`.
-    """
-    user = make_user()
-    withdrawal = _submitted(user)
-    _post(client, PAYOUT_URL, _payout_payload(withdrawal, "payout.rejected", "rejected"))
-
-    second = _post(client, PAYOUT_URL, _payout_payload(withdrawal, "payout.rejected", "rejected"))
-
-    assert second.status_code == 200
-    assert second.json() == {"status": "duplicate", "settlement": "unsettled"}
-    withdrawal.refresh_from_db()
-    assert withdrawal.status == WithdrawalStatus.FAILED
-    assert account_balance(user_available_account(user)) == 45_000
 
 
 @pytest.mark.django_db
@@ -872,62 +644,3 @@ def test_an_unjudged_event_is_never_answered_as_duplicate() -> None:
 
     assert response.status_code == 500
     assert response.body == {"error": {"code": "INTERNAL_ERROR"}}
-
-
-@pytest.mark.django_db
-def test_a_replay_of_an_unsettled_event_uses_the_unsettled_arm(client: Client) -> None:
-    """`_replay`'s second arm, reached by the *same* event id rather than a new one.
-
-    A rejection whose funds returned is disposed `applied_unsettled`, so a repeat of
-    that exact delivery must answer `duplicate`/`unsettled`. Swapping this arm with
-    the settled one used to survive the entire suite.
-    """
-    user = make_user()
-    withdrawal = _submitted(user)
-    payload = _payout_payload(withdrawal, "payout.rejected", "rejected")
-
-    first = _post(client, PAYOUT_URL, payload)
-    second = _post(client, PAYOUT_URL, payload)
-
-    assert first.json() == {"status": "applied", "settlement": "unsettled"}
-    assert second.status_code == 200
-    assert second.json() == {"status": "duplicate", "settlement": "unsettled"}
-    assert WebhookEvent.objects.count() == 1
-    assert account_balance(user_available_account(user)) == 45_000
-    assert_money_is_conserved()
-
-
-@pytest.mark.django_db
-def test_a_reserved_withdrawal_resolved_by_callback_audits_the_uncertainty_and_resolution_pair(
-    client: Client,
-) -> None:
-    """A stranded `reserved` withdrawal transitions through `unknown` before settling.
-
-    Both audit entries commit together in chronological order: first the
-    uncertainty (`payment_reconciliation_required`), then the resolution
-    (`withdrawal_settled`), governed by `withdrawals.apply_payout_callback`.
-    """
-    from apps.wallet.withdrawals import apply_payout_callback
-
-    assert callable(apply_payout_callback)
-
-    user = make_user()
-    withdrawal = _withdrawal(user)
-    Withdrawal.objects.filter(pk=withdrawal.pk).update(
-        status=WithdrawalStatus.RESERVED, provider_reference="pout-stranded-pair"
-    )
-    withdrawal.refresh_from_db()
-
-    response = _post(client, PAYOUT_URL, _payout_payload(withdrawal, "payout.settled", "settled"))
-
-    assert response.status_code == 200
-    actions = list(
-        AuditLog.objects.filter(object_type="withdrawal", object_id=withdrawal.id)
-        .order_by("created_at", "id")
-        .values_list("action", flat=True)
-    )
-    assert actions == [
-        AuditAction.WITHDRAWAL_RESERVED,
-        AuditAction.PAYMENT_RECONCILIATION_REQUIRED,
-        AuditAction.WITHDRAWAL_SETTLED,
-    ]

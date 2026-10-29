@@ -23,7 +23,6 @@ from __future__ import annotations
 import uuid
 from collections.abc import Callable
 from dataclasses import dataclass
-from enum import Enum
 
 from django.db import IntegrityError, transaction
 from django.utils import timezone
@@ -53,28 +52,12 @@ from apps.wallet.models import (
     WithdrawalStatus,
 )
 
-
-class PayoutOutcome(Enum):
-    """What the gateway said, reduced to the three things it can mean.
-
-    `UNKNOWN` is not an error case bolted on: it is the honest answer when the
-    platform does not know, and it is the only outcome that leaves money in
-    clearing.
-    """
-
-    ACCEPTED = "accepted"
-    REJECTED = "rejected"
-    UNKNOWN = "unknown"
-
-
-@dataclass(frozen=True)
-class PayoutResult:
-    """One gateway answer, already normalised by the provider adapter."""
-
-    outcome: PayoutOutcome
-    provider_reference: str | None = None
-    failure_reason: str = ""
-    failure_detail: str = ""
+# Re-exported under their new home in the provider package: the answer to a
+# submission is the adapter's vocabulary, and the state machine consumes it. The
+# redundant aliases are what tell a type checker this is a deliberate export
+# rather than an unused import.
+from apps.wallet.providers.base import PayoutOutcome as PayoutOutcome
+from apps.wallet.providers.base import PayoutResult as PayoutResult
 
 
 @dataclass(frozen=True)

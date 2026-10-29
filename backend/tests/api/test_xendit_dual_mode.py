@@ -284,12 +284,18 @@ def test_the_internal_envelope_still_speaks_its_own_vocabulary(
 
 
 def test_a_flat_disbursement_callback_is_normalised(provider: XenditProvider) -> None:
-    """A completed disbursement means the payout left the platform."""
+    """A completed disbursement means the payout left the platform.
+
+    The anchor is the gateway's own `id`, which is what the row stores;
+    `external_id` is the reference this platform minted and is kept for
+    reconciliation and audit.
+    """
     event = provider.parse_payout(
         {"id": "disb_01", "external_id": "pout-1", "status": "COMPLETED", "amount": 45_000}
     )
 
-    assert event.provider_reference == "pout-1"
+    assert event.provider_reference == "disb_01"
+    assert event.caller_reference == "pout-1"
     assert event.outcome is PayoutCallbackOutcome.SETTLED
 
 
@@ -311,7 +317,11 @@ def test_a_failed_disbursement_carries_its_reason(provider: XenditProvider) -> N
 def test_a_nested_payout_event_uses_the_provider_identifier(
     provider: XenditProvider,
 ) -> None:
-    """A v3 payout event has no top-level id, so the nested one identifies it."""
+    """A v3 payout event has no top-level id, so `data.payout_id` identifies it.
+
+    The gateway's own identifier is the anchor; `data.reference_id` is the
+    reference this platform minted and is carried for reconciliation.
+    """
     event = provider.parse_payout(
         {
             "event": "v3_payout.succeeded",
@@ -325,7 +335,8 @@ def test_a_nested_payout_event_uses_the_provider_identifier(
     )
 
     assert event.event_id == "payout_abc"
-    assert event.provider_reference == "pout-3"
+    assert event.provider_reference == "payout_abc"
+    assert event.caller_reference == "pout-3"
     assert event.outcome is PayoutCallbackOutcome.SETTLED
 
 

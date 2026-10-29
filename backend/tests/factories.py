@@ -11,6 +11,7 @@ it is standing in for.
 
 from __future__ import annotations
 
+import uuid
 import zlib
 from datetime import timedelta
 from typing import Any
@@ -19,7 +20,8 @@ from django.utils import timezone
 from rest_framework.response import Response
 
 from apps.accounts.idempotency import IDEMPOTENCY_HEADER
-from apps.accounts.models import User
+from apps.accounts.models import AccountStatus, Session, User, VerificationStatus
+from apps.accounts.services import issue_tokens
 from apps.quests.models import Quest, QuestCategory, QuestStatus
 
 # `User.phone_number` is 16 characters, and E.164 allows at most 15 digits
@@ -110,6 +112,35 @@ class FakeRequest:
         self.headers = {} if key is None else {IDEMPOTENCY_HEADER: key}
         self.data = {} if body is None else body
         self.user = user
+
+
+def auth_headers(user: User, *, idempotency_key: str | None = None) -> dict[str, str]:
+    """Return authorization headers for `user`, with an idempotency key if asked.
+
+    A real session is created rather than a token invented, because a token is
+    only valid while its session exists: a test that wants a refused token revokes
+    the session, and one that wants a replay uses the same key twice.
+    """
+    session = Session.objects.create(user=user)
+    tokens = issue_tokens(user, session)
+    headers = {"Authorization": f"Bearer {tokens.access_token}"}
+    if idempotency_key is not None:
+        headers["Idempotency-Key"] = idempotency_key
+    return headers
+
+
+def make_verified_user(email: str | None = None) -> User:
+    """Create an active, identity-verified account, which is what money needs.
+
+    Verification is the gate in front of every money mutation, so a test about
+    money would otherwise spend its first lines getting past a rule it is not
+    testing. A test that *is* about the gate calls `make_user` directly.
+    """
+    return make_user(
+        email or f"verified-{uuid.uuid4().hex[:8]}@example.com",
+        account_status=AccountStatus.ACTIVE,
+        verification_status=VerificationStatus.VERIFIED,
+    )
 
 
 def fund(user: User, amount: int, key: str = "top_up:test") -> None:

@@ -39,6 +39,8 @@ from apps.wallet.providers.base import (
     PaymentProvider,
     PayoutCallbackOutcome,
     PayoutEvent,
+    PayoutOutcome,
+    PayoutResult,
     SignatureError,
     TopUpEvent,
     TopUpOutcome,
@@ -51,6 +53,20 @@ logger = logging.getLogger(__name__)
 #: The invoice API. One constant, because a second URL would mean a second
 #: integration nobody has reviewed.
 INVOICE_API_URL = "https://api.xendit.co/v2/invoices"
+
+#: The disbursement API, which is what sends money away from the platform.
+DISBURSEMENT_API_URL = "https://api.xendit.co/disbursements"
+
+#: Submission words that mean the gateway has taken the request. None of them is a
+#: settlement: the money is still on its way, and only a callback says where it
+#: arrived. `QUEUED` is included because a payout that needs approval is queued
+#: rather than accepted, and refusing it would read a working request as a fault.
+_ACCEPTED_SUBMISSION_STATUSES = frozenset({"ACCEPTED", "PENDING", "QUEUED"})
+
+#: Submission words that mean the gateway refused it, so it will never pay out.
+_REJECTED_SUBMISSION_STATUSES = frozenset(
+    {"REJECTED", "FAILED", "DENIED", "CANCELLED", "CANCELED", "VOIDED"}
+)
 
 SANDBOX_MODE = "sandbox"
 LIVE_MODE = "live"
@@ -139,10 +155,16 @@ class _Fields:
 
     One shape for both flat and nested callbacks, so the two parse methods differ
     only in the domain event they build and never in how they read a body.
+
+    `reference` is the reference this platform minted and the gateway echoes
+    back. `gateway_identifier` is the gateway's own identifier for the object,
+    which is what a submission stores and therefore what a payout callback must
+    be matched on; it is absent from an event that never names one.
     """
 
     event_id: str
     reference: str
+    gateway_identifier: str | None
     status: str
     amount: int | None
     currency: str | None
@@ -244,7 +266,15 @@ class XenditProvider(PaymentProvider):
         )
 
     def parse_payout(self, payload: dict[str, Any]) -> PayoutEvent:
-        """Normalise a payout callback from any supported envelope."""
+        """Normalise a payout callback from any supported envelope.
+
+        The anchor is the gateway's own identifier, because that is what a
+        submission stored and therefore the only string a callback can be matched
+        against. The reference this platform minted is carried alongside it for
+        reconciliation and audit. An event that names no gateway identifier is
+        refused: without one there is nothing the stored withdrawal could be
+        matched against.
+        """
         envelope = envelope_of(payload)
         if envelope is Envelope.INTERNAL:
             return _internal_payout(payload)
@@ -254,10 +284,89 @@ class XenditProvider(PaymentProvider):
         return PayoutEvent(
             event_id=fields.event_id,
             event_type=f"payout.{outcome.value}",
-            provider_reference=fields.reference,
+            provider_reference=_require_gateway_identifier(fields.gateway_identifier),
             outcome=outcome,
             failure_reason=fields.failure_reason,
+            caller_reference=fields.reference,
         )
+
+    def submit_payout(
+        self,
+        *,
+        amount: int,
+        destination: Any,
+        reference: str,
+        idempotency_key: str,
+    ) -> PayoutResult:
+        """Ask the gateway to send this withdrawal to the destination.
+
+        Three answers are possible and only one of them justifies returning the
+        money: a refusal proves the payout was never taken, while a server fault
+        and a lost response prove nothing at all. So a refusal is `REJECTED` and
+        everything else that is not a clear acceptance is `UNKNOWN`, which is the
+        state that leaves funds in clearing for a human rather than guessing.
+
+        Nothing here raises. A caller forced to catch would be deciding what a
+        failure means for the ledger at the edge, which is where that decision is
+        least informed.
+
+        The idempotency key is forwarded to the gateway so that a retry after a
+        lost response cannot pay the same person twice; it is the same key the
+        caller already stored, so a reconciliation run and the gateway agree on
+        which request this was.
+
+        The wait is bounded by the configured submission timeout rather than the
+        general gateway timeout, because reaching it is what turns this call into
+        the unknown case: the money is left in clearing and a reconciliation run
+        resolves it, which is only safe while the bound is the declared one.
+        """
+        if not self.is_live:
+            # Local development and the test suite must exercise the whole flow
+            # without a reachable gateway, so the acceptance is issued here and
+            # the reference echoes the caller's own, which keeps a sandbox payout
+            # traceable to the row that asked for it.
+            return PayoutResult(
+                outcome=PayoutOutcome.ACCEPTED,
+                provider_reference=f"sandbox-{reference}",
+            )
+
+        body = json.dumps(
+            {
+                "external_id": reference,
+                "amount": amount,
+                "bank_code": destination.bank_code,
+                "account_number": destination.account_number,
+                "account_holder_name": destination.account_holder_name,
+                "description": "Questly withdrawal",
+            }
+        ).encode()
+        request = urllib.request.Request(
+            DISBURSEMENT_API_URL,
+            data=body,
+            headers={
+                "Authorization": _basic_auth(self._secret),
+                "Content-Type": "application/json",
+                "X-IDEMPOTENCY-KEY": idempotency_key,
+            },
+            method="POST",
+        )
+        try:
+            with urllib.request.urlopen(
+                request, timeout=settings.WITHDRAWAL_SUBMIT_TIMEOUT_SECONDS
+            ) as response:
+                answer = json.loads(response.read().decode())
+        except urllib.error.HTTPError as exc:
+            return _submission_refusal(exc)
+        except (urllib.error.URLError, TimeoutError, OSError, json.JSONDecodeError) as exc:
+            # The request may have been received and acted on, so this is the case
+            # the `unknown` state exists for: no reversal, no settlement, and a
+            # reconciliation run against the idempotency key.
+            logger.warning("Gateway payout submission failed: %s", exc)
+            return PayoutResult(
+                outcome=PayoutOutcome.UNKNOWN,
+                failure_reason="gateway_unreachable",
+            )
+        return _submission_answer(answer)
 
     def payment_instructions(
         self, *, amount: int, method: str, reference: str
@@ -324,6 +433,75 @@ class XenditProvider(PaymentProvider):
         }
 
 
+def _submission_refusal(exc: urllib.error.HTTPError) -> PayoutResult:
+    """Turn the gateway's error answer to a submission into a normalised result.
+
+    A refusal names a reason the destination can be fixed for, so it is reported
+    as a rejection. A fault on the gateway's side says nothing about whether the
+    payout was taken, so it is reported as unknown and a human decides.
+    """
+    raw = exc.read().decode(errors="replace")[:500]
+    if exc.code >= 500:
+        logger.warning("Gateway could not take the payout: %s %s", exc.code, raw)
+        return PayoutResult(
+            outcome=PayoutOutcome.UNKNOWN,
+            failure_reason="gateway_error",
+            failure_detail=raw,
+        )
+    code, message = _error_fields(raw)
+    logger.warning("Gateway refused the payout: %s %s", exc.code, raw)
+    return PayoutResult(
+        outcome=PayoutOutcome.REJECTED,
+        failure_reason=code,
+        failure_detail=message,
+    )
+
+
+def _error_fields(raw: str) -> tuple[str, str]:
+    """Read the gateway's error code and message, with a usable fallback.
+
+    The code becomes the stored failure reason, so it is lowercased to the shape
+    every other reason in this codebase uses, and an answer that carries no code
+    still produces a reason rather than an empty string.
+    """
+    try:
+        parsed = json.loads(raw)
+    except json.JSONDecodeError:
+        return "rejected_by_gateway", raw[:255]
+    if not isinstance(parsed, dict):
+        return "rejected_by_gateway", raw[:255]
+    code = str(parsed.get("error_code") or "").strip().lower()
+    message = str(parsed.get("message") or "").strip()
+    return code or "rejected_by_gateway", (message or raw)[:255]
+
+
+def _submission_answer(answer: dict[str, Any]) -> PayoutResult:
+    """Read the gateway's answer to a submission, or refuse to call it an answer.
+
+    An acceptance without an identifier cannot be reconciled later, so it is not
+    an acceptance: it is the unknown case, where the payout may exist and nothing
+    can match it to the row that asked for it.
+    """
+    status = str(answer.get("status") or "").upper()
+    identifier = answer.get("id")
+    if status in _ACCEPTED_SUBMISSION_STATUSES and isinstance(identifier, str) and identifier:
+        return PayoutResult(
+            outcome=PayoutOutcome.ACCEPTED,
+            provider_reference=identifier,
+        )
+    if status in _REJECTED_SUBMISSION_STATUSES:
+        return PayoutResult(
+            outcome=PayoutOutcome.REJECTED,
+            failure_reason=f"gateway_{status.lower()}",
+            failure_detail=str(answer.get("failure_code") or answer.get("message") or "")[:255],
+        )
+    logger.warning("Gateway answered a payout submission with %r", answer)
+    return PayoutResult(
+        outcome=PayoutOutcome.UNKNOWN,
+        failure_reason="unreadable_answer",
+    )
+
+
 def _dependency_unavailable() -> ApiError:
     """Build the refusal used whenever the gateway cannot produce instructions."""
     return ApiError(
@@ -374,16 +552,24 @@ def _callback_fields(payload: dict[str, Any], envelope: Envelope) -> _Fields:
     """Read the identifiers and status out of a flat or nested callback."""
     if envelope is Envelope.FLAT:
         source: dict[str, Any] = payload
+        # A flat body carries one identifier, the gateway's own, which serves as
+        # both the payout identifier and the event id.
         event_id = _require_str(payload, "id")
+        gateway_identifier: str | None = event_id
         reference = _require_str(payload, "external_id")
     else:
         data = payload["data"]
         source = data
         event_id = _event_id(payload, data)
+        # An event envelope names the gateway's own identifier in `payout_id`; a
+        # payment event has none, which is why this is optional here and enforced
+        # only where a payout needs an anchor.
+        gateway_identifier = _optional_str(data.get("payout_id"))
         reference = _require_str(data, "reference_id")
     return _Fields(
         event_id=event_id,
         reference=reference,
+        gateway_identifier=gateway_identifier,
         status=_require_str(source, "status").upper(),
         amount=_optional_int(source.get("amount")),
         currency=_optional_str(source.get("currency")),
@@ -434,6 +620,18 @@ def _require_currency(currency: str | None) -> str:
     if not currency:
         raise ValueError("currency is required.")
     return currency
+
+
+def _require_gateway_identifier(identifier: str | None) -> str:
+    """Return the gateway's own payout identifier, refusing a body without one.
+
+    The identifier is what a stored withdrawal is matched against, so an event
+    that names none cannot be reconciled to any row and is refused rather than
+    stored as an unmatched event nothing can resolve.
+    """
+    if not identifier:
+        raise ValueError("The payout callback carries no gateway identifier.")
+    return identifier
 
 
 def _internal_top_up(payload: dict[str, Any]) -> TopUpEvent:

@@ -30,6 +30,18 @@ FIXTURES = Path(__file__).resolve().parent.parent / "fixtures" / "xendit"
 #: a promise that the gateway sends it, so the fixture test below enforces it.
 REQUIRED_TOP_UP_FIELDS = frozenset({"id", "external_id", "status", "amount", "currency"})
 
+#: The keys the payout parser reads out of a flat disbursement callback. `id` is
+#: the gateway's own payout identifier, which is what a submission stores in
+#: `provider_reference` and therefore the only thing a callback can be matched
+#: against; `external_id` is the reference this platform minted.
+REQUIRED_FLAT_PAYOUT_FIELDS = frozenset({"id", "external_id", "status"})
+
+#: The gateway's own payout identifier, as captured in the disbursement fixture.
+GATEWAY_PAYOUT_ID = "6ae3cc96c1b996df4d49d71f"
+
+#: The reference this platform minted for the payout, as captured in the fixture.
+CALLER_PAYOUT_REFERENCE = "wd:57c9d945-bbb3-4433-8e59-b5b1b04729cd"
+
 
 def load(name: str) -> dict[str, Any]:
     """Return one captured gateway payload, parsed from the file it arrived in."""
@@ -99,12 +111,67 @@ def test_a_captured_payout_callback_is_recognised_as_the_nested_envelope() -> No
 def test_a_captured_payout_callback_resolves_its_reference_and_identifier(
     provider: XenditProvider,
 ) -> None:
-    """The reference is `data.reference_id` and the identifier is `data.payout_id`."""
+    """The identifier is `data.payout_id` and the echoed platform reference is `data.reference_id`.
+
+    The row stores the gateway's own identifier, so a callback can only be
+    matched on `data.payout_id`; `data.reference_id` is the reference this
+    platform minted, kept for reconciliation and audit.
+    """
     event = provider.parse_payout(load("v3_payout_succeeded"))
 
-    assert event.provider_reference == "ddddddddddd"
+    assert event.provider_reference == "po-4927b399-43d9-4b8e-bf04-6d32f05d778e"
+    assert event.caller_reference == "ddddddddddd"
     assert event.event_id == "po-4927b399-43d9-4b8e-bf04-6d32f05d778e"
     assert event.outcome is PayoutCallbackOutcome.SETTLED
+
+
+def test_a_captured_disbursement_callback_is_recognised_as_the_flat_envelope() -> None:
+    """A disbursement callback is flat: `id`, `external_id`, and `status`."""
+    assert envelope_of(load("disbursement_completed")) is Envelope.FLAT
+
+
+def test_a_captured_disbursement_callback_anchors_on_the_gateway_identifier(
+    provider: XenditProvider,
+) -> None:
+    """The payout is identified by the gateway's own `id`, which is what the row stores.
+
+    `external_id` is the reference this platform minted, so reading the anchor
+    from it would search a column holding the gateway's identifier and never
+    match a real payout. The echoed platform reference stays available for
+    reconciliation and audit.
+    """
+    event = provider.parse_payout(load("disbursement_completed"))
+
+    assert event.provider_reference == GATEWAY_PAYOUT_ID
+    assert event.caller_reference == CALLER_PAYOUT_REFERENCE
+    assert event.outcome is PayoutCallbackOutcome.SETTLED
+
+
+def test_a_captured_disbursement_callback_keeps_its_identifier_as_the_event_id(
+    provider: XenditProvider,
+) -> None:
+    """The flat body carries one identifier, used as both the payout id and the event id.
+
+    Replay protection needs a stable, unique event id per event; for a flat
+    callback the gateway's own payout id is exactly that, and two payouts cannot
+    share it.
+    """
+    event = provider.parse_payout(load("disbursement_completed"))
+
+    assert event.event_id == GATEWAY_PAYOUT_ID
+
+
+def test_no_required_flat_payout_field_is_absent_from_a_captured_callback() -> None:
+    """Every field the payout parser insists on exists in the gateway's own body.
+
+    A required field the gateway never sends would refuse every real callback
+    while every hand-built test kept passing.
+    """
+    payload = load("disbursement_completed")
+
+    missing = REQUIRED_FLAT_PAYOUT_FIELDS - set(payload)
+
+    assert missing == set(), f"disbursement_completed is missing {sorted(missing)}"
 
 
 def test_no_required_top_up_field_is_absent_from_a_captured_callback() -> None:

@@ -309,7 +309,14 @@ def handle_payout(event: PayoutEvent) -> WebhookResponse:
 def _judge_payout(
     event: PayoutEvent,
 ) -> tuple[str, tuple[str, uuid.UUID] | None]:
-    """Decide what a payout callback means and delegate transition execution."""
+    """Decide what a payout callback means and delegate transition execution.
+
+    The lookup anchors on `provider_reference`, which the adapter fills with the
+    gateway's own payout identifier — the same value a submission stored. The
+    reference this platform minted is carried on the event only for the audit
+    trail, because searching the column for it would match nothing a real
+    callback ever sends.
+    """
     withdrawal = Withdrawal.objects.filter(provider_reference=event.provider_reference).first()
     if withdrawal is None:
         return WebhookDisposition.UNKNOWN_REFERENCE, None
@@ -423,11 +430,17 @@ def _event_payload(event: TopUpEvent) -> dict[str, object]:
 
 
 def _payout_payload(event: PayoutEvent) -> dict[str, object]:
-    """Serialise a normalised payout event into a JSON-compatible dictionary."""
+    """Serialise a normalised payout event into a JSON-compatible dictionary.
+
+    `provider_reference` is the gateway's own identifier and is the anchor the
+    event was matched on. `caller_reference` is the reference this platform
+    minted, recorded so the audit trail names both sides of the payout.
+    """
     return {
         "event_id": event.event_id,
         "event_type": event.event_type,
         "provider_reference": event.provider_reference,
+        "caller_reference": event.caller_reference,
         "outcome": event.outcome.value,
         "failure_reason": event.failure_reason,
     }

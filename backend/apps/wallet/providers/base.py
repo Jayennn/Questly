@@ -5,12 +5,19 @@ component that knows a provider's wire format. Everything here is that boundary:
 a provider returns one of the normalised values below, and nothing downstream
 ever sees a provider's own JSON.
 
-Two rules shape this module:
+Three rules shape this module:
 
 * Authenticity is verified **before** parsing. The signature covers the raw body
   bytes and the timestamp, so verification happens on bytes, not on a dict.
 * `event_id` is the provider's own identifier and is what makes a repeated
   delivery recoverable rather than merely tolerable.
+* A callback is matched on whatever the row stores, and the two directions store
+  different things. A payment stores the reference this platform minted, which the
+  gateway echoes back, so `TopUpEvent.gateway_reference` is *our* reference. A
+  payout stores the gateway's own identifier, so `PayoutEvent.provider_reference`
+  is *theirs* and the echoed reference of ours is carried separately for audit.
+  Anchoring either on the other finds nothing: the callback arrives, and the row
+  it belongs to is never touched.
 
 Adding a provider means adding a subclass. Changing a provider's wire format
 means changing its subclass. Neither touches the handlers.
@@ -23,6 +30,7 @@ from abc import ABC, abstractmethod
 from dataclasses import dataclass
 from datetime import UTC, datetime, timedelta
 from enum import Enum
+from typing import Any
 
 #: A callback more than this far from server time is refused regardless of its
 #: signature, so a captured body cannot be replayed indefinitely.
@@ -71,13 +79,49 @@ class TopUpEvent:
 
 @dataclass(frozen=True)
 class PayoutEvent:
-    """One normalised payout callback."""
+    """One normalised payout callback.
+
+    `provider_reference` is the gateway's own identifier for the payout. That is
+    what a submission stores, so it is the only string a callback can be matched
+    against. `caller_reference` is the reference this platform minted for the
+    payout and the gateway echoes back; it exists for reconciliation and audit
+    and is never used to find the row.
+    """
 
     event_id: str
     event_type: str
     provider_reference: str
     outcome: PayoutCallbackOutcome
     failure_reason: str = ""
+    caller_reference: str = ""
+
+
+class PayoutOutcome(Enum):
+    """What the gateway said about money leaving the platform.
+
+    `UNKNOWN` is not an error case bolted on: it is the honest answer when the
+    platform does not know whether the payout was taken, and it is the only
+    outcome that leaves the money in clearing while a human looks.
+    """
+
+    ACCEPTED = "accepted"
+    REJECTED = "rejected"
+    UNKNOWN = "unknown"
+
+
+@dataclass(frozen=True)
+class PayoutResult:
+    """One gateway answer to a submission, already normalised by the adapter.
+
+    Named distinctly from `PayoutCallbackOutcome`, which is what a later callback
+    says about the same payout. A submission is an answer to "did you take it";
+    a callback is an answer to "where did it end up".
+    """
+
+    outcome: PayoutOutcome
+    provider_reference: str | None = None
+    failure_reason: str = ""
+    failure_detail: str = ""
 
 
 @dataclass(frozen=True)
@@ -131,6 +175,23 @@ class PaymentProvider(ABC):
     @abstractmethod
     def parse_payout(self, payload: dict[str, object]) -> PayoutEvent:
         """Normalise a payout callback body, or raise `ValueError`."""
+
+    @abstractmethod
+    def submit_payout(
+        self,
+        *,
+        amount: int,
+        destination: Any,
+        reference: str,
+        idempotency_key: str,
+    ) -> PayoutResult:
+        """Ask the gateway to send this withdrawal to the destination.
+
+        Never raises for a gateway problem: a refusal, a server error, and a
+        timeout are three different answers about money that may or may not have
+        left, and the caller decides what each means for the ledger. An adapter
+        that raised would push that decision into a bare `except` at the edge.
+        """
 
     @abstractmethod
     def payment_instructions(

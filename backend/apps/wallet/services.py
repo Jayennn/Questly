@@ -48,6 +48,7 @@ from apps.accounts.exceptions import ApiError
 from apps.accounts.models import User
 from apps.audit.models import AuditAction, AuditLog
 from apps.escrow.models import EscrowHold, EscrowStatus
+from apps.wallet import withdrawals
 from apps.wallet.ledger import SIGNED_AMOUNT, user_available_account
 from apps.wallet.models import (
     IN_FLIGHT_STATUSES,
@@ -63,6 +64,12 @@ from apps.wallet.models import (
     WithdrawalStatus,
 )
 from apps.wallet.providers.base import PaymentProvider
+from apps.wallet.withdrawals import (
+    Destination,
+)
+from apps.wallet.withdrawals import (
+    submit as submit_to_gateway,
+)
 from config.canonical import iso_utc
 
 HELD_BREAKDOWN_LIMIT = 100
@@ -187,6 +194,47 @@ def request_top_up(
         expires_at=timezone.now() + timedelta(minutes=60),
     )
     return TopUp(payment=payment, instructions=instructions)
+
+
+def submit_withdrawal(
+    *,
+    user: User,
+    amount: int,
+    destination: Destination,
+    idempotency_key: str,
+    provider: PaymentProvider,
+) -> Withdrawal:
+    """Reserve the funds, ask the gateway to pay them out, and apply its answer.
+
+    The reserve is committed before the gateway is called, on purpose. Sending an
+    instruction while a database transaction is open would hold a lock across a
+    network call, and a reserve that is already durable is what makes the payout
+    recoverable when no answer arrives at all: the money is in clearing, a row
+    exists, and a reconciliation run has something to match.
+
+    The gateway's answer decides the state the caller sees. An acceptance moves the
+    withdrawal to `submitted` with the provider's reference stored, a definite
+    refusal returns the money to the available balance, and anything else leaves it
+    in `unknown` with the funds in clearing, because a request that may have been
+    taken must not be answered as though it was not.
+
+    The reference is derived from the row's own identifier rather than minted, so
+    the payout the gateway knows, the row this platform stores, and any later
+    reconciliation all name the same thing.
+    """
+    withdrawal = withdrawals.request_withdrawal(
+        user=user,
+        amount=amount,
+        destination=destination,
+        idempotency_key=idempotency_key,
+    )
+    result = provider.submit_payout(
+        amount=withdrawal.amount,
+        destination=destination,
+        reference=f"wd:{withdrawal.id}",
+        idempotency_key=idempotency_key,
+    )
+    return submit_to_gateway(withdrawal, result)
 
 
 # --- detailed wallet and ledger read helpers ---------------------------------
