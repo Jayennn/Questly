@@ -29,9 +29,14 @@ env = environ.Env(
     # a real one is never committed to version control.
     XENDIT_SECRET_KEY=(str, ""),
     XENDIT_WEBHOOK_TOKEN=(str, ""),
-    XENDIT_SANDBOX=(bool, True),
-    XENDIT_LIVE_SANDBOX=(bool, False),
+    # "sandbox" issues deterministic instructions locally; "live" calls the
+    # gateway. Nothing else may decide which one runs.
+    XENDIT_MODE=(str, "sandbox"),
+    XENDIT_REQUEST_TIMEOUT_SECONDS=(int, 10),
     WITHDRAWAL_SUBMIT_TIMEOUT_SECONDS=(int, 10),
+    # The bank codes a payout destination may name. Configuration rather than a
+    # literal in a serializer, because the list belongs to the gateway.
+    GATEWAY_BANK_CODES=(list, ["BCA", "BNI", "BRI", "MANDIRI"]),
 )
 environ.Env.read_env(BASE_DIR / ".env")
 
@@ -140,10 +145,11 @@ KTP_RETENTION_POLICY = env("KTP_RETENTION_POLICY")
 IDEMPOTENCY_TTL_HOURS = env("IDEMPOTENCY_TTL_HOURS")
 CURSOR_TTL_HOURS = env("CURSOR_TTL_HOURS")
 XENDIT_SECRET_KEY = env("XENDIT_SECRET_KEY")
-XENDIT_WEBHOOK_TOKEN = env("XENDIT_WEBHOOK_TOKEN", default="")
-XENDIT_SANDBOX = env("XENDIT_SANDBOX")
-XENDIT_LIVE_SANDBOX = env("XENDIT_LIVE_SANDBOX", default=False)
+XENDIT_WEBHOOK_TOKEN = env("XENDIT_WEBHOOK_TOKEN")
+XENDIT_MODE = env("XENDIT_MODE")
+XENDIT_REQUEST_TIMEOUT_SECONDS = env("XENDIT_REQUEST_TIMEOUT_SECONDS")
 WITHDRAWAL_SUBMIT_TIMEOUT_SECONDS = env("WITHDRAWAL_SUBMIT_TIMEOUT_SECONDS")
+GATEWAY_BANK_CODES: list[str] = env("GATEWAY_BANK_CODES")
 
 # The XP threshold table is configuration rather than an inline literal in logic,
 # so a later revision is a configuration change rather than a schema change.

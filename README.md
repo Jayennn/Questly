@@ -161,8 +161,11 @@ Copy `backend/.env.example` rather than creating an untracked configuration from
 | `IDEMPOTENCY_TTL_HOURS` | `24`; how long a completed idempotency record can replay its stored response |
 | `CURSOR_TTL_HOURS` | `24`; a cursor older than this is refused with `INVALID_CURSOR` |
 | `CACHE_URL` / `REDIS_URL` | Shared cache for login lockout and throttling; locmem when neither is set |
-| `XENDIT_SECRET_KEY` | Shared HMAC secret used by `XenditSandbox` to verify incoming payment and payout webhooks |
-| `XENDIT_SANDBOX` | Sandbox switch (`true` in local development) |
+| `XENDIT_SECRET_KEY` | Shared HMAC secret used by `XenditProvider` to verify incoming payment and payout webhooks |
+| `XENDIT_WEBHOOK_TOKEN` | The gateway's own callback verification token, accepted as an alternative to the HMAC signature |
+| `XENDIT_MODE` | `sandbox` issues deterministic instructions locally; `live` calls the gateway. Nothing else may decide which runs |
+| `XENDIT_REQUEST_TIMEOUT_SECONDS` | Timeout (`10` seconds) for the invoice call that produces payment instructions |
+| `GATEWAY_BANK_CODES` | Bank codes a payout destination may name; configuration rather than a literal in request validation |
 | `WITHDRAWAL_SUBMIT_TIMEOUT_SECONDS` | Timeout (`10` seconds) before a gateway submission is recorded as `unknown` |
 
 The locked operational values mirror `docs/decisions.md`; change decisions there before changing any implementation default.

@@ -80,6 +80,27 @@ class PayoutEvent:
     failure_reason: str = ""
 
 
+@dataclass(frozen=True)
+class CallbackCredentials:
+    """The authentication material a callback arrived with.
+
+    Built once, at the edge, from the headers the provider sent. Every field is
+    required at the call site so a handler cannot silently forget one: which of
+    them a given provider actually uses is the adapter's decision, not the
+    caller's.
+    """
+
+    #: `HMAC-SHA256(secret, timestamp + "." + raw_body)`, hex encoded.
+    signature: str
+    #: Unix seconds, as sent by the provider. Signed material, so it cannot be
+    #: refreshed by an attacker replaying a captured body.
+    timestamp: str
+    #: The provider's own callback verification token, sent as a header. It
+    #: authenticates the *sender* only: unlike the signature it does not cover
+    #: the body, so a token-only callback has no integrity check.
+    callback_token: str
+
+
 class SignatureError(Exception):
     """The callback did not prove it came from the provider.
 
@@ -95,18 +116,12 @@ class PaymentProvider(ABC):
     name: str
 
     @abstractmethod
-    def verify(
-        self,
-        *,
-        raw_body: bytes,
-        signature: str = "",
-        timestamp: str = "",
-        callback_token: str = "",
-    ) -> None:
+    def verify(self, *, raw_body: bytes, credentials: CallbackCredentials) -> None:
         """Raise `SignatureError` unless this callback is authentic.
 
-        Supports HMAC-SHA256 signature verification over raw body bytes and
-        timestamp, as well as native gateway callback verification tokens.
+        Runs on the raw bytes, because a signature covers the body exactly as the
+        provider sent it and `request.data` has already been parsed. An adapter
+        decides which of the credentials it accepts; a handler never does.
         """
 
     @abstractmethod
@@ -118,8 +133,16 @@ class PaymentProvider(ABC):
         """Normalise a payout callback body, or raise `ValueError`."""
 
     @abstractmethod
-    def payment_instructions(self, *, amount: int, method: str) -> dict[str, object]:
+    def payment_instructions(
+        self, *, amount: int, method: str, reference: str
+    ) -> dict[str, object]:
         """Return the payment instructions for a new top-up request.
+
+        `reference` is the caller's own identifier for this payment and is what
+        the gateway must echo back in its callbacks, so a callback can be matched
+        to the row that requested it. An adapter that invents its own identifier
+        instead breaks that match silently: the payment exists, the callback
+        arrives, and nothing connects them.
 
         Returning nothing means the gateway could not create an instruction,
         which raises `503 DEPENDENCY_UNAVAILABLE` and leaves no usable payment

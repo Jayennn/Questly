@@ -5,6 +5,7 @@ from __future__ import annotations
 import re
 from typing import Any
 
+from django.conf import settings
 from rest_framework import serializers
 
 from apps.accounts.serializers import BodyPolicy, full_name_validator
@@ -16,7 +17,16 @@ from apps.wallet.models import (
 )
 
 ACCOUNT_NUMBER_PATTERN = re.compile(r"^\d{6,20}$")
-ALLOWED_BANK_CODES = frozenset({"BCA", "BNI", "BRI", "MANDIRI"})
+
+
+def allowed_bank_codes() -> frozenset[str]:
+    """Return the bank codes the gateway is configured to pay out to.
+
+    Read at call time so a test can override the setting, and owned by
+    configuration rather than by this module: which banks exist is a property of
+    the gateway, not of request validation.
+    """
+    return frozenset(settings.GATEWAY_BANK_CODES)
 
 
 def account_number_validator(value: str) -> str:
@@ -30,8 +40,9 @@ def account_number_validator(value: str) -> str:
 def bank_code_validator(value: str) -> str:
     """Validate that the bank code belongs to the configured gateway bank codes."""
     normalized = value.strip().upper()
-    if normalized not in ALLOWED_BANK_CODES:
-        allowed = ", ".join(sorted(ALLOWED_BANK_CODES))
+    allowed_codes = allowed_bank_codes()
+    if normalized not in allowed_codes:
+        allowed = ", ".join(sorted(allowed_codes))
         raise serializers.ValidationError(f"must be one of: {allowed}")
     return normalized
 

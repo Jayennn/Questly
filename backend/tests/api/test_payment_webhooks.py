@@ -33,8 +33,13 @@ from apps.wallet.models import (
     Withdrawal,
     WithdrawalStatus,
 )
-from apps.wallet.providers.base import sign
-from apps.wallet.providers.xendit import XenditSandbox
+from apps.wallet.providers.base import (
+    CallbackCredentials,
+    PayoutEvent,
+    TopUpEvent,
+    sign,
+)
+from apps.wallet.providers.xendit import XenditProvider
 from apps.wallet.services import request_top_up
 from apps.wallet.withdrawals import (
     Destination,
@@ -62,9 +67,9 @@ DESTINATION = Destination(
 
 
 @pytest.fixture
-def provider() -> XenditSandbox:
+def provider() -> XenditProvider:
     """Return a sandbox payment provider configured with the test secret."""
-    return XenditSandbox(secret=SECRET)
+    return XenditProvider(secret=SECRET)
 
 
 def _now_ts() -> str:
@@ -104,7 +109,7 @@ def _payment(user: User, amount: int = 50_000) -> PaymentTransaction:
         user=user,
         amount=amount,
         payment_method="qris",
-        provider=XenditSandbox(secret=SECRET),
+        provider=XenditProvider(secret=SECRET),
     ).payment
 
 
@@ -127,7 +132,7 @@ def _settled_payload(
 
 
 @pytest.mark.django_db
-def test_a_top_up_request_changes_no_balance(provider: XenditSandbox) -> None:
+def test_a_top_up_request_changes_no_balance(provider: XenditProvider) -> None:
     """Verify that requesting a top-up creates a pending payment without crediting."""
     user = make_user()
 
@@ -141,7 +146,7 @@ def test_a_top_up_request_changes_no_balance(provider: XenditSandbox) -> None:
 
 
 @pytest.mark.django_db
-def test_a_top_up_outside_the_bounds_is_refused(provider: XenditSandbox) -> None:
+def test_a_top_up_outside_the_bounds_is_refused(provider: XenditProvider) -> None:
     """Verify that top-up amounts outside the allowed bounds fail validation."""
     from apps.accounts.exceptions import ApiError
 
@@ -154,7 +159,7 @@ def test_a_top_up_outside_the_bounds_is_refused(provider: XenditSandbox) -> None
 
 
 @pytest.mark.django_db
-def test_an_unknown_payment_method_is_refused(provider: XenditSandbox) -> None:
+def test_an_unknown_payment_method_is_refused(provider: XenditProvider) -> None:
     """Verify that requesting a top-up with an unknown payment method returns 400."""
     from apps.accounts.exceptions import ApiError
 
@@ -165,7 +170,7 @@ def test_an_unknown_payment_method_is_refused(provider: XenditSandbox) -> None:
 
 @pytest.mark.django_db
 def test_a_gateway_without_instructions_leaves_no_payment(
-    provider: XenditSandbox,
+    provider: XenditProvider,
 ) -> None:
     """Verify that an empty gateway instruction response raises 503 and rolls back."""
     from apps.accounts.exceptions import ApiError
@@ -176,26 +181,21 @@ def test_a_gateway_without_instructions_leaves_no_payment(
 
         name = "silent"
 
-        def verify(
-            self,
-            *,
-            raw_body: Any = b"",
-            signature: Any = "",
-            timestamp: Any = "",
-            callback_token: Any = "",
-        ) -> None:
+        def verify(self, *, raw_body: bytes, credentials: CallbackCredentials) -> None:
             """Fail if webhook signature verification is called on this stub."""
             raise AssertionError("not used")
 
-        def parse_top_up(self, payload):  # type: ignore[no-untyped-def]
+        def parse_top_up(self, payload: dict[str, object]) -> TopUpEvent:
             """Fail if top-up payload parsing is called on this stub."""
             raise AssertionError("not used")
 
-        def parse_payout(self, payload):  # type: ignore[no-untyped-def]
+        def parse_payout(self, payload: dict[str, object]) -> PayoutEvent:
             """Fail if payout payload parsing is called on this stub."""
             raise AssertionError("not used")
 
-        def payment_instructions(self, *, amount, method):  # type: ignore[no-untyped-def]
+        def payment_instructions(
+            self, *, amount: int, method: str, reference: str
+        ) -> dict[str, object]:
             """Return an empty dictionary to simulate missing gateway instructions."""
             return {}
 
@@ -727,7 +727,7 @@ def test_an_empty_server_key_refuses_to_construct() -> None:
     from django.core.exceptions import ImproperlyConfigured
 
     with pytest.raises(ImproperlyConfigured):
-        XenditSandbox(secret="")
+        XenditProvider(secret="")
 
 
 @pytest.mark.django_db

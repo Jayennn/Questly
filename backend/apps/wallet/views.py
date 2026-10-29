@@ -32,12 +32,13 @@ from apps.wallet.models import (
     WithdrawalStatus,
 )
 from apps.wallet.providers.base import (
+    CallbackCredentials,
     PaymentProvider,
     PayoutEvent,
     SignatureError,
     TopUpEvent,
 )
-from apps.wallet.providers.xendit import XenditSandbox
+from apps.wallet.providers.xendit import XenditProvider
 from apps.wallet.serializers import (
     TopUpRequestSerializer,
     WithdrawalRequestSerializer,
@@ -62,7 +63,7 @@ def default_provider() -> PaymentProvider:
     Kept as a single factory function so tests can swap the provider without
     patching a module-level instance.
     """
-    return XenditSandbox()
+    return XenditProvider()
 
 
 def _invalid(code: str) -> Response:
@@ -348,9 +349,11 @@ class SignedWebhookView[EventT: (TopUpEvent, PayoutEvent)](APIView):
             # why verification happens on the former.
             provider.verify(
                 raw_body=request.body,
-                signature=request.headers.get("X-Callback-Signature", ""),
-                timestamp=request.headers.get("X-Callback-Timestamp", ""),
-                callback_token=request.headers.get("x-callback-token", ""),
+                credentials=CallbackCredentials(
+                    signature=request.headers.get("X-Callback-Signature", ""),
+                    timestamp=request.headers.get("X-Callback-Timestamp", ""),
+                    callback_token=request.headers.get("X-Callback-Token", ""),
+                ),
             )
             payload = request.data
             if not isinstance(payload, dict):

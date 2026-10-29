@@ -88,11 +88,11 @@ demo without the verification flow, seed one in the Django shell:
 podman exec -w /repo/backend -e PYTHONPATH=/repo/backend questly-dev \
   python manage.py shell -c "
 from django.contrib.auth import get_user_model
-from apps.wallet.providers.xendit import XenditSandbox
+from apps.wallet.providers.xendit import XenditProvider
 from apps.wallet.services import request_top_up
 u = get_user_model().objects.get(email='<the email Register used>')
 t = request_top_up(user=u, amount=50000, payment_method='qris',
-                   provider=XenditSandbox(secret='bruno-demo-webhook-secret'))
+                   provider=XenditProvider(secret='bruno-demo-webhook-secret'))
 print(t.payment.gateway_reference)"
 ```
 

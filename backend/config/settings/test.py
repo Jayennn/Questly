@@ -17,4 +17,5 @@ SECRET_KEY = secrets.token_urlsafe(48)
 # only and never reaches a deployment.
 XENDIT_SECRET_KEY = "test-only-sandbox-secret"
 XENDIT_WEBHOOK_TOKEN = "test-webhook-token-only"
-XENDIT_LIVE_SANDBOX = False
+XENDIT_MODE = "sandbox"
+XENDIT_REQUEST_TIMEOUT_SECONDS = 10

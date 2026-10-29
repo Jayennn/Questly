@@ -167,7 +167,15 @@ def request_top_up(
     if payment_method not in PaymentMethod.values:
         raise ApiError("VALIDATION_ERROR", f"Unknown payment method {payment_method!r}.")
 
-    instructions = provider.payment_instructions(amount=amount, method=payment_method)
+    # The reference is minted here, before the gateway is called, so the
+    # instruction the gateway creates and the payment row that stores it carry
+    # the same identifier. An adapter that invented its own could never be
+    # matched to the callback that settles it. `gw:` prefix plus a UUID is
+    # unique by construction, so two instructions cannot collide.
+    gateway_reference = f"gw:{uuid.uuid4()}"
+    instructions = provider.payment_instructions(
+        amount=amount, method=payment_method, reference=gateway_reference
+    )
     if not instructions:
         raise ApiError(
             "DEPENDENCY_UNAVAILABLE",
@@ -177,9 +185,7 @@ def request_top_up(
     payment = PaymentTransaction.objects.create(
         wallet=user.wallet,
         gateway=provider.name,
-        # `gw:` prefix and a UUID: unique by construction, so two instructions
-        # cannot collide and a callback always resolves to one row.
-        gateway_reference=f"gw:{uuid.uuid4()}",
+        gateway_reference=gateway_reference,
         amount=amount,
         currency="IDR",
         payment_method=payment_method,
