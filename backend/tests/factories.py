@@ -137,3 +137,41 @@ def fund(user: User, amount: int, key: str = "top_up:test") -> None:
 def ok_response(status_code: int = 201, body: Any = None) -> Response:
     """A response body shaped like the contract's, for action fakes."""
     return Response({"ok": True} if body is None else body, status=status_code)
+
+
+def make_quest(
+    giver: User | None = None,
+    *,
+    title: str = "Collect a package from the Depok campus post office",
+    description: str = "Please collect a small parcel and bring it to the library entrance.",
+    payment_amount: int = 50_000,
+    **overrides: Any,
+) -> Any:
+    """Create one published quest.
+
+    The escrow hold points at a quest row, so a test that moves quest money needs
+    a real quest rather than a bare identifier. Imported inside the function
+    because the quest models pull in the GIS field classes, which are heavier
+    than the account and wallet models most tests need.
+    """
+    from datetime import timedelta
+
+    from django.utils import timezone
+
+    from apps.quests.models import Quest, QuestCategory, QuestStatus
+
+    now = timezone.now()
+    values: dict[str, Any] = {
+        "quest_giver": giver or make_user(),
+        "title": title,
+        "description": description,
+        "category": QuestCategory.DELIVER_OR_COLLECT,
+        "payment_amount": payment_amount,
+        "minimum_level": 1,
+        "status": QuestStatus.OPEN,
+        "start_by": now + timedelta(hours=2),
+        "expires_at": now + timedelta(days=2),
+        "created_at": now,
+    }
+    values.update(overrides)
+    return Quest.objects.create(**values)

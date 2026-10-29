@@ -25,7 +25,7 @@ from apps.wallet.ledger import (
 )
 from apps.wallet.services import wallet_summary
 from tests.escrow.ledger_assertions import assert_money_is_conserved
-from tests.factories import fund, make_user
+from tests.factories import fund, make_quest, make_user
 
 # --- hold --------------------------------------------------------------------
 
@@ -34,7 +34,7 @@ from tests.factories import fund, make_user
 def test_a_hold_moves_the_payment_from_available_to_escrow() -> None:
     """Verify placing a hold moves funds from available to escrow in one journal."""
     giver = make_user()
-    quest_id = uuid.uuid4()
+    quest_id = make_quest(giver=giver).id
     fund(giver, 100_000)
 
     record = hold(giver=giver, quest_id=quest_id, amount=50_000)
@@ -56,7 +56,7 @@ def test_a_hold_beyond_the_available_balance_is_refused() -> None:
     fund(giver, 10_000)
 
     with pytest.raises(ApiError) as caught:
-        hold(giver=giver, quest_id=uuid.uuid4(), amount=50_000)
+        hold(giver=giver, quest_id=make_quest(giver=giver).id, amount=50_000)
 
     assert caught.value.code == "INSUFFICIENT_BALANCE"
     assert caught.value.status_code == 402
@@ -70,7 +70,7 @@ def test_a_hold_of_zero_is_refused() -> None:
     fund(giver, 10_000)
 
     with pytest.raises(ApiError) as caught:
-        hold(giver=giver, quest_id=uuid.uuid4(), amount=0)
+        hold(giver=giver, quest_id=make_quest(giver=giver).id, amount=0)
 
     assert caught.value.code == "VALIDATION_ERROR"
 
@@ -79,7 +79,7 @@ def test_a_hold_of_zero_is_refused() -> None:
 def test_a_quest_can_hold_only_once() -> None:
     """Verify the database unique constraint prevents multiple holds per quest."""
     giver = make_user()
-    quest_id = uuid.uuid4()
+    quest_id = make_quest(giver=giver).id
     fund(giver, 100_000)
     hold(giver=giver, quest_id=quest_id, amount=50_000)
 
@@ -100,7 +100,7 @@ def test_a_release_splits_the_payment_ninety_ten() -> None:
     """Verify releasing escrow credits 90% to the Adventurer and 10% to commission."""
     giver = make_user(email="giver@example.com")
     adventurer = make_user(email="adventurer@example.com")
-    quest_id = uuid.uuid4()
+    quest_id = make_quest(giver=giver).id
     fund(giver, 100_000)
     hold(giver=giver, quest_id=quest_id, amount=50_000)
 
@@ -119,7 +119,7 @@ def test_a_release_resolves_the_hold() -> None:
     """Verify releasing escrow marks the hold released and clears held balance."""
     giver = make_user(email="giver@example.com")
     adventurer = make_user(email="adventurer@example.com")
-    quest_id = uuid.uuid4()
+    quest_id = make_quest(giver=giver).id
     fund(giver, 100_000)
     hold(giver=giver, quest_id=quest_id, amount=50_000)
 
@@ -136,7 +136,7 @@ def test_an_odd_payment_splits_without_losing_a_rupiah() -> None:
     """Verify releasing an odd escrow amount rounds half-up and conserves total."""
     giver = make_user(email="giver@example.com")
     adventurer = make_user(email="adventurer@example.com")
-    quest_id = uuid.uuid4()
+    quest_id = make_quest(giver=giver).id
     fund(giver, 100_003)
     hold(giver=giver, quest_id=quest_id, amount=100_003)
 
@@ -152,7 +152,7 @@ def test_a_release_twice_is_refused() -> None:
     """A second confirmation must not pay the Adventurer twice."""
     giver = make_user(email="giver@example.com")
     adventurer = make_user(email="adventurer@example.com")
-    quest_id = uuid.uuid4()
+    quest_id = make_quest(giver=giver).id
     fund(giver, 100_000)
     hold(giver=giver, quest_id=quest_id, amount=50_000)
     release(quest_id=quest_id, adventurer=adventurer)
@@ -170,7 +170,7 @@ def test_a_refund_after_a_release_is_refused() -> None:
     """The reverse order is refused for the same reason."""
     giver = make_user(email="giver@example.com")
     adventurer = make_user(email="adventurer@example.com")
-    quest_id = uuid.uuid4()
+    quest_id = make_quest(giver=giver).id
     fund(giver, 100_000)
     hold(giver=giver, quest_id=quest_id, amount=50_000)
     release(quest_id=quest_id, adventurer=adventurer)
@@ -188,7 +188,7 @@ def test_a_refund_after_a_release_is_refused() -> None:
 def test_a_refund_returns_the_full_payment_with_no_commission() -> None:
     """Verify refunding escrow returns the full amount with zero commission."""
     giver = make_user()
-    quest_id = uuid.uuid4()
+    quest_id = make_quest(giver=giver).id
     fund(giver, 100_000)
     hold(giver=giver, quest_id=quest_id, amount=50_000)
 
@@ -205,7 +205,7 @@ def test_a_refund_returns_the_full_payment_with_no_commission() -> None:
 def test_a_refund_twice_is_refused() -> None:
     """Verify that an already refunded hold cannot be refunded a second time."""
     giver = make_user()
-    quest_id = uuid.uuid4()
+    quest_id = make_quest(giver=giver).id
     fund(giver, 100_000)
     hold(giver=giver, quest_id=quest_id, amount=50_000)
     refund(quest_id=quest_id)
@@ -240,7 +240,7 @@ def test_the_release_audit_metadata_matches_the_contract_keys() -> None:
 
     giver = make_user(email="giver@example.com")
     adventurer = make_user(email="adventurer@example.com")
-    quest_id = uuid.uuid4()
+    quest_id = make_quest(giver=giver).id
     fund(giver, 100_000)
     hold(giver=giver, quest_id=quest_id, amount=50_000)
 
@@ -264,7 +264,7 @@ def test_the_refund_audit_metadata_matches_the_contract_keys() -> None:
     from apps.audit.models import AuditAction, AuditLog
 
     giver = make_user()
-    quest_id = uuid.uuid4()
+    quest_id = make_quest(giver=giver).id
     fund(giver, 100_000)
     hold(giver=giver, quest_id=quest_id, amount=50_000)
 
@@ -290,8 +290,8 @@ def test_a_release_and_a_refund_work_outside_a_wrapping_transaction() -> None:
     """
     giver = make_user(email="giver@example.com")
     adventurer = make_user(email="adventurer@example.com")
-    first_quest = uuid.uuid4()
-    second_quest = uuid.uuid4()
+    first_quest = make_quest(giver=giver).id
+    second_quest = make_quest(giver=giver).id
 
     fund(giver, 100_000, key="top_up:txn")
     hold(giver=giver, quest_id=first_quest, amount=50_000)
@@ -311,7 +311,7 @@ def test_a_release_and_a_refund_work_outside_a_wrapping_transaction() -> None:
 def test_a_refund_is_an_idempotent_no_op_when_already_refunded() -> None:
     """Verify `refund(..., idempotent=True)` on a refunded hold does not repost."""
     giver = make_user()
-    quest_id = uuid.uuid4()
+    quest_id = make_quest(giver=giver).id
     fund(giver, 100_000)
     hold(giver=giver, quest_id=quest_id, amount=50_000)
     first = refund(quest_id=quest_id, reason="quest_cancelled")
@@ -331,7 +331,7 @@ def test_an_idempotent_refund_of_a_released_hold_does_not_post() -> None:
     """Verify `refund(..., idempotent=True)` on a released hold moves no money."""
     giver = make_user(email="giver@example.com")
     adventurer = make_user(email="adventurer@example.com")
-    quest_id = uuid.uuid4()
+    quest_id = make_quest(giver=giver).id
     fund(giver, 100_000)
     hold(giver=giver, quest_id=quest_id, amount=50_000)
     release(quest_id=quest_id, adventurer=adventurer)
@@ -351,7 +351,7 @@ def test_an_idempotent_refund_of_a_released_hold_does_not_post() -> None:
 def test_a_resolved_hold_must_carry_its_timestamp() -> None:
     """Verify the database rejects a resolved hold with a null `released_at`."""
     giver = make_user()
-    quest_id = uuid.uuid4()
+    quest_id = make_quest(giver=giver).id
     fund(giver, 100_000)
     record = hold(giver=giver, quest_id=quest_id, amount=50_000)
 
@@ -363,7 +363,7 @@ def test_a_resolved_hold_must_carry_its_timestamp() -> None:
 def test_a_live_hold_must_not_carry_a_timestamp() -> None:
     """Verify the database rejects an active `held` row that sets `released_at`."""
     giver = make_user()
-    quest_id = uuid.uuid4()
+    quest_id = make_quest(giver=giver).id
     fund(giver, 100_000)
     record = hold(giver=giver, quest_id=quest_id, amount=50_000)
 
@@ -375,7 +375,7 @@ def test_a_live_hold_must_not_carry_a_timestamp() -> None:
 def test_the_hold_records_the_journal_it_posted() -> None:
     """The audit trail names the transaction, so an operator can find the money."""
     giver = make_user()
-    quest_id = uuid.uuid4()
+    quest_id = make_quest(giver=giver).id
     fund(giver, 100_000)
 
     hold(giver=giver, quest_id=quest_id, amount=50_000)

@@ -154,6 +154,8 @@ Copy `backend/.env.example` rather than creating an untracked configuration from
 | `AWS_STORAGE_BUCKET_NAME` | Private object bucket (`questly-private`) |
 | `AWS_S3_REGION_NAME`, `AWS_S3_USE_SSL` | S3 client connection settings |
 | `AWS_QUERYSTRING_AUTH` | Keeps object access behind presigned URLs |
+| `SEARCH_RADIUS_KM` | Locked at `2`; the boundary a Guild search may cover, and the only radius a caller may ask for |
+| `MAX_QUEST_TITLE_LENGTH` | Locked at `100` characters |
 | `ASSIGNMENT_START_GRACE_HOURS` | Locked at `2` hours |
 | `AUTO_RELEASE_ENABLED` | Locked at `true` |
 | `AUTO_RELEASE_HOURS` | Locked at `24` hours |

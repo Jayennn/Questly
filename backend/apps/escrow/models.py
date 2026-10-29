@@ -5,10 +5,11 @@ The hold is the record that a quest's money is committed. Its status is what
 table from the ledger: the ledger says where the money is, the hold says which
 quest it is for and whether that quest has resolved.
 
-`quest_id` is a plain UUID until `apps.quests.Quest` is defined; once `Quest`
-exists, a migration adds the foreign-key constraint without moving data, because
-the values already match. The unique constraint on it is what makes "one hold
-per quest" a database fact rather than a convention.
+The link to the quest is a real foreign key, and one-to-one, so "one hold per
+quest" is a database fact rather than a convention: a hold cannot reference a
+quest that was never published, and a quest cannot hold escrow twice. The
+attribute is still written and read as `quest_id` by the services that create
+holds, which is the same name the foreign key uses for its raw value.
 """
 
 from __future__ import annotations
@@ -42,7 +43,12 @@ class EscrowHold(models.Model):
     """
 
     id = models.UUIDField(primary_key=True, default=uuid.uuid4, editable=False)
-    quest_id = models.UUIDField(unique=True, db_index=True)
+    quest = models.OneToOneField(
+        "quests.Quest",
+        on_delete=models.PROTECT,
+        related_name="escrow_hold",
+        db_column="quest_id",
+    )
     # Who funded it. Kept here as well as on the ledger account so the escrow can
     # be attributed without a join, and so a hold cannot outlive its giver's
     # ledger account by accident.

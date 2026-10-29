@@ -18,7 +18,7 @@ from apps.accounts.services import issue_tokens
 from apps.escrow.services import hold as hold_escrow
 from apps.wallet.models import PaymentStatus, Withdrawal, WithdrawalStatus
 from tests.escrow.ledger_assertions import assert_money_is_conserved
-from tests.factories import fund, make_user
+from tests.factories import fund, make_quest, make_user
 
 
 def _auth_headers(user: User, *, idempotency_key: str | None = None) -> dict[str, str]:
@@ -47,7 +47,7 @@ def test_wallet_summary_endpoint_returns_derived_balances_and_breakdown(
     """The wallet endpoint derives available, held, total, and clearing balances."""
     user = _verified_user()
     fund(user, 100_000, key="top_up:wallet_read_1")
-    quest_id = uuid.uuid4()
+    quest_id = make_quest(giver=user).id
     hold_escrow(quest_id=quest_id, giver=user, amount=40_000)
 
     response = client.get("/api/wallet", headers=_auth_headers(user))
@@ -91,7 +91,7 @@ def test_wallet_ledger_endpoint_returns_entries_with_running_balance_and_filters
     """The ledger endpoint lists caller entries newest-first with running balances."""
     user = _verified_user()
     fund(user, 80_000, key="top_up:ledger_1")
-    quest_id = uuid.uuid4()
+    quest_id = make_quest(giver=user).id
     hold_escrow(quest_id=quest_id, giver=user, amount=30_000)
 
     response = client.get(

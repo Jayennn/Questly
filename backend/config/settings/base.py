@@ -15,6 +15,10 @@ env = environ.Env(
     ),
     DATABASE_URL=(str, "postgis://questly:questly-local-only@127.0.0.1:5432/questly"),
     TEST_DATABASE_NAME=(str, "questly_test"),
+    # Locked product values: the MVP boundary a Guild search may cover, and the
+    # longest title a quest may carry.
+    SEARCH_RADIUS_KM=(int, 2),
+    MAX_QUEST_TITLE_LENGTH=(int, 100),
     ASSIGNMENT_START_GRACE_HOURS=(int, 2),
     AUTO_RELEASE_ENABLED=(bool, True),
     AUTO_RELEASE_HOURS=(int, 24),
@@ -141,6 +145,8 @@ USE_TZ = True
 
 DEFAULT_AUTO_FIELD = "django.db.models.BigAutoField"
 
+SEARCH_RADIUS_KM = env("SEARCH_RADIUS_KM")
+MAX_QUEST_TITLE_LENGTH = env("MAX_QUEST_TITLE_LENGTH")
 ASSIGNMENT_START_GRACE_HOURS = env("ASSIGNMENT_START_GRACE_HOURS")
 AUTO_RELEASE_ENABLED = env("AUTO_RELEASE_ENABLED")
 AUTO_RELEASE_HOURS = env("AUTO_RELEASE_HOURS")
