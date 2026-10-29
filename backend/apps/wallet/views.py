@@ -9,7 +9,6 @@ from __future__ import annotations
 
 import uuid
 from dataclasses import asdict
-from datetime import UTC, datetime
 from typing import Any, cast
 
 from rest_framework import status
@@ -55,6 +54,11 @@ from apps.wallet.services import (
 from apps.wallet.webhooks import WebhookResponse, handle_payout, handle_top_up
 from apps.wallet.withdrawals import Destination, request_withdrawal
 from config.pagination import CursorPagination
+from config.query_params import (
+    invalid_param,
+    parse_datetime_param,
+    split_enum_param,
+)
 
 
 def default_provider() -> PaymentProvider:
@@ -69,41 +73,6 @@ def default_provider() -> PaymentProvider:
 def _invalid(code: str) -> Response:
     """Return a 400 error response with a bare error code for webhook rejections."""
     return Response({"error": {"code": code}}, status=400)
-
-
-def _validation_error(field: str, issue: str) -> ApiError:
-    """Build a structured single-field validation error."""
-    return ApiError(
-        "VALIDATION_ERROR",
-        "One or more query parameters are invalid.",
-        details=[{"field": field, "issue": issue}],
-    )
-
-
-def _parse_iso_datetime(raw: str, *, field: str) -> datetime:
-    """Parse an ISO 8601 datetime query parameter or raise a validation error."""
-    try:
-        parsed = datetime.fromisoformat(raw.replace("Z", "+00:00"))
-    except ValueError as exc:
-        raise _validation_error(field, "must be a valid ISO 8601 datetime") from exc
-    if parsed.tzinfo is None:
-        return parsed.replace(tzinfo=UTC)
-    return parsed.astimezone(UTC)
-
-
-def _split_enum_param(request: Request, name: str, allowed: set[str]) -> list[str]:
-    """Extract and validate a comma-separated or repeated enum query parameter."""
-    raw_values = request.query_params.getlist(name)
-    items: list[str] = []
-    for raw in raw_values:
-        for part in raw.split(","):
-            cleaned = part.strip()
-            if cleaned:
-                items.append(cleaned)
-    invalid = [item for item in items if item not in allowed]
-    if invalid:
-        raise _validation_error(name, f"contains unsupported value {invalid[0]!r}")
-    return items
 
 
 # --- user wallet, ledger, top-up, and withdrawal views -----------------------
@@ -150,14 +119,14 @@ class WalletTransactionsView(APIView):
                 )
             queryset = queryset.filter(account=owned)
 
-        event_types = _split_enum_param(request, "event_type", set(EventType.values))
+        event_types = split_enum_param(request, "event_type", set(EventType.values))
         if event_types:
             queryset = queryset.filter(transaction__event_type__in=event_types)
 
         direction = request.query_params.get("direction")
         if direction is not None:
             if direction not in set(Direction.values):
-                raise _validation_error("direction", "must be 'debit' or 'credit'")
+                raise invalid_param("direction", "must be 'debit' or 'credit'")
             queryset = queryset.filter(direction=direction)
 
         quest_id_raw = request.query_params.get("quest_id")
@@ -165,26 +134,16 @@ class WalletTransactionsView(APIView):
             try:
                 quest_uuid = uuid.UUID(quest_id_raw)
             except ValueError as exc:
-                raise _validation_error("quest_id", "must be a valid UUID") from exc
+                raise invalid_param("quest_id", "must be a valid UUID") from exc
             queryset = queryset.filter(
                 transaction__reference_type="quest",
                 transaction__reference_id=quest_uuid,
             )
 
-        created_from_raw = request.query_params.get("created_from")
-        created_to_raw = request.query_params.get("created_to")
-        created_from = (
-            _parse_iso_datetime(created_from_raw, field="created_from")
-            if created_from_raw is not None
-            else None
-        )
-        created_to = (
-            _parse_iso_datetime(created_to_raw, field="created_to")
-            if created_to_raw is not None
-            else None
-        )
+        created_from = parse_datetime_param(request, "created_from")
+        created_to = parse_datetime_param(request, "created_to")
         if created_from is not None and created_to is not None and created_from > created_to:
-            raise _validation_error("created_from", "must not be after created_to")
+            raise invalid_param("created_from", "must not be after created_to")
         if created_from is not None:
             queryset = queryset.filter(created_at__gte=created_from)
         if created_to is not None:
@@ -297,7 +256,7 @@ class WithdrawalListView(APIView):
         """Filter, paginate, and serialise the caller's withdrawal history."""
         user = cast(User, request.user)
         queryset = Withdrawal.objects.filter(wallet__user=user).order_by("-requested_at", "id")
-        statuses = _split_enum_param(request, "status", set(WithdrawalStatus.values))
+        statuses = split_enum_param(request, "status", set(WithdrawalStatus.values))
         if statuses:
             queryset = queryset.filter(status__in=statuses)
 

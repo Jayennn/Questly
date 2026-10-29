@@ -158,6 +158,9 @@ Copy `backend/.env.example` rather than creating an untracked configuration from
 | `AUTO_RELEASE_ENABLED` | Locked at `true` |
 | `AUTO_RELEASE_HOURS` | Locked at `24` hours |
 | `KTP_RETENTION_POLICY` | Locked at `retain_after_decision`; KTP objects remain private and retained |
+| `KTP_PENDING_MAX_AGE_HOURS` | Locked at `168`; how long an undecided submission may wait before escalation |
+| `KTP_ORPHAN_MAX_AGE_HOURS` | Locked at `24`; bound for deleting an object whose row never committed |
+| `REVIEW_CLAIM_TTL_MINUTES` | `30`; how long one Admin holds a verification submission before it returns to the queue |
 | `IDEMPOTENCY_TTL_HOURS` | `24`; how long a completed idempotency record can replay its stored response |
 | `CURSOR_TTL_HOURS` | `24`; a cursor older than this is refused with `INVALID_CURSOR` |
 | `CACHE_URL` / `REDIS_URL` | Shared cache for login lockout and throttling; locmem when neither is set |

@@ -281,6 +281,25 @@ class RegisterSerializer(BodyPolicy):
         return full_name_validator(value)
 
 
+class VerificationRejectionSerializer(BodyPolicy):
+    """Validate the reason an Admin rejects an identity submission.
+
+    The reason is shown to the account verbatim and is the only thing telling
+    them what to fix, so a reason too short to act on is refused rather than
+    stored. The body is strict: an unknown key such as a sanction field is a
+    mistake, and silently dropping it would hide that a reviewer tried to do
+    something this endpoint cannot do.
+    """
+
+    strict = True
+
+    rejection_reason = serializers.CharField(
+        min_length=10,
+        max_length=500,
+        trim_whitespace=False,
+    )
+
+
 class ProfileUpdateSerializer(BodyPolicy):
     """Profile update request body. `email` is the login identifier and is read-only."""
 

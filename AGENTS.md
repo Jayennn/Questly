@@ -6,16 +6,17 @@ Questly is a paid, hyperlocal quest board for a campus MVP. A Quest Giver publis
 
 | Path | Stack | Package manager / runner | Current state |
 |---|---|---|---|
-| `backend/` | Python 3.12+ (3.14), Django 6.0, DRF, GeoDjango + PostGIS | `uv` (`uv.lock`), containerized checks via `podman` (`Makefile`) | Tasks 1–9 implemented (`accounts`, `audit`, `wallet`, `escrow`; tests passing via `make container-test`) |
+| `backend/` | Python 3.12+ (3.14), Django 6.0, DRF, GeoDjango + PostGIS | `uv` (`uv.lock`), containerized checks via `podman` (`Makefile`) | Tasks 1–9 and 9b implemented (`accounts`, `audit`, `wallet`, `escrow`; tests passing via `make container-test`) |
 | `admin/` | React 19, Vite, TypeScript | `npm` (`package-lock.json`) | Buildable shell (Task 1–2); feature work is Task 19 |
 | `mobile/` | React Native, Expo, TypeScript | `npm` (`package-lock.json`) | Buildable shell (Task 1–2); feature work is Task 20 |
-| `bruno/` | OpenCollection YAML (`@usebruno/cli`) | `bru run --env local` | Covers live Phase 0–2 endpoints (`/api/health`, `E-01..E-04`, `E-11`, `E-13..E-20`, `E-62`) |
+| `bruno/` | OpenCollection YAML (`@usebruno/cli`) | `bru run --env local` | Covers live endpoints (`/api/health`, `E-01..E-04`, `E-06`, `E-11`, `E-13..E-20`, `E-62`); the Admin review endpoints are live but need a seeded submission, so `bruno/README.md` documents them instead |
 | `docs/` | Markdown + Mermaid | — | Authoritative design (`docs/README.md` maps each concern to its file) |
 | `docker-compose.yml` | PostgreSQL 17 + PostGIS 3.5, MinIO | `docker compose` / `podman` | Local database (`127.0.0.1:5432`, or `55432` for container tests) and private S3 bucket |
 
 ## Implementation boundary
 
 - **Implemented (`docs/plan.md` Tasks 1–9):** repository layout, quality gates, 10 bounded Django apps, JWT authentication + session revocation + account/verification gates (`E-01..E-04`, `E-11`, `E-13`, `/api/health`), `seed_admin` management command, error catalogue (`§20` verified against `docs/api-contract.md`), cursor/page pagination, `IdempotencyRecord`, `UserVerification` and append-only `AuditLog` models, double-entry ledger (`Wallet`, `LedgerAccount`, `LedgerTransaction`, `LedgerEntry`), `EscrowHold` and `Withdrawal` state machine/reconciliation services, and `XenditProvider` webhook adapters (`E-20`, `E-62`), wallet read/top-up/withdrawal endpoints (`E-14..E-19`). Every route is mounted under one `/api/` prefix in `config/urls.py`; apps declare paths relative to it, without a trailing slash.
+- **Implemented (`docs/plan.md` Task 9b):** identity verification review over HTTP — the owner's status read (`E-06`), the Admin review queue (`E-07`), the review claim (`E-63`), and approve/reject (`E-09`, `E-10`), with `ReviewClaim` as the reviewer authorization and an Admin-only half of the role gate. Query-parameter parsing lives in `config/query_params.py` and the UTC timestamp formatter in `config/canonical.py`, both shared rather than per-app. **Contract debt carried by this slice:** `E-05` and `E-08` wait on private object storage (Task 13), a decision writes no `MODERATION_ACTION` row (Task 16), and sends no notification (Task 17).
 - **Pending (`docs/plan.md` Tasks 10–24):** quest/location/application models and endpoints, centralized quest state machine (`T1–T14`), Guild spatial queries, S3 presigned URLs and moderation, chat polling, ratings/XP/Trust Score, reports and Admin moderation endpoints, notifications, scheduled jobs, Admin SPA features, mobile features, full acceptance suites, and deployment config.
 
 ## Quality gates

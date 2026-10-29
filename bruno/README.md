@@ -18,6 +18,7 @@ here.
 | `auth/Refresh Tokens` | `POST /api/auth/refresh` (E-03) | refresh token in body |
 | `users/Read My Profile` | `GET /api/users/me` (E-11) | bearer |
 | `users/Read Public Profile` | `GET /api/users/{id}` (E-13) | bearer |
+| `users/Read My Verification Status` | `GET /api/users/me/verification` (E-06) | bearer |
 | `wallet/Read My Wallet` | `GET /api/wallet` (E-14) | bearer |
 | `wallet/Read My Wallet Ledger` | `GET /api/wallet/transactions` (E-15) | bearer |
 | `wallet/Request Top-up` | `POST /api/wallet/topup` (E-16) | bearer + `Idempotency-Key` |
@@ -75,6 +76,44 @@ populated `accessToken`.
 `auth/Register` generates `email`, `phone` and `password` per run, because email
 and phone are unique identifiers — a fixed literal would make the collection pass
 exactly once and then answer `409` forever.
+
+## Reviewing an identity submission by hand
+
+The Admin review endpoints exist — `GET /api/admin/verifications` (E-07), and the
+claim, approve, and reject posts under `/api/admin/verifications/{id}/` (E-63,
+E-09, E-10) — but they are not requests in this collection. A review needs a
+submission row, and submitting a document over HTTP needs private object storage
+that is not built yet. Seed both an Admin and a submission, then drive the flow
+with any HTTP client:
+
+```bash
+podman exec -w /repo/backend -e PYTHONPATH=/repo/backend questly-dev \
+  python manage.py seed_admin admin@example.com
+
+podman exec -w /repo/backend -e PYTHONPATH=/repo/backend questly-dev \
+  python manage.py shell -c "
+from apps.accounts.models import User, UserVerification
+u = User.objects.get(email='<the email Register used>')
+v = UserVerification.objects.create(user=u, object_key='ktp/manual-demo.jpg')
+print('submission', v.id)"
+```
+
+Log in as the Admin to get an Admin token, then:
+
+```bash
+curl -s -H "Authorization: Bearer $ADMIN" \
+  http://127.0.0.1:8000/api/admin/verifications?status=pending
+curl -s -X POST -H "Authorization: Bearer $ADMIN" \
+  http://127.0.0.1:8000/api/admin/verifications/<submission>/claim
+curl -s -X POST -H "Authorization: Bearer $ADMIN" \
+  http://127.0.0.1:8000/api/admin/verifications/<submission>/approve
+```
+
+Approving writes `verification_status = verified` and nothing else on the
+account, after which `wallet/Request Top-up` answers `201` instead of
+`403 ACCOUNT_NOT_VERIFIED`. A decision without a claim answers
+`403 REVIEW_NOT_CLAIMED`, and a second decision on the same submission answers
+`409 INVALID_STATE`.
 
 ## Seeing the `applied` paths
 

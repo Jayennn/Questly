@@ -8,6 +8,7 @@ verification decision.
 from __future__ import annotations
 
 import uuid
+from datetime import datetime
 from decimal import Decimal
 from typing import Any
 
@@ -321,6 +322,61 @@ class UserVerification(models.Model):
     def __str__(self) -> str:
         """Format the submission with its document type, ID, and review status."""
         return f"{self.document_type} submission {self.id} ({self.status})"
+
+
+class ReviewClaim(models.Model):
+    """One Admin's exclusive, time-bounded authority to review a submission.
+
+    The claim is what makes an identity document readable at all: the review
+    queue lists submissions without their documents, and a document is reached
+    only by the Admin holding the claim. Expiry returns the work to the shared
+    queue, so one reviewer walking away cannot hold a submission indefinitely,
+    and a decision requires a claim so that two Admins cannot judge one identity
+    in parallel.
+    """
+
+    id = models.UUIDField(primary_key=True, default=uuid.uuid4, editable=False)
+    # One-to-one, so the schema and not the service guarantees a single reviewer
+    # per submission. A race to claim therefore fails loudly instead of quietly
+    # producing two authorities over one identity document.
+    verification = models.OneToOneField(
+        "accounts.UserVerification",
+        on_delete=models.CASCADE,
+        related_name="review_claim",
+    )
+    admin = models.ForeignKey(
+        "accounts.User",
+        on_delete=models.CASCADE,
+        related_name="review_claims",
+    )
+    claimed_at = models.DateTimeField(default=timezone.now)
+    expires_at = models.DateTimeField()
+
+    class Meta:
+        """Ordering and the one integrity rule a claim carries."""
+
+        ordering = ["-claimed_at"]
+        constraints = [
+            # A claim that expires before it was taken could never be honoured,
+            # and the mistake is a configuration error worth refusing at write
+            # time rather than discovering at review time.
+            models.CheckConstraint(
+                condition=models.Q(expires_at__gt=models.F("claimed_at")),
+                name="review_claim_expires_after_it_is_taken",
+            ),
+        ]
+
+    def is_active(self, *, now: datetime | None = None) -> bool:
+        """Whether this claim still confers authority at `now`.
+
+        An expired claim is not deleted by a sweep; it simply stops counting, so
+        the submission reappears in the unclaimed queue the moment it lapses.
+        """
+        return self.expires_at > (now or timezone.now())
+
+    def __str__(self) -> str:
+        """Format the claim with its reviewer and the submission it covers."""
+        return f"claim {self.id} by {self.admin_id} on verification {self.verification_id}"
 
 
 class Session(models.Model):

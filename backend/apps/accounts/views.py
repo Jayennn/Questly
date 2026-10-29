@@ -13,7 +13,7 @@ from rest_framework.response import Response
 from rest_framework.views import APIView
 from rest_framework_simplejwt.tokens import Token
 
-from apps.accounts import services
+from apps.accounts import services, verification_review
 from apps.accounts.exceptions import ApiError
 from apps.accounts.models import User
 from apps.accounts.permissions import Capability
@@ -25,9 +25,24 @@ from apps.accounts.serializers import (
     RefreshSerializer,
     RegisterSerializer,
     UserSerializer,
+    VerificationRejectionSerializer,
     WalletSerializer,
 )
+from apps.accounts.verification_review import (
+    DEFAULT_QUEUE_STATUSES,
+    QUEUE_SORTS,
+    QUEUE_STATUSES,
+    QueueFilters,
+)
 from apps.wallet.services import wallet_summary
+from config.pagination import PageNumberPagination
+from config.query_params import (
+    invalid_param,
+    parse_bool_param,
+    parse_datetime_param,
+    parse_sort_param,
+    split_enum_param,
+)
 
 
 def _token_block(tokens: services.IssuedTokens) -> dict[str, Any]:
@@ -175,3 +190,96 @@ class PublicProfileView(APIView):
 def _profile_not_found() -> ApiError:
     """A private resource answers 404 rather than confirming it exists."""
     return ApiError("RESOURCE_NOT_FOUND", "The requested resource does not exist.")
+
+
+# --- identity verification: the owner's read and the Admin review flow -------
+
+
+class MyVerificationView(APIView):
+    """Read the caller's own identity verification state and history."""
+
+    capability = Capability.READ
+
+    def get(self, request: Request) -> Response:
+        """Return the account's verification status, latest submission, and policy."""
+        return Response(verification_review.status_payload(_caller(request)))
+
+
+class VerificationQueueView(APIView):
+    """List identity submissions for review, without their documents."""
+
+    requires_admin = True
+    allows_admin = True
+    capability = Capability.READ
+
+    def get(self, request: Request) -> Response:
+        """Return one page of the review queue for the calling Admin."""
+        filters = QueueFilters(
+            statuses=split_enum_param(request, "status", QUEUE_STATUSES) or DEFAULT_QUEUE_STATUSES,
+            claimed=parse_bool_param(request, "claimed"),
+            submitted_from=parse_datetime_param(request, "submitted_from"),
+            submitted_to=parse_datetime_param(request, "submitted_to"),
+            sort=parse_sort_param(request, "sort", QUEUE_SORTS, "submitted_at"),
+        )
+        if (
+            filters.submitted_from is not None
+            and filters.submitted_to is not None
+            and filters.submitted_from > filters.submitted_to
+        ):
+            raise invalid_param("submitted_from", "must not be after submitted_to")
+
+        admin = _caller(request)
+        queryset = verification_review.queue_submissions(filters, admin=admin)
+        paginator = PageNumberPagination()
+        page = paginator.paginate_queryset(queryset, request, view=self)
+        rows = verification_review.serialize_queue_rows(page, admin=admin)
+        return paginator.get_paginated_response(rows)
+
+
+class VerificationClaimView(APIView):
+    """Take the review claim that authorises one Admin to judge a submission."""
+
+    requires_admin = True
+    allows_admin = True
+    capability = Capability.WRITE
+
+    def post(self, request: Request, verification_id: str) -> Response:
+        """Claim an undecided submission, or renew the caller's own claim."""
+        claim = verification_review.claim_submission(
+            admin=_caller(request), verification_id=verification_id
+        )
+        return Response(verification_review.serialize_claim(claim))
+
+
+class VerificationApproveView(APIView):
+    """Approve a claimed submission and open transaction access for the account."""
+
+    requires_admin = True
+    allows_admin = True
+    capability = Capability.WRITE
+
+    def post(self, request: Request, verification_id: str) -> Response:
+        """Record an approval; the sanction state of the account is untouched."""
+        decision = verification_review.approve_submission(
+            admin=_caller(request), verification_id=verification_id
+        )
+        return Response(verification_review.serialize_decision(decision))
+
+
+class VerificationRejectView(APIView):
+    """Reject a claimed submission, recording the reason shown to the account."""
+
+    requires_admin = True
+    allows_admin = True
+    capability = Capability.WRITE
+
+    def post(self, request: Request, verification_id: str) -> Response:
+        """Validate the reason, then record the rejection."""
+        serializer = VerificationRejectionSerializer(data=request.data)
+        serializer.is_valid(raise_exception=True)
+        decision = verification_review.reject_submission(
+            admin=_caller(request),
+            verification_id=verification_id,
+            reason=serializer.validated_data["rejection_reason"],
+        )
+        return Response(verification_review.serialize_decision(decision))

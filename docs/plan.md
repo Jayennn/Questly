@@ -277,6 +277,44 @@ cd backend && pytest tests/escrow -q
 
 ---
 
+### Task 9b: Implement identity verification review endpoints
+
+**Objective:** Close the gap Tasks 4 and 6 leave between them: the endpoints that make `verification_status` reachable over HTTP. Without them no account can become `verified` through the API, so every money-moving endpoint stays refused and the payment flow can only be demonstrated from a shell.
+
+**Contract:** `E-06`, `E-07`, `E-09`, `E-10`, `E-63`. `E-05` and `E-08` are deliberately not here; they need private object storage and presigned URLs, which is Task 13.
+
+**Files:**
+- Create: `backend/apps/accounts/verification_review.py`
+- Create: `backend/config/query_params.py`
+- Create: `backend/apps/accounts/migrations/0012_reviewclaim.py`
+- Modify: `backend/apps/accounts/models.py`, `permissions.py`, `serializers.py`, `views.py`, `urls.py`
+- Modify: `backend/config/settings/base.py`, `backend/config/canonical.py`
+- Test: `backend/tests/api/test_verification_review.py`
+
+**Steps:**
+1. Add the review claim entity: one live claim per submission, bounded by `REVIEW_CLAIM_TTL_MINUTES`.
+2. Add the Admin-only half of the role gate, so an Admin endpoint refuses a user token in one place.
+3. Implement the owner's status read, including the locked retention policy object.
+4. Implement the review queue with status, claim, and submission-window filters, oldest first.
+5. Implement claim, approve, and reject, each in one transaction with the submission and account rows locked.
+6. Write the audit row for every claim and decision, recording the verification state before and after.
+
+**Dependencies owned by later tasks:**
+- `E-05` (submit a document) and `E-08` (read one submission) require Task 13.
+- The `MODERATION_ACTION` row a decision records requires Task 16.
+- The `verification_approved` and `verification_rejected` notifications require Task 17.
+
+Until those land, a submission row is created by a test or a shell, and a decision writes no moderation row and sends no notification. Both are contract debt recorded here rather than silent omissions.
+
+**Verification:**
+```bash
+cd backend && make container-test && make container-lint && make container-typecheck
+```
+
+Expected result: an Admin can claim and decide a submission, a decision writes `verification_status` and never `account_status`, and an approved account passes the money gate.
+
+---
+
 ## Phase 3: Quest lifecycle and spatial behavior
 
 ### Task 10: Implement quest, location, and application models

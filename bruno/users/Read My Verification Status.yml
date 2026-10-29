@@ -1,0 +1,64 @@
+info:
+  name: Read My Verification Status
+  type: http
+  seq: 3
+  tags:
+    - smoke
+
+http:
+  method: GET
+  url: "{{baseUrl}}/api/users/me/verification"
+  auth:
+    type: bearer
+    token: "{{accessToken}}"
+
+runtime:
+  scripts:
+    - type: tests
+      code: |-
+        test("returns 200 with the caller's own state", function () {
+          expect(res.getStatus()).to.equal(200);
+        });
+        test("a fresh account has never submitted", function () {
+          const body = res.getBody();
+          expect(body.verification_status).to.equal("unverified");
+          expect(body.latest).to.equal(null);
+          expect(body.history).to.be.an("array").with.lengthOf(0);
+          expect(body.can_resubmit).to.equal(true);
+        });
+        test("the retention policy is reported as locked", function () {
+          const retention = res.getBody().retention;
+          expect(retention.decision_status).to.equal("locked");
+          expect(retention.policy).to.equal("retain_after_decision");
+          expect(retention.presigned_url_ttl_seconds).to.equal(600);
+        });
+        test("the storage key is never returned to the owner", function () {
+          expect(JSON.stringify(res.getBody())).to.not.include("object_key");
+        });
+
+docs: |-
+  Read the caller's own identity verification state (`GET /api/users/me/verification`).
+  Authenticated; a suspended account may still call it, because reading one's own
+  state is not a transaction.
+
+  Returns the account's `verification_status`, whether it may submit again, the
+  latest submission, the locked retention policy object, and at most ten history
+  entries newest first. `latest` is null for an account that never submitted,
+  which is what a fresh registration sees.
+
+  The `object_key` of a stored document is never part of this response.
+
+  Expected: 200. Errors: 401 AUTHENTICATION_REQUIRED, 403 FORBIDDEN_ROLE for an
+  Admin token (an Admin reads submissions through the review queue instead).
+
+  RELATED ENDPOINTS NOT IN THIS COLLECTION: the Admin review queue, claim,
+  approve, and reject endpoints exist, but a review needs a submission row, and
+  submitting a document needs private object storage that is not built yet. See
+  `bruno/README.md` for the command that seeds one.
+
+settings:
+  encodeUrl: true
+  timeout: 0
+  followRedirects: true
+  maxRedirects: 5
+  forwardAuthorizationHeader: false

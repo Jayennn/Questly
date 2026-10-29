@@ -9,6 +9,7 @@ once instead of being written twice and drifting.
 from __future__ import annotations
 
 import json
+from datetime import UTC, datetime
 from typing import Any
 
 
@@ -34,3 +35,16 @@ def canonical_json(value: Any) -> str:
         ensure_ascii=False,
         default=str,
     )
+
+
+def iso_utc(moment: datetime | None) -> str | None:
+    """Format a timestamp the way every response body formats one.
+
+    Second precision in UTC with a `Z` suffix, so a client can compare two
+    timestamps from different endpoints as strings and get the same answer a
+    parser would. `None` passes through: an absent timestamp is a fact about
+    the record, not a formatting problem.
+    """
+    if moment is None:
+        return None
+    return moment.astimezone(UTC).strftime("%Y-%m-%dT%H:%M:%SZ")

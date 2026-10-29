@@ -39,7 +39,7 @@ from __future__ import annotations
 
 import uuid
 from dataclasses import asdict, dataclass
-from datetime import UTC, datetime, timedelta
+from datetime import timedelta
 
 from django.db.models import Count, Max, Min, Q, Sum
 from django.utils import timezone
@@ -63,15 +63,9 @@ from apps.wallet.models import (
     WithdrawalStatus,
 )
 from apps.wallet.providers.base import PaymentProvider
+from config.canonical import iso_utc
 
 HELD_BREAKDOWN_LIMIT = 100
-
-
-def _iso_utc(moment: datetime | None) -> str | None:
-    """Format a datetime in UTC ISO 8601 format with second precision."""
-    if moment is None:
-        return None
-    return moment.astimezone(UTC).strftime("%Y-%m-%dT%H:%M:%SZ")
 
 
 @dataclass(frozen=True)
@@ -245,7 +239,7 @@ def detailed_wallet_summary(user: User) -> dict[str, object]:
             "quest_title": "",
             "amount": hold.amount,
             "escrow_account": hold.ledger_account.code,
-            "held_at": _iso_utc(hold.held_at),
+            "held_at": iso_utc(hold.held_at),
             "escrow_status": hold.status,
         }
         for hold in holds[:HELD_BREAKDOWN_LIMIT]
@@ -275,7 +269,7 @@ def detailed_wallet_summary(user: User) -> dict[str, object]:
         ),
         "held_breakdown": breakdown,
         "held_breakdown_truncated": truncated,
-        "updated_at": _iso_utc(latest_at),
+        "updated_at": iso_utc(latest_at),
     }
 
 
@@ -335,7 +329,7 @@ def serialize_ledger_entry(entry: LedgerEntry) -> dict[str, object]:
         "reference_type": ref_type,
         "reference_id": ref_id,
         "description": describe_ledger_entry(entry),
-        "created_at": _iso_utc(entry.created_at),
+        "created_at": iso_utc(entry.created_at),
     }
 
 
@@ -350,14 +344,14 @@ def serialize_payment(
         "currency": payment.currency,
         "payment_method": payment.payment_method,
         "gateway_reference": payment.gateway_reference,
-        "expires_at": _iso_utc(payment.expires_at),
-        "created_at": _iso_utc(payment.created_at),
+        "expires_at": iso_utc(payment.expires_at),
+        "created_at": iso_utc(payment.created_at),
         "event_seq": payment.event_seq,
     }
     if not include_polling_fields:
         return data
 
-    data["paid_at"] = _iso_utc(payment.received_at)
+    data["paid_at"] = iso_utc(payment.received_at)
     data["settlement_state"] = payment.settlement_state
     if payment.status == PaymentStatus.PAID and payment.ledger_transaction_id is not None:
         user_account = user_available_account(payment.wallet.user)
@@ -385,7 +379,7 @@ def _withdrawal_state_history(
     withdrawal: Withdrawal, *, include_actor: bool
 ) -> list[dict[str, object]]:
     """Build the ordered state history of a withdrawal from its timestamps and audit trail."""
-    requested_ts = _iso_utc(withdrawal.requested_at)
+    requested_ts = iso_utc(withdrawal.requested_at)
     first_item: dict[str, object] = {"state": "requested", "at": requested_ts}
     if include_actor:
         first_item["actor"] = "user"
@@ -409,7 +403,7 @@ def _withdrawal_state_history(
         state_name, default_actor = mapped
         item: dict[str, object] = {
             "state": state_name,
-            "at": _iso_utc(entry.created_at),
+            "at": iso_utc(entry.created_at),
         }
         if include_actor:
             item["actor"] = "user" if entry.actor_id is not None else default_actor
@@ -432,7 +426,7 @@ def serialize_withdrawal(
             "account_number": f"••••••{withdrawal.account_number_last4}",
             "account_holder_name": withdrawal.account_holder_name,
         },
-        "requested_at": _iso_utc(withdrawal.requested_at),
+        "requested_at": iso_utc(withdrawal.requested_at),
         "state_history": _withdrawal_state_history(withdrawal, include_actor=include_detail_fields),
     }
     if not include_detail_fields:
@@ -441,7 +435,7 @@ def serialize_withdrawal(
     data["failure_reason"] = (
         withdrawal.failure_reason if withdrawal.status == WithdrawalStatus.FAILED else None
     )
-    data["settled_at"] = _iso_utc(withdrawal.settled_at)
+    data["settled_at"] = iso_utc(withdrawal.settled_at)
     if withdrawal.status == WithdrawalStatus.UNKNOWN:
         unknown_audit = (
             AuditLog.objects.filter(
@@ -456,7 +450,7 @@ def serialize_withdrawal(
             unknown_audit.created_at if unknown_audit is not None else withdrawal.requested_at
         )
         data["reconciliation"] = {
-            "open_since": _iso_utc(open_since),
+            "open_since": iso_utc(open_since),
             "attempts": 0,
             "next_attempt_at": None,
         }

@@ -119,6 +119,21 @@ def enforce_role(user: User, view: Any) -> None:
         )
 
 
+def enforce_admin_role(user: User, view: Any) -> None:
+    """Refuse a non-Admin caller on an endpoint that declares `requires_admin`.
+
+    The mirror of `enforce_role`: that one keeps an Admin out of user endpoints,
+    this one keeps a user out of Admin endpoints. Both live in the gate so no
+    view re-implements a role check, and a view that forgets the declaration
+    fails closed for an Admin rather than open for a user.
+    """
+    if getattr(view, "requires_admin", False) and not user.is_admin:
+        raise ApiError(
+            "FORBIDDEN_ROLE",
+            "This endpoint is restricted to Admin accounts.",
+        )
+
+
 def enforce_capability(user: User, capability: Capability) -> None:
     """Apply the sanction gate and then the verification gate, in that order.
 
@@ -176,5 +191,6 @@ class AccountGate(BasePermission):
         if user is None or not user.is_authenticated:
             return False
         enforce_role(user, view)
+        enforce_admin_role(user, view)
         enforce_capability(user, capability_for(request, view))
         return True
