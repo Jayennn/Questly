@@ -16,7 +16,7 @@ from rest_framework_simplejwt.tokens import Token
 from apps.accounts import services, verification_review
 from apps.accounts.exceptions import ApiError
 from apps.accounts.models import User
-from apps.accounts.permissions import Capability
+from apps.accounts.permissions import Capability, Principal
 from apps.accounts.serializers import (
     LoginSerializer,
     LogoutSerializer,
@@ -37,10 +37,9 @@ from apps.accounts.verification_review import (
 from apps.wallet.services import wallet_summary
 from config.pagination import PageNumberPagination
 from config.query_params import (
-    invalid_param,
     parse_bool_param,
-    parse_datetime_param,
     parse_sort_param,
+    parse_window,
     split_enum_param,
 )
 
@@ -138,7 +137,7 @@ class LogoutView(APIView):
     """
 
     capability = Capability.SESSION
-    allows_admin = True
+    principal = Principal.ANY
 
     def post(self, request: Request) -> Response:
         """Delete the active session or all sessions for the caller's account."""
@@ -208,26 +207,19 @@ class MyVerificationView(APIView):
 class VerificationQueueView(APIView):
     """List identity submissions for review, without their documents."""
 
-    requires_admin = True
-    allows_admin = True
+    principal = Principal.ADMIN
     capability = Capability.READ
 
     def get(self, request: Request) -> Response:
         """Return one page of the review queue for the calling Admin."""
+        submitted_from, submitted_to = parse_window(request, "submitted_from", "submitted_to")
         filters = QueueFilters(
             statuses=split_enum_param(request, "status", QUEUE_STATUSES) or DEFAULT_QUEUE_STATUSES,
             claimed=parse_bool_param(request, "claimed"),
-            submitted_from=parse_datetime_param(request, "submitted_from"),
-            submitted_to=parse_datetime_param(request, "submitted_to"),
+            submitted_from=submitted_from,
+            submitted_to=submitted_to,
             sort=parse_sort_param(request, "sort", QUEUE_SORTS, "submitted_at"),
         )
-        if (
-            filters.submitted_from is not None
-            and filters.submitted_to is not None
-            and filters.submitted_from > filters.submitted_to
-        ):
-            raise invalid_param("submitted_from", "must not be after submitted_to")
-
         admin = _caller(request)
         queryset = verification_review.queue_submissions(filters, admin=admin)
         paginator = PageNumberPagination()
@@ -239,23 +231,21 @@ class VerificationQueueView(APIView):
 class VerificationClaimView(APIView):
     """Take the review claim that authorises one Admin to judge a submission."""
 
-    requires_admin = True
-    allows_admin = True
+    principal = Principal.ADMIN
     capability = Capability.WRITE
 
     def post(self, request: Request, verification_id: str) -> Response:
         """Claim an undecided submission, or renew the caller's own claim."""
-        claim = verification_review.claim_submission(
+        claim, submission = verification_review.claim_submission(
             admin=_caller(request), verification_id=verification_id
         )
-        return Response(verification_review.serialize_claim(claim))
+        return Response(verification_review.serialize_claim(claim, submission))
 
 
 class VerificationApproveView(APIView):
     """Approve a claimed submission and open transaction access for the account."""
 
-    requires_admin = True
-    allows_admin = True
+    principal = Principal.ADMIN
     capability = Capability.WRITE
 
     def post(self, request: Request, verification_id: str) -> Response:
@@ -269,8 +259,7 @@ class VerificationApproveView(APIView):
 class VerificationRejectView(APIView):
     """Reject a claimed submission, recording the reason shown to the account."""
 
-    requires_admin = True
-    allows_admin = True
+    principal = Principal.ADMIN
     capability = Capability.WRITE
 
     def post(self, request: Request, verification_id: str) -> Response:

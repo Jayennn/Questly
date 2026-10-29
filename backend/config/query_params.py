@@ -65,6 +65,23 @@ def parse_datetime_param(request: Request, name: str) -> datetime | None:
     return parsed.astimezone(UTC)
 
 
+def parse_window(
+    request: Request, from_name: str, to_name: str
+) -> tuple[datetime | None, datetime | None]:
+    """Read an inclusive time window, refusing one that ends before it starts.
+
+    Every list endpoint that accepts a window needs the same three answers: the
+    lower bound, the upper bound, and what a reversed pair means. Keeping the
+    comparison here is what stops a fourth endpoint from accepting a window it can
+    never match and answering with an empty page instead of an error.
+    """
+    start = parse_datetime_param(request, from_name)
+    end = parse_datetime_param(request, to_name)
+    if start is not None and end is not None and start > end:
+        raise invalid_param(from_name, f"must not be after {to_name}")
+    return start, end
+
+
 def parse_bool_param(request: Request, name: str) -> bool | None:
     """Read a boolean parameter, or `None` when it is absent.
 

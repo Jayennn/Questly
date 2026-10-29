@@ -23,7 +23,7 @@ from typing import Any
 
 from django.conf import settings
 from django.db import transaction
-from django.db.models import Count, Q, QuerySet
+from django.db.models import Q, QuerySet
 from django.utils import timezone
 
 from apps.accounts.exceptions import ApiError
@@ -198,7 +198,7 @@ def serialize_queue_rows(
     totals per account, and the claims that are still live. Neither is a
     per-row query, so a page of twenty costs the same as a page of one.
     """
-    totals = _submission_totals(submissions)
+    earlier = _earlier_submission_counts(submissions)
     claims = _active_claims(submissions)
     rows: list[dict[str, Any]] = []
     for submission in submissions:
@@ -217,25 +217,36 @@ def serialize_queue_rows(
                     "email": submission.user.email,
                     "account_status": submission.user.account_status,
                     "verification_status": submission.user.verification_status,
-                    "previous_submissions": totals.get(submission.user_id, 0),
+                    "previous_submissions": earlier.get(submission.id, 0),
                 },
             }
         )
     return rows
 
 
-def _submission_totals(submissions: list[UserVerification]) -> dict[uuid.UUID, int]:
-    """Count each listed account's other submissions in one grouped query."""
+def _earlier_submission_counts(submissions: list[UserVerification]) -> dict[uuid.UUID, int]:
+    """Return, per listed submission, how many that account submitted before it.
+
+    Before, not besides: a reviewer reading the queue wants to know whether this
+    is someone's first attempt, and counting a later attempt as history would
+    answer a different question. The ordering is the one the queue itself uses,
+    with the identifier as the tie-break, so two submissions in the same second
+    still have one answer. One query serves the whole page.
+    """
     user_ids = {submission.user_id for submission in submissions}
     if not user_ids:
         return {}
     rows = (
         UserVerification.objects.filter(user_id__in=user_ids)
-        .values("user_id")
-        .annotate(total=Count("id"))
+        .order_by("user_id", "submitted_at", "id")
+        .values_list("id", "user_id")
     )
-    totals = {row["user_id"]: row["total"] for row in rows}
-    return {user_id: totals.get(user_id, 0) - 1 for user_id in user_ids}
+    seen: dict[uuid.UUID, int] = {}
+    counts: dict[uuid.UUID, int] = {}
+    for submission_id, user_id in rows:
+        counts[submission_id] = seen.get(user_id, 0)
+        seen[user_id] = counts[submission_id] + 1
+    return counts
 
 
 def _active_claims(submissions: list[UserVerification]) -> dict[uuid.UUID, ReviewClaim]:
@@ -247,12 +258,14 @@ def _active_claims(submissions: list[UserVerification]) -> dict[uuid.UUID, Revie
     return {claim.verification_id: claim for claim in claims}
 
 
-def claim_submission(*, admin: User, verification_id: str) -> ReviewClaim:
+def claim_submission(*, admin: User, verification_id: str) -> tuple[ReviewClaim, UserVerification]:
     """Take the review claim on one pending submission.
 
-    The same Admin may call again to extend the claim; a different Admin is
-    refused without being told who holds it, because the identity of a reviewer
-    is not part of the answer a blocked reviewer needs.
+    Returns the claim together with the submission it covers, so the caller can
+    render both without reading the relationship back. The same Admin may call
+    again to extend the claim; a different Admin is refused without being told
+    who holds it, because the identity of a reviewer is not part of the answer a
+    blocked reviewer needs.
     """
     with transaction.atomic():
         submission = _locked_submission(verification_id)
@@ -288,23 +301,28 @@ def claim_submission(*, admin: User, verification_id: str) -> ReviewClaim:
             submission,
             {"expires_at": iso_utc(claim.expires_at), "renewed": existing is not None},
         )
-        return claim
+        return claim, submission
 
 
-def serialize_claim(claim: ReviewClaim) -> dict[str, Any]:
-    """Render a claim and the submission it authorises, without the document."""
+def serialize_claim(claim: ReviewClaim, submission: UserVerification) -> dict[str, Any]:
+    """Render a claim and the submission it authorises, without the document.
+
+    The submission is passed in rather than read through the claim, because the
+    caller already holds it and a second read would be a query for a value that
+    cannot have changed inside the transaction that just wrote the claim.
+    """
     return {
         "claim": {
             "id": str(claim.id),
-            "verification_id": str(claim.verification_id),
+            "verification_id": str(submission.id),
             "admin_id": str(claim.admin_id),
             "claimed_at": iso_utc(claim.claimed_at),
             "expires_at": iso_utc(claim.expires_at),
         },
         "submission": {
-            "id": str(claim.verification_id),
-            "status": claim.verification.status,
-            "document_state": claim.verification.document_state,
+            "id": str(submission.id),
+            "status": submission.status,
+            "document_state": submission.document_state,
         },
     }
 
@@ -319,6 +337,7 @@ def approve_submission(*, admin: User, verification_id: str) -> Decision:
         admin=admin,
         verification_id=verification_id,
         outcome=VerificationReviewStatus.APPROVED,
+        action=AuditAction.VERIFICATION_APPROVED,
         rejection_reason=None,
     )
 
@@ -329,6 +348,7 @@ def reject_submission(*, admin: User, verification_id: str, reason: str) -> Deci
         admin=admin,
         verification_id=verification_id,
         outcome=VerificationReviewStatus.REJECTED,
+        action=AuditAction.VERIFICATION_REJECTED,
         rejection_reason=reason,
     )
 
@@ -342,6 +362,7 @@ def serialize_decision(decision: Decision) -> dict[str, Any]:
     """
     verification = decision.verification
     user = decision.user
+    rejected = verification.status == VerificationReviewStatus.REJECTED
     verification_body: dict[str, Any] = {
         "id": str(verification.id),
         "status": verification.status,
@@ -349,14 +370,15 @@ def serialize_decision(decision: Decision) -> dict[str, Any]:
         "reviewed_by": str(verification.reviewed_by_id) if verification.reviewed_by_id else None,
         "document_state": verification.document_state,
     }
-    if verification.status == VerificationReviewStatus.REJECTED:
-        verification_body["rejection_reason"] = verification.rejection_reason
     user_body: dict[str, Any] = {
         "id": str(user.id),
         "account_status": user.account_status,
         "verification_status": user.verification_status,
     }
-    if verification.status == VerificationReviewStatus.REJECTED:
+    if rejected:
+        # A rejection is the one decision that asks for another attempt, so the
+        # reason and the answer to "may I resubmit" belong to it alone.
+        verification_body["rejection_reason"] = verification.rejection_reason
         user_body["can_resubmit"] = can_resubmit(user)
     return {
         "verification": verification_body,
@@ -370,6 +392,7 @@ def _decide(
     admin: User,
     verification_id: str,
     outcome: VerificationReviewStatus,
+    action: AuditAction,
     rejection_reason: str | None,
 ) -> Decision:
     """Record one review decision inside a single transaction.
@@ -418,16 +441,7 @@ def _decide(
         }
         if rejection_reason is not None:
             metadata["rejection_reason"] = rejection_reason
-        _record(
-            admin,
-            (
-                AuditAction.VERIFICATION_APPROVED
-                if outcome == VerificationReviewStatus.APPROVED
-                else AuditAction.VERIFICATION_REJECTED
-            ),
-            submission,
-            metadata,
-        )
+        _record(admin, action, submission, metadata)
         return Decision(verification=submission, user=user)
 
 

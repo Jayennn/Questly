@@ -54,11 +54,7 @@ from apps.wallet.services import (
 from apps.wallet.webhooks import WebhookResponse, handle_payout, handle_top_up
 from apps.wallet.withdrawals import Destination, request_withdrawal
 from config.pagination import CursorPagination
-from config.query_params import (
-    invalid_param,
-    parse_datetime_param,
-    split_enum_param,
-)
+from config.query_params import invalid_param, parse_window, split_enum_param
 
 
 def default_provider() -> PaymentProvider:
@@ -140,10 +136,7 @@ class WalletTransactionsView(APIView):
                 transaction__reference_id=quest_uuid,
             )
 
-        created_from = parse_datetime_param(request, "created_from")
-        created_to = parse_datetime_param(request, "created_to")
-        if created_from is not None and created_to is not None and created_from > created_to:
-            raise invalid_param("created_from", "must not be after created_to")
+        created_from, created_to = parse_window(request, "created_from", "created_to")
         if created_from is not None:
             queryset = queryset.filter(created_at__gte=created_from)
         if created_to is not None:

@@ -22,7 +22,7 @@ from __future__ import annotations
 import uuid
 from collections.abc import Sequence
 
-from django.db import IntegrityError, connection, models, transaction
+from django.db import IntegrityError, models, transaction
 from django.db.models import BigIntegerField, Case, F, Sum, When
 
 from apps.accounts.models import User
@@ -35,6 +35,7 @@ from apps.wallet.models import (
     LedgerTransaction,
     ReferenceType,
 )
+from config.sequences import allocate
 
 # The public surface. The enums are re-exported because every caller of this
 # module needs them to name a direction and an event, and importing them from
@@ -255,7 +256,10 @@ def post_journal(
                 reference_type=reference_type,
                 reference_id=reference_id,
             )
-            sequences = _allocate_sequences(len(entries))
+            # Entry order within one journal carries no meaning, and `seq`
+            # uniqueness is enforced by the unique index rather than by
+            # the order the values were reserved in.
+            sequences = allocate(ENTRY_SEQUENCE, len(entries))
             LedgerEntry.objects.bulk_create(
                 [
                     LedgerEntry(
@@ -296,25 +300,6 @@ def _require_balanced(entries: Sequence[Entry]) -> None:
     credits = sum(amount for _, direction, amount in entries if direction == Direction.CREDIT)
     if debits != credits:
         raise UnbalancedJournal(f"Debits {debits} do not equal credits {credits}.")
-
-
-def _allocate_sequences(count: int) -> list[int]:
-    """Reserve `count` values from the entry sequence.
-
-    A sequence rather than `MAX(seq) + 1`: the latter needs a lock over the whole
-    table, and two concurrent postings that each read the same maximum would
-    collide on the unique index.
-    """
-    with connection.cursor() as cursor:
-        # No `ORDER BY` is needed: `nextval` is called once per row of
-        # `generate_series`, and the target list already yields ascending values.
-        # Entry order within one journal carries no meaning, and `seq` uniqueness
-        # is enforced by the unique index rather than by this ordering.
-        cursor.execute(
-            "SELECT nextval(%s) FROM generate_series(1, %s)",
-            [ENTRY_SEQUENCE, count],
-        )
-        return [row[0] for row in cursor.fetchall()]
 
 
 def constraint_name(exc: IntegrityError) -> str | None:

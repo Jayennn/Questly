@@ -1,9 +1,15 @@
-"""Field rules for publishing a quest and for filtering the Guild.
+"""Field rules for the API boundary: publishing a quest, filtering the Guild.
 
-Every rule here is a value rule rather than a request rule, so the same function
-serves a request serializer and the workers that act on a quest later. Each one
-returns the normalised value it accepted, and refuses anything else with the
-message a client is shown; nothing here reads a request, a header, or a session.
+These are request validators and they raise the error type a request serializer
+turns into a `400 VALIDATION_ERROR`, which is why a worker or a service must not
+call them: a background job that raised an HTTP-shaped error would be reporting a
+problem in a vocabulary nothing is listening for. A rule that both a request and
+a worker need belongs in the schema as a constraint, and the quest tables carry
+those separately.
+
+Each validator returns the normalised value it accepted, so a caller stores what
+was checked rather than re-deriving it. None of them reads a request, a header,
+or a session.
 
 Two kinds of number are kept apart on purpose. Money and levels are whole
 numbers, and a value that arrives as a string or a fraction is refused rather

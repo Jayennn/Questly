@@ -12,12 +12,15 @@ it is standing in for.
 from __future__ import annotations
 
 import zlib
+from datetime import timedelta
 from typing import Any
 
+from django.utils import timezone
 from rest_framework.response import Response
 
 from apps.accounts.idempotency import IDEMPOTENCY_HEADER
 from apps.accounts.models import User
+from apps.quests.models import Quest, QuestCategory, QuestStatus
 
 # `User.phone_number` is 16 characters, and E.164 allows at most 15 digits
 # including the country code, so a builder must fit inside both.
@@ -150,16 +153,8 @@ def make_quest(
     """Create one published quest.
 
     The escrow hold points at a quest row, so a test that moves quest money needs
-    a real quest rather than a bare identifier. Imported inside the function
-    because the quest models pull in the GIS field classes, which are heavier
-    than the account and wallet models most tests need.
+    a real quest rather than a bare identifier.
     """
-    from datetime import timedelta
-
-    from django.utils import timezone
-
-    from apps.quests.models import Quest, QuestCategory, QuestStatus
-
     now = timezone.now()
     values: dict[str, Any] = {
         "quest_giver": giver or make_user(),

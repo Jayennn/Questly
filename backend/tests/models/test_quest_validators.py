@@ -8,14 +8,11 @@ a quest later, and a rule that only worked over HTTP would not be a rule.
 
 from __future__ import annotations
 
-from collections.abc import Callable
 from datetime import UTC, timedelta
-from typing import Any
 
 import pytest
 from django.test import override_settings
 from django.utils import timezone
-from rest_framework import serializers
 
 from apps.quests.models import MAX_QUEST_PAYMENT, MIN_QUEST_PAYMENT, QuestCategory
 from apps.quests.validators import (
@@ -32,16 +29,11 @@ from apps.quests.validators import (
     radius_km_validator,
     title_validator,
 )
+from tests.assertions import assert_value_refused
 
 # A coordinate inside the campus area the MVP targets.
 LATITUDE = -7.770981
 LONGITUDE = 110.378112
-
-
-def _refused(validator: Callable[..., Any], *args: Any) -> None:
-    """Assert that a validator refuses these arguments."""
-    with pytest.raises(serializers.ValidationError):
-        validator(*args)
 
 
 # --- title and description ---------------------------------------------------
@@ -59,16 +51,16 @@ def test_a_title_at_both_length_bounds_is_accepted() -> None:
 
 
 @pytest.mark.parametrize("title", ["Erra", "", "   ", "x" * 101])
-def test_a_title_outside_the_bounds_is_refused(title: str) -> None:
+def test_a_title_outside_the_bounds_isassert_value_refused(title: str) -> None:
     """A title too short to describe the work, or too long to display, is refused."""
-    _refused(title_validator, title)
+    assert_value_refused(title_validator, title)
 
 
 def test_the_title_ceiling_follows_configuration() -> None:
     """The maximum is a locked product value, so it is read, not hard-coded."""
     with override_settings(MAX_QUEST_TITLE_LENGTH=20):
         assert title_validator("x" * 20) == "x" * 20
-        _refused(title_validator, "x" * 21)
+        assert_value_refused(title_validator, "x" * 21)
 
 
 def test_a_description_is_trimmed_and_bounded() -> None:
@@ -79,9 +71,9 @@ def test_a_description_is_trimmed_and_bounded() -> None:
 
 
 @pytest.mark.parametrize("description", ["x" * 19, "", "   ", "x" * 2001])
-def test_a_description_outside_the_bounds_is_refused(description: str) -> None:
+def test_a_description_outside_the_bounds_isassert_value_refused(description: str) -> None:
     """An empty or unbounded description would make the quest unworkable."""
-    _refused(description_validator, description)
+    assert_value_refused(description_validator, description)
 
 
 # --- category ----------------------------------------------------------------
@@ -94,9 +86,9 @@ def test_every_permitted_category_is_accepted(category: str) -> None:
 
 
 @pytest.mark.parametrize("category", ["smuggle_contraband", "DELIVER_OR_COLLECT", ""])
-def test_an_unknown_category_is_refused(category: str) -> None:
+def test_an_unknown_category_isassert_value_refused(category: str) -> None:
     """Prohibited activity is caught by moderation, not by adding a category."""
-    _refused(category_validator, category)
+    assert_value_refused(category_validator, category)
 
 
 # --- payment and level -------------------------------------------------------
@@ -112,9 +104,9 @@ def test_a_payment_inside_the_range_is_accepted() -> None:
 @pytest.mark.parametrize(
     "amount", [MIN_QUEST_PAYMENT - 1, MAX_QUEST_PAYMENT + 1, 0, -50_000, 50_000.5, True, "50000"]
 )
-def test_a_payment_that_is_not_whole_rupiah_in_range_is_refused(amount: object) -> None:
+def test_a_payment_that_is_not_whole_rupiah_in_range_isassert_value_refused(amount: object) -> None:
     """A fraction of a rupiah cannot be held in escrow or split by commission."""
-    _refused(payment_amount_validator, amount)
+    assert_value_refused(payment_amount_validator, amount)
 
 
 @pytest.mark.parametrize("level", [1, 50])
@@ -124,9 +116,9 @@ def test_a_minimum_level_at_the_bounds_is_accepted(level: int) -> None:
 
 
 @pytest.mark.parametrize("level", [0, 51, -1, 3.5, True])
-def test_a_minimum_level_outside_the_range_is_refused(level: object) -> None:
+def test_a_minimum_level_outside_the_range_isassert_value_refused(level: object) -> None:
     """A requirement no account can meet would make the quest unfillable."""
-    _refused(minimum_level_validator, level)
+    assert_value_refused(minimum_level_validator, level)
 
 
 # --- coordinates -------------------------------------------------------------
@@ -139,9 +131,9 @@ def test_a_latitude_inside_the_range_is_accepted(latitude: float) -> None:
 
 
 @pytest.mark.parametrize("latitude", [90.000001, -90.5, -7.7709812, "abc", None])
-def test_an_unusable_latitude_is_refused(latitude: object) -> None:
+def test_an_unusable_latitude_isassert_value_refused(latitude: object) -> None:
     """Out of range, or more precise than six decimals, or not a number."""
-    _refused(latitude_validator, latitude)
+    assert_value_refused(latitude_validator, latitude)
 
 
 @pytest.mark.parametrize("longitude", [LONGITUDE, 180, -180])
@@ -151,9 +143,9 @@ def test_a_longitude_inside_the_range_is_accepted(longitude: float) -> None:
 
 
 @pytest.mark.parametrize("longitude", [180.000001, -181, 110.3781121])
-def test_an_unusable_longitude_is_refused(longitude: object) -> None:
+def test_an_unusable_longitude_isassert_value_refused(longitude: object) -> None:
     """A coordinate outside the world would place a quest nowhere."""
-    _refused(longitude_validator, longitude)
+    assert_value_refused(longitude_validator, longitude)
 
 
 def test_six_decimal_places_are_the_precision_ceiling() -> None:
@@ -172,10 +164,10 @@ def test_a_label_is_optional_and_trimmed() -> None:
     assert location_label_validator("  Depok, Sleman  ") == "Depok, Sleman"
 
 
-def test_a_label_longer_than_the_ceiling_is_refused() -> None:
+def test_a_label_longer_than_the_ceiling_isassert_value_refused() -> None:
     """The label is displayed next to a fuzzy area, so it must fit beside it."""
     assert location_label_validator("x" * 120) == "x" * 120
-    _refused(location_label_validator, "x" * 121)
+    assert_value_refused(location_label_validator, "x" * 121)
 
 
 # --- deadlines ---------------------------------------------------------------
@@ -190,39 +182,39 @@ def test_a_valid_window_is_accepted() -> None:
     assert deadline_validator(start, end, now=now) == (start.astimezone(UTC), end.astimezone(UTC))
 
 
-def test_a_start_deadline_in_the_past_is_refused() -> None:
+def test_a_start_deadline_in_the_past_isassert_value_refused() -> None:
     """Work that had to begin before the quest existed can never be performed."""
     now = timezone.now()
-    _refused(deadline_validator, now - timedelta(hours=1), now + timedelta(days=2))
+    assert_value_refused(deadline_validator, now - timedelta(hours=1), now + timedelta(days=2))
 
 
-def test_a_start_deadline_after_the_quest_deadline_is_refused() -> None:
+def test_a_start_deadline_after_the_quest_deadline_isassert_value_refused() -> None:
     """The start window must close while the quest is still live."""
     now = timezone.now()
-    _refused(deadline_validator, now + timedelta(days=3), now + timedelta(days=2))
+    assert_value_refused(deadline_validator, now + timedelta(days=3), now + timedelta(days=2))
 
 
-def test_a_start_deadline_equal_to_the_quest_deadline_is_refused() -> None:
+def test_a_start_deadline_equal_to_the_quest_deadline_isassert_value_refused() -> None:
     """No time to work is the same as a start window that already closed."""
     now = timezone.now()
-    _refused(deadline_validator, now + timedelta(days=2), now + timedelta(days=2))
+    assert_value_refused(deadline_validator, now + timedelta(days=2), now + timedelta(days=2))
 
 
 @pytest.mark.parametrize("hours", [0.5, 0.99])
-def test_a_deadline_under_an_hour_away_is_refused(hours: float) -> None:
+def test_a_deadline_under_an_hour_away_isassert_value_refused(hours: float) -> None:
     """A quest that expires before anyone can reach it wastes an escrow hold."""
     now = timezone.now()
-    _refused(
+    assert_value_refused(
         deadline_validator,
         now + timedelta(minutes=5),
         now + timedelta(hours=hours),
     )
 
 
-def test_a_deadline_beyond_two_weeks_is_refused() -> None:
+def test_a_deadline_beyond_two_weeks_isassert_value_refused() -> None:
     """Escrow held for months would tie up a student's balance indefinitely."""
     now = timezone.now()
-    _refused(deadline_validator, now + timedelta(days=1), now + timedelta(days=15))
+    assert_value_refused(deadline_validator, now + timedelta(days=1), now + timedelta(days=15))
 
 
 def test_the_window_bounds_themselves_are_accepted() -> None:
@@ -241,9 +233,9 @@ def test_the_window_bounds_themselves_are_accepted() -> None:
     assert long_end - now <= timedelta(days=14)
 
 
-def test_an_unreadable_deadline_is_refused() -> None:
+def test_an_unreadable_deadline_isassert_value_refused() -> None:
     """A deadline the validator cannot place in time cannot be enforced."""
-    _refused(deadline_validator, "tomorrow", timezone.now() + timedelta(days=1))
+    assert_value_refused(deadline_validator, "tomorrow", timezone.now() + timedelta(days=1))
 
 
 # --- the locked two kilometre boundary ---------------------------------------
@@ -256,9 +248,9 @@ def test_the_search_radius_is_the_locked_value(radius: float) -> None:
 
 
 @pytest.mark.parametrize("radius", [1, 3, 2.5, 0, -2, "2"])
-def test_any_other_search_radius_is_refused(radius: object) -> None:
+def test_any_other_search_radius_isassert_value_refused(radius: object) -> None:
     """A different radius would silently change a locked product decision."""
-    _refused(radius_km_validator, radius)
+    assert_value_refused(radius_km_validator, radius)
 
 
 @pytest.mark.parametrize("distance", [0, 1.5, 2])
@@ -268,9 +260,9 @@ def test_a_distance_ceiling_inside_the_boundary_is_accepted(distance: float) -> 
 
 
 @pytest.mark.parametrize("distance", [2.1, 5, -0.5, "1"])
-def test_a_distance_ceiling_outside_the_boundary_is_refused(distance: object) -> None:
+def test_a_distance_ceiling_outside_the_boundary_isassert_value_refused(distance: object) -> None:
     """A ceiling above the radius would return quests the boundary excludes."""
-    _refused(distance_max_km_validator, distance)
+    assert_value_refused(distance_max_km_validator, distance)
 
 
 # --- device accuracy ---------------------------------------------------------
@@ -283,6 +275,6 @@ def test_a_plausible_device_accuracy_is_accepted(accuracy: int | None) -> None:
 
 
 @pytest.mark.parametrize("accuracy", [-1, 5001, 12.5, "12"])
-def test_an_implausible_device_accuracy_is_refused(accuracy: object) -> None:
+def test_an_implausible_device_accuracy_isassert_value_refused(accuracy: object) -> None:
     """A negative or absurd accuracy is noise, not a measurement."""
-    _refused(accuracy_m_validator, accuracy)
+    assert_value_refused(accuracy_m_validator, accuracy)

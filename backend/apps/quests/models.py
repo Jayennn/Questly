@@ -26,7 +26,6 @@ from datetime import timedelta
 
 from django.conf import settings
 from django.contrib.gis.db import models
-from django.db import connection
 from django.db.models.expressions import RawSQL
 from django.utils import timezone
 
@@ -60,9 +59,9 @@ FUZZY_RADIUS_M = 500
 #: A device-reported accuracy beyond this is noise, not a measurement.
 MAX_LOCATION_ACCURACY_M = 5000
 
-#: PostgreSQL sequence behind `LocationUpdate.seq`. A sequence rather than
-#: `MAX(seq) + 1`, which would need a table-wide lock and would let two
-#: concurrent updates read the same maximum and collide.
+#: PostgreSQL sequence behind `LocationUpdate.seq`, created by the migration that
+#: creates the table. Values are reserved through the shared allocator, so the
+#: reasoning about why a sequence beats `MAX(seq) + 1` is written once.
 LOCATION_SEQUENCE = "quest_location_update_seq"
 
 
@@ -508,20 +507,3 @@ class QuestApplication(models.Model):
     def __str__(self) -> str:
         """Format the application with its applicant, quest, and status."""
         return f"application {self.id} to quest {self.quest_id} ({self.status})"
-
-
-def allocate_location_seq(count: int = 1) -> list[int]:
-    """Reserve `count` watermark values for location updates.
-
-    Values come from a database sequence, so two concurrent reports cannot read
-    the same maximum and collide on the unique index. They are returned in
-    ascending order and are not per-quest: a watermark only has to be monotonic
-    and unique within the quest it is stored against, which the unique index
-    enforces.
-    """
-    with connection.cursor() as cursor:
-        cursor.execute(
-            "SELECT nextval(%s) FROM generate_series(1, %s)",
-            [LOCATION_SEQUENCE, count],
-        )
-        return [row[0] for row in cursor.fetchall()]

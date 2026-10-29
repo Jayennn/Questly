@@ -9,19 +9,19 @@ below are the ones that keep money and identity coherent when that happens.
 from __future__ import annotations
 
 import uuid
-from collections.abc import Callable
 from datetime import timedelta
 from typing import Any
 
 import pytest
 from django.contrib.gis.geos import GEOSGeometry, Point
-from django.db import DataError, IntegrityError, connection, transaction
+from django.db import IntegrityError, connection, transaction
 from django.db.models import ProtectedError
 from django.utils import timezone
 
 from apps.accounts.models import User
 from apps.escrow.models import EscrowHold
 from apps.quests.models import (
+    LOCATION_SEQUENCE,
     MAX_QUEST_PAYMENT,
     MIN_QUEST_PAYMENT,
     ApplicationStatus,
@@ -31,8 +31,9 @@ from apps.quests.models import (
     QuestCategory,
     QuestLocation,
     QuestStatus,
-    allocate_location_seq,
 )
+from config.sequences import allocate
+from tests.assertions import assert_row_refused
 from tests.factories import make_user
 
 
@@ -110,13 +111,6 @@ def make_application(
     return QuestApplication.objects.create(**values)
 
 
-def _refused(factory: Callable[..., Any], *args: Any, **kwargs: Any) -> None:
-    """Assert that creating a row is refused by the database."""
-    with pytest.raises((IntegrityError, DataError)):
-        with transaction.atomic():
-            factory(*args, **kwargs)
-
-
 # --- quest status and category vocabularies ----------------------------------
 
 
@@ -131,41 +125,46 @@ def test_a_new_quest_is_open_and_stamped() -> None:
 
 
 @pytest.mark.django_db
-def test_an_unknown_quest_status_is_refused() -> None:
+def test_an_unknown_quest_status_isassert_row_refused() -> None:
     """The status vocabulary is closed; `draft` is never persisted."""
-    _refused(make_quest, status="draft")
+    assert_row_refused(make_quest, status="draft")
 
 
-#: The timestamps each status requires. A quest cannot be in a terminal money
-#: state without the moment that state was reached, so storing the status alone
-#: is refused by the schema rather than accepted and left unauditable.
-STATUS_TIMESTAMPS: dict[str, dict[str, Any]] = {
-    QuestStatus.COMPLETED: {
-        "completed_at": timezone.now(),
-        "confirmation_deadline_at": timezone.now() + timedelta(hours=24),
-    },
-    QuestStatus.PAID: {
-        "completed_at": timezone.now(),
-        "confirmation_deadline_at": timezone.now() + timedelta(hours=24),
-        "paid_at": timezone.now(),
-    },
-    QuestStatus.CANCELLED: {"cancelled_at": timezone.now()},
-}
+def timestamps_for(status: str) -> dict[str, Any]:
+    """Return the timestamps a status requires, measured from now.
+
+    A quest cannot be in a terminal money state without the moment that state was
+    reached, so storing the status alone is refused by the schema rather than
+    accepted and left unauditable. Built per call rather than at import time, so
+    the values are as fresh as the row they are written to.
+    """
+    now = timezone.now()
+    completed = {
+        "completed_at": now,
+        "confirmation_deadline_at": now + timedelta(hours=24),
+    }
+    if status == QuestStatus.COMPLETED:
+        return completed
+    if status == QuestStatus.PAID:
+        return {**completed, "paid_at": now}
+    if status == QuestStatus.CANCELLED:
+        return {"cancelled_at": now}
+    return {}
 
 
 @pytest.mark.django_db
 @pytest.mark.parametrize("status", list(QuestStatus.values))
 def test_every_published_quest_status_is_accepted(status: str) -> None:
     """All eight statuses the state machine names are storable."""
-    quest = make_quest(status=status, **STATUS_TIMESTAMPS.get(status, {}))
+    quest = make_quest(status=status, **timestamps_for(status))
 
     assert quest.status == status
 
 
 @pytest.mark.django_db
-def test_an_unknown_category_is_refused() -> None:
+def test_an_unknown_category_isassert_row_refused() -> None:
     """Prohibited activity is caught by moderation, never by a new category."""
-    _refused(make_quest, category="smuggle_contraband")
+    assert_row_refused(make_quest, category="smuggle_contraband")
 
 
 @pytest.mark.django_db
@@ -187,26 +186,26 @@ def test_a_payment_inside_the_range_is_accepted(amount: int) -> None:
 
 @pytest.mark.django_db
 @pytest.mark.parametrize("amount", [MIN_QUEST_PAYMENT - 1, 0, -50_000, MAX_QUEST_PAYMENT + 1])
-def test_a_payment_outside_the_range_is_refused(amount: int) -> None:
+def test_a_payment_outside_the_range_isassert_row_refused(amount: int) -> None:
     """A nonsense payment would lock escrow for nothing or overpay a stranger."""
-    _refused(make_quest, payment_amount=amount)
+    assert_row_refused(make_quest, payment_amount=amount)
 
 
 @pytest.mark.django_db
 @pytest.mark.parametrize("level", [0, 51, -1])
-def test_a_minimum_level_outside_the_range_is_refused(level: int) -> None:
+def test_a_minimum_level_outside_the_range_isassert_row_refused(level: int) -> None:
     """Levels run from 1 to 50, so a requirement outside that cannot be met."""
-    _refused(make_quest, minimum_level=level)
+    assert_row_refused(make_quest, minimum_level=level)
 
 
 # --- deadlines ---------------------------------------------------------------
 
 
 @pytest.mark.django_db
-def test_a_start_deadline_after_the_quest_deadline_is_refused() -> None:
+def test_a_start_deadline_after_the_quest_deadline_isassert_row_refused() -> None:
     """Work that may begin after the quest ends could never be performed."""
     now = timezone.now()
-    _refused(
+    assert_row_refused(
         make_quest,
         start_by=now + timedelta(days=3),
         expires_at=now + timedelta(days=2),
@@ -214,10 +213,10 @@ def test_a_start_deadline_after_the_quest_deadline_is_refused() -> None:
 
 
 @pytest.mark.django_db
-def test_a_deadline_less_than_an_hour_away_is_refused() -> None:
+def test_a_deadline_less_than_an_hour_away_isassert_row_refused() -> None:
     """An instant deadline would expire before anyone could reach it."""
     now = timezone.now()
-    _refused(
+    assert_row_refused(
         make_quest,
         start_by=now + timedelta(minutes=10),
         expires_at=now + timedelta(minutes=30),
@@ -226,10 +225,10 @@ def test_a_deadline_less_than_an_hour_away_is_refused() -> None:
 
 
 @pytest.mark.django_db
-def test_a_deadline_beyond_the_window_is_refused() -> None:
+def test_a_deadline_beyond_the_window_isassert_row_refused() -> None:
     """Escrow held for months would tie up a student's money indefinitely."""
     now = timezone.now()
-    _refused(
+    assert_row_refused(
         make_quest,
         start_by=now + timedelta(days=1),
         expires_at=now + timedelta(days=20),
@@ -274,15 +273,15 @@ def test_a_paid_quest_records_when_it_was_paid() -> None:
 
 
 @pytest.mark.django_db
-def test_a_paid_status_without_a_payment_timestamp_is_refused() -> None:
+def test_a_paid_status_without_a_payment_timestamp_isassert_row_refused() -> None:
     """Money released without a recorded moment cannot be audited."""
-    _refused(make_quest, status=QuestStatus.PAID)
+    assert_row_refused(make_quest, status=QuestStatus.PAID)
 
 
 @pytest.mark.django_db
-def test_a_payment_timestamp_on_an_unpaid_quest_is_refused() -> None:
+def test_a_payment_timestamp_on_an_unpaid_quest_isassert_row_refused() -> None:
     """The reverse is equally false: no release may be claimed that did not happen."""
-    _refused(make_quest, status=QuestStatus.OPEN, paid_at=timezone.now())
+    assert_row_refused(make_quest, status=QuestStatus.OPEN, paid_at=timezone.now())
 
 
 @pytest.mark.django_db
@@ -299,9 +298,9 @@ def test_a_completed_quest_carries_its_confirmation_deadline() -> None:
 
 
 @pytest.mark.django_db
-def test_a_completion_timestamp_without_a_deadline_is_refused() -> None:
+def test_a_completion_timestamp_without_a_deadline_isassert_row_refused() -> None:
     """A completed quest with no auto-release deadline would hold escrow forever."""
-    _refused(make_quest, status=QuestStatus.COMPLETED, completed_at=timezone.now())
+    assert_row_refused(make_quest, status=QuestStatus.COMPLETED, completed_at=timezone.now())
 
 
 @pytest.mark.django_db
@@ -312,9 +311,9 @@ def test_a_cancelled_quest_records_when_it_was_cancelled() -> None:
 
 
 @pytest.mark.django_db
-def test_a_cancelled_status_without_a_timestamp_is_refused() -> None:
+def test_a_cancelled_status_without_a_timestamp_isassert_row_refused() -> None:
     """A refund with no recorded cancellation time is unauditable."""
-    _refused(make_quest, status=QuestStatus.CANCELLED)
+    assert_row_refused(make_quest, status=QuestStatus.CANCELLED)
 
 
 @pytest.mark.django_db
@@ -351,9 +350,9 @@ def test_a_deletion_records_who_deleted_it_and_why() -> None:
 
 
 @pytest.mark.django_db
-def test_a_deletion_without_a_reason_is_refused() -> None:
+def test_a_deletion_without_a_reason_isassert_row_refused() -> None:
     """An unexplained deletion cannot be reviewed later."""
-    _refused(make_quest, deleted_at=timezone.now())
+    assert_row_refused(make_quest, deleted_at=timezone.now())
 
 
 # --- quest location ----------------------------------------------------------
@@ -365,11 +364,11 @@ def test_a_quest_has_exactly_one_location_row() -> None:
     quest = make_quest()
     make_location(quest)
 
-    _refused(make_location, quest)
+    assert_row_refused(make_location, quest)
 
 
 @pytest.mark.django_db
-def test_a_precise_point_without_a_fuzzy_area_is_refused() -> None:
+def test_a_precise_point_without_a_fuzzy_area_isassert_row_refused() -> None:
     """Both representations are written at publication and purged together.
 
     A precise point with no fuzzy area would be visible to nobody in the Guild,
@@ -377,7 +376,7 @@ def test_a_precise_point_without_a_fuzzy_area_is_refused() -> None:
     """
     quest = make_quest()
 
-    _refused(make_location, quest, fuzzy_area=None)
+    assert_row_refused(make_location, quest, fuzzy_area=None)
 
 
 @pytest.mark.django_db
@@ -401,7 +400,7 @@ def test_a_location_label_is_optional_and_bounded() -> None:
     location = make_location(quest, label="Depok, Sleman (approximate area)")
 
     assert location.label == "Depok, Sleman (approximate area)"
-    _refused(make_location, make_quest(), label="x" * 121)
+    assert_row_refused(make_location, make_quest(), label="x" * 121)
 
 
 # --- location updates --------------------------------------------------------
@@ -412,7 +411,7 @@ def test_location_updates_are_ordered_by_a_monotonic_sequence() -> None:
     """The sequence is the polling watermark, so it can never repeat or go back."""
     quest = make_quest()
     adventurer = make_user(f"tracker-{uuid.uuid4().hex[:8]}@example.com")
-    first, second = allocate_location_seq(2)
+    first, second = allocate(LOCATION_SEQUENCE, 2)
 
     LocationUpdate.objects.create(
         quest=quest, user=adventurer, point=_point(), seq=first, recorded_at=timezone.now()
@@ -426,11 +425,11 @@ def test_location_updates_are_ordered_by_a_monotonic_sequence() -> None:
 
 
 @pytest.mark.django_db
-def test_a_repeated_sequence_for_one_quest_is_refused() -> None:
+def test_a_repeated_sequence_for_one_quest_isassert_row_refused() -> None:
     """A duplicated watermark would let a poller skip or replay a position."""
     quest = make_quest()
     adventurer = make_user(f"dup-{uuid.uuid4().hex[:8]}@example.com")
-    seq = allocate_location_seq(1)[0]
+    seq = allocate(LOCATION_SEQUENCE)[0]
     LocationUpdate.objects.create(
         quest=quest, user=adventurer, point=_point(), seq=seq, recorded_at=timezone.now()
     )
@@ -443,17 +442,17 @@ def test_a_repeated_sequence_for_one_quest_is_refused() -> None:
 
 
 @pytest.mark.django_db
-def test_an_implausible_device_accuracy_is_refused() -> None:
+def test_an_implausible_device_accuracy_isassert_row_refused() -> None:
     """Accuracy is stored for quality assessment, so a nonsense value is noise."""
     quest = make_quest()
     adventurer = make_user(f"accuracy-{uuid.uuid4().hex[:8]}@example.com")
 
-    _refused(
+    assert_row_refused(
         LocationUpdate.objects.create,
         quest=quest,
         user=adventurer,
         point=_point(),
-        seq=allocate_location_seq(1)[0],
+        seq=allocate(LOCATION_SEQUENCE)[0],
         recorded_at=timezone.now(),
         accuracy_m=-5,
     )
@@ -468,7 +467,7 @@ def test_updates_disappear_with_the_quest() -> None:
         quest=quest,
         user=adventurer,
         point=_point(),
-        seq=allocate_location_seq(1)[0],
+        seq=allocate(LOCATION_SEQUENCE)[0],
         recorded_at=timezone.now(),
     )
 
@@ -487,7 +486,7 @@ def test_an_adventurer_holds_at_most_one_live_application_per_quest() -> None:
     adventurer = make_user(f"twice-{uuid.uuid4().hex[:8]}@example.com")
     make_application(quest, adventurer)
 
-    _refused(make_application, quest, adventurer)
+    assert_row_refused(make_application, quest, adventurer)
 
 
 @pytest.mark.django_db
@@ -520,7 +519,7 @@ def test_a_quest_has_at_most_one_accepted_application() -> None:
     quest = make_quest()
     make_application(quest, status=ApplicationStatus.ACCEPTED)
 
-    _refused(make_application, quest, status=ApplicationStatus.ACCEPTED)
+    assert_row_refused(make_application, quest, status=ApplicationStatus.ACCEPTED)
 
 
 @pytest.mark.django_db
@@ -528,7 +527,7 @@ def test_an_undecided_application_has_no_decision_time() -> None:
     """`decided_at` exists exactly when a decision does."""
     quest = make_quest()
 
-    _refused(make_application, quest, decided_at=timezone.now())
+    assert_row_refused(make_application, quest, decided_at=timezone.now())
 
 
 @pytest.mark.django_db
@@ -536,7 +535,7 @@ def test_a_decided_application_records_when_it_was_decided() -> None:
     """A decision without a timestamp cannot be ordered against the others."""
     quest = make_quest()
 
-    _refused(make_application, quest, status=ApplicationStatus.REJECTED, decided_at=None)
+    assert_row_refused(make_application, quest, status=ApplicationStatus.REJECTED, decided_at=None)
 
 
 @pytest.mark.django_db
@@ -550,9 +549,9 @@ def test_every_application_status_is_storable(status: str) -> None:
 
 
 @pytest.mark.django_db
-def test_an_unknown_application_status_is_refused() -> None:
+def test_an_unknown_application_status_isassert_row_refused() -> None:
     """A status outside the vocabulary would be invisible to every filter."""
-    _refused(make_application, make_quest(), status="maybe")
+    assert_row_refused(make_application, make_quest(), status="maybe")
 
 
 @pytest.mark.django_db

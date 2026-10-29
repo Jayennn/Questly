@@ -272,12 +272,16 @@ def test_a_queue_row_describes_the_account_without_the_document(client: Client) 
         full_name="Rani Puspita",
         verification_status=VerificationStatus.PENDING_REVIEW,
     )
-    first = _submission(user)
-    _submission(user, status=VerificationReviewStatus.REJECTED)
+    now = timezone.now()
+    earlier = _submission(
+        user, status=VerificationReviewStatus.REJECTED, submitted_at=now - timedelta(days=2)
+    )
+    queued = _submission(user, submitted_at=now)
 
     row = client.get(QUEUE_URL, headers=_auth_headers(admin)).json()["results"][0]
 
-    assert row["id"] == str(first.id)
+    assert row["id"] == str(queued.id)
+    assert earlier.id != queued.id
     assert row["status"] == "pending"
     assert row["document_state"] == "retained"
     assert row["claimed_by"] is None
@@ -285,7 +289,36 @@ def test_a_queue_row_describes_the_account_without_the_document(client: Client) 
     assert row["user"]["email"] == user.email
     assert row["user"]["previous_submissions"] == 1
     assert "object_key" not in str(row)
-    assert first.object_key not in str(row)
+    assert queued.object_key not in str(row)
+
+
+@pytest.mark.django_db
+def test_previous_submissions_counts_only_the_earlier_attempts(client: Client) -> None:
+    """A later attempt is not history.
+
+    The field says "previous", so a submission that arrived after the queued one
+    must not be counted into it. Counting every other submission instead would
+    report a first attempt as a repeat, which is exactly the fact a reviewer uses
+    to decide how carefully to look.
+    """
+    admin = make_admin(f"earlier-{uuid.uuid4().hex[:8]}@example.com")
+    user = make_user(
+        f"counted-{uuid.uuid4().hex[:8]}@example.com",
+        verification_status=VerificationStatus.PENDING_REVIEW,
+    )
+    now = timezone.now()
+    _submission(
+        user, status=VerificationReviewStatus.REJECTED, submitted_at=now - timedelta(days=3)
+    )
+    queued = _submission(user, submitted_at=now)
+    _submission(
+        user, status=VerificationReviewStatus.REJECTED, submitted_at=now + timedelta(days=1)
+    )
+
+    row = client.get(QUEUE_URL, headers=_auth_headers(admin)).json()["results"][0]
+
+    assert row["id"] == str(queued.id)
+    assert row["user"]["previous_submissions"] == 1
 
 
 @pytest.mark.django_db

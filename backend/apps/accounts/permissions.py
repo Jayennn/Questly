@@ -3,7 +3,8 @@
 Order, applied once for every request:
 
 1. authentication — a valid, unrevoked session and a non-banned account (401);
-2. role — an Admin token may only call an Admin endpoint (403);
+2. principal — each endpoint serves one kind of account, and a caller of the
+   other kind is refused (403);
 3. sanction gate — a suspended account may read but not write (403);
 4. verification gate — money-moving and work-taking need `verified` (403);
 5. resource authorization — owner, counterparty, or Admin (403 or 404).
@@ -104,33 +105,57 @@ SUSPENDED_BLOCKED: frozenset[Capability] = frozenset(
 VERIFICATION_REQUIRED: frozenset[Capability] = frozenset({Capability.MONEY, Capability.WORK})
 
 
-def enforce_role(user: User, view: Any) -> None:
-    """Ensure an Admin token only calls endpoints that explicitly allow Admins.
+class Principal(StrEnum):
+    """Which kind of account an endpoint serves.
 
-    Admin is a separate principal with no wallet, so it is refused on every
-    user endpoint here, once, instead of per view. A view that an Admin may
-    still call — a session endpoint such as logout, or an Admin endpoint —
-    declares `allows_admin = True`.
+    A single value rather than a pair of booleans, because a pair can be set
+    inconsistently: an endpoint that says an Admin may call it, and forgets to
+    say an ordinary account may not, hands an Admin action to anyone holding a
+    token. Both directions are one fact here, so they cannot disagree.
     """
-    if user.is_admin and not getattr(view, "allows_admin", False):
-        raise ApiError(
-            "FORBIDDEN_ROLE",
-            "An Admin token cannot call a user endpoint.",
-        )
+
+    #: Ordinary accounts only. The default, and the closed answer.
+    USER = "user"
+    #: Admin accounts only.
+    ADMIN = "admin"
+    #: Both, for the few endpoints that act on the caller's own session.
+    ANY = "any"
 
 
-def enforce_admin_role(user: User, view: Any) -> None:
-    """Refuse a non-Admin caller on an endpoint that declares `requires_admin`.
+def view_principal(view: Any) -> Principal:
+    """Return the kind of caller an endpoint serves.
 
-    The mirror of `enforce_role`: that one keeps an Admin out of user endpoints,
-    this one keeps a user out of Admin endpoints. Both live in the gate so no
-    view re-implements a role check, and a view that forgets the declaration
-    fails closed for an Admin rather than open for a user.
+    An endpoint that declares nothing serves ordinary accounts, which is the
+    closed answer: forgetting to declare a principal keeps an Admin out rather
+    than letting everyone in.
     """
-    if getattr(view, "requires_admin", False) and not user.is_admin:
+    declared = getattr(view, "principal", None)
+    if declared is None:
+        return Principal.USER
+    return Principal(declared)
+
+
+def enforce_principal(user: User, view: Any) -> None:
+    """Refuse a caller who is not the kind of account the endpoint serves.
+
+    One check in both directions, from one declaration. An Admin is a separate
+    principal with no wallet and no quests of their own, so an Admin token on a
+    user endpoint is a mistake rather than a privilege; and an Admin action
+    reached by an ordinary account is the mistake that would actually cost
+    something.
+    """
+    expected = view_principal(view)
+    if expected is Principal.ANY:
+        return
+    if expected is Principal.ADMIN and not user.is_admin:
         raise ApiError(
             "FORBIDDEN_ROLE",
             "This endpoint is restricted to Admin accounts.",
+        )
+    if expected is Principal.USER and user.is_admin:
+        raise ApiError(
+            "FORBIDDEN_ROLE",
+            "An Admin token cannot call a user endpoint.",
         )
 
 
@@ -190,7 +215,6 @@ class AccountGate(BasePermission):
         user = getattr(request, "user", None)
         if user is None or not user.is_authenticated:
             return False
-        enforce_role(user, view)
-        enforce_admin_role(user, view)
+        enforce_principal(user, view)
         enforce_capability(user, capability_for(request, view))
         return True
