@@ -364,8 +364,9 @@ class PayoutWebhookView(SignedWebhookView[PayoutEvent]):
 class AdminWithdrawalQueueView(APIView):
     """List withdrawals an operator has to decide about, with their age and window.
 
-    The default is the `unknown` queue, because that is the state nothing automatic
-    can resolve; every other state is a filter an operator asks for explicitly.
+    The default is what actually needs a person: the state nothing automatic can
+    resolve, plus a submission that has waited past its reconciliation window
+    because nothing escalated it. Every other state is a filter asked for by name.
     """
 
     principal = Principal.ADMIN
@@ -380,7 +381,7 @@ class AdminWithdrawalQueueView(APIView):
         requested_from, requested_to = parse_window(request, "requested_from", "requested_to")
         sort = parse_sort_param(request, "sort", {"requested_at", "-requested_at"}, "requested_at")
         rows = reconciliation.queue(
-            statuses=statuses or [WithdrawalStatus.UNKNOWN],
+            statuses=statuses or None,
             bank_code=bank_code,
             requested_from=requested_from,
             requested_to=requested_to,

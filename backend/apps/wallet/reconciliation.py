@@ -19,7 +19,7 @@ from datetime import datetime, timedelta
 from typing import TypedDict
 
 from django.db import transaction
-from django.db.models import QuerySet
+from django.db.models import Q, QuerySet
 from django.utils import timezone
 
 from apps.accounts.exceptions import ApiError
@@ -129,9 +129,27 @@ def state_for(withdrawal: Withdrawal) -> ReconciliationState:
     }
 
 
+def needs_attention(*, now: datetime | None = None) -> Q:
+    """Return the filter for withdrawals that need an operator today.
+
+    Two kinds qualify. An `unknown` row is one nothing automatic can decide. A
+    `submitted` row past its window is one nothing ever escalated: the platform
+    accepted the instruction and then stopped hearing about it, which is invisible
+    unless a queue looks for it. Waiting for someone to notice is not a control.
+
+    The rule is expressed once, here, rather than as a list of states a caller then
+    has to translate into a query: a list and the query beside it could disagree.
+    """
+    moment = now or timezone.now()
+    return Q(status=WithdrawalStatus.UNKNOWN) | Q(
+        status=WithdrawalStatus.SUBMITTED,
+        requested_at__lte=moment - timedelta(hours=WINDOW_HOURS),
+    )
+
+
 def queue(
     *,
-    statuses: list[str],
+    statuses: list[str] | None,
     bank_code: str | None,
     requested_from: datetime | None,
     requested_to: datetime | None,
@@ -142,7 +160,10 @@ def queue(
     The tie-break on the identifier keeps paging stable when two requests share a
     timestamp, which is common in a test suite and possible under load.
     """
-    rows = Withdrawal.objects.select_related("wallet__user").filter(status__in=statuses)
+    if statuses is None:
+        rows = Withdrawal.objects.select_related("wallet__user").filter(needs_attention())
+    else:
+        rows = Withdrawal.objects.select_related("wallet__user").filter(status__in=statuses)
     if bank_code:
         rows = rows.filter(bank_code=bank_code)
     if requested_from is not None:
@@ -207,7 +228,20 @@ def reconcile(
         except Withdrawal.DoesNotExist as exc:
             raise ApiError("RESOURCE_NOT_FOUND", "No such withdrawal.") from exc
 
-        if withdrawal.status not in {WithdrawalStatus.UNKNOWN}:
+        if withdrawal.status == WithdrawalStatus.SUBMITTED:
+            # Accepted long ago and never reported on: escalate through the transition
+            # the platform already owns, so the row an operator decided is the row the
+            # state machine moved, with the escalation audited where every one is.
+            if timezone.now() < window_for(withdrawal):
+                raise ApiError(
+                    "WITHDRAWAL_NOT_RECONCILABLE",
+                    "A withdrawal submitted within its window is still expected to report.",
+                )
+            withdrawal = machine.mark_unknown(
+                withdrawal, reason="no_callback_within_the_reconciliation_window"
+            )
+
+        if withdrawal.status != WithdrawalStatus.UNKNOWN:
             raise ApiError(
                 "WITHDRAWAL_NOT_RECONCILABLE",
                 f"A {withdrawal.status} withdrawal is already decided.",

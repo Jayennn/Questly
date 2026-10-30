@@ -503,3 +503,112 @@ def test_reconciling_is_closed_to_everyone_but_an_admin(client: Client) -> None:
     assert response.json()["error"]["code"] == "FORBIDDEN_ROLE"
     withdrawal.refresh_from_db()
     assert withdrawal.status == WithdrawalStatus.UNKNOWN
+
+
+@pytest.mark.django_db
+def test_the_queue_shows_a_submitted_payout_the_gateway_never_reported_on(
+    client: Client,
+) -> None:
+    """A payout accepted long ago with no callback is work, even though nothing marked it.
+
+    Nothing escalates such a row: the platform accepted the instruction and then
+    stopped hearing about it. Waiting for a human to notice is not a control, so the
+    queue includes it once its reconciliation window has passed.
+    """
+    admin = make_admin()
+    owner = make_verified_user()
+    fund(owner, 200_000, key="top_up:queue_stranded")
+    stranded = _submitted(owner, amount=30_000)
+    Withdrawal.objects.filter(pk=stranded.pk).update(
+        requested_at=timezone.now() - timedelta(hours=80)
+    )
+
+    response = client.get(QUEUE_URL, headers=auth_headers(admin))
+
+    assert response.status_code == 200
+    rows = response.json()["results"]
+    assert [row["id"] for row in rows] == [str(stranded.id)]
+    assert rows[0]["status"] == WithdrawalStatus.SUBMITTED
+    assert rows[0]["age_minutes"] >= 79 * 60
+
+
+@pytest.mark.django_db
+def test_the_queue_hides_a_submitted_payout_that_is_still_within_its_window(
+    client: Client,
+) -> None:
+    """A payout submitted minutes ago is not a problem; it is a payout in progress."""
+    admin = make_admin()
+    owner = make_verified_user()
+    fund(owner, 200_000, key="top_up:queue_recent")
+    _submitted(owner, amount=30_000)
+
+    response = client.get(QUEUE_URL, headers=auth_headers(admin))
+
+    assert response.status_code == 200
+    assert response.json()["results"] == []
+
+
+@pytest.mark.django_db
+def test_a_stranded_submitted_payout_can_be_decided(client: Client) -> None:
+    """An overdue submission is escalated and decided in one call, once.
+
+    The escalation is the transition the platform already owns, and it is recorded
+    where every escalation is recorded; the decision then runs the ordinary path. A
+    queue that lists work an operator cannot act on would be worse than no queue.
+    """
+    admin = make_admin()
+    owner = make_verified_user()
+    fund(owner, 200_000, key="top_up:decide_stranded")
+    stranded = _submitted(owner, amount=30_000)
+    Withdrawal.objects.filter(pk=stranded.pk).update(
+        requested_at=timezone.now() - timedelta(hours=80)
+    )
+
+    response = _reconcile(
+        client,
+        admin,
+        stranded.id,
+        outcome="settled",
+        provider_evidence_reference="BCA-STMT-20261030-301",
+        note="Statement shows the transfer left the bank on the same day",
+    )
+
+    assert response.status_code == 200
+    stranded.refresh_from_db()
+    assert stranded.status == WithdrawalStatus.SETTLED
+    assert (
+        LedgerTransaction.objects.filter(
+            reference_id=stranded.id, event_type="withdrawal_settle"
+        ).count()
+        == 1
+    )
+    assert (
+        AuditLog.objects.filter(
+            action=AuditAction.PAYMENT_RECONCILIATION_REQUIRED, object_id=stranded.id
+        ).count()
+        == 1
+    )
+    assert_money_is_conserved()
+
+
+@pytest.mark.django_db
+def test_a_submitted_payout_inside_its_window_cannot_be_decided(client: Client) -> None:
+    """A recent submission is not reconciled; it is expected to report for itself."""
+    admin = make_admin()
+    owner = make_verified_user()
+    fund(owner, 200_000, key="top_up:decide_recent")
+    recent = _submitted(owner, amount=30_000)
+
+    response = _reconcile(
+        client,
+        admin,
+        recent.id,
+        outcome="failed",
+        provider_evidence_reference="BCA-STMT-20261030-302",
+        note="Deciding a payout that was just submitted",
+    )
+
+    assert response.status_code == 409
+    assert response.json()["error"]["code"] == "WITHDRAWAL_NOT_RECONCILABLE"
+    recent.refresh_from_db()
+    assert recent.status == WithdrawalStatus.SUBMITTED
