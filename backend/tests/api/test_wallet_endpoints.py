@@ -11,10 +11,12 @@ from typing import Any
 
 import pytest
 from django.test import Client
+from django.utils import timezone
 
 from apps.accounts.models import AccountStatus, VerificationStatus
 from apps.escrow.services import hold as hold_escrow
 from apps.wallet.models import PaymentStatus, Withdrawal, WithdrawalStatus
+from apps.wallet.withdrawals import Destination, request_withdrawal
 from tests.escrow.ledger_assertions import assert_money_is_conserved
 from tests.factories import (
     auth_headers,
@@ -247,3 +249,43 @@ def test_unverified_user_cannot_top_up_or_withdraw(client: Client) -> None:
     assert withdraw.status_code == 403
     assert withdraw.json()["error"]["code"] == "ACCOUNT_NOT_VERIFIED"
     assert Withdrawal.objects.count() == 0
+
+
+@pytest.mark.django_db
+def test_a_failed_withdrawal_explains_itself_with_a_reason_and_the_gateway_sentence(
+    client: Client,
+) -> None:
+    """A failed withdrawal tells a client what to branch on and a person what happened.
+
+    The gateway refuses with codes of its own, and those codes are not a vocabulary a
+    client can be asked to know. The history therefore carries one of the declared
+    reasons plus the sentence the gateway answered with, so logic and explanation are
+    not forced to be the same string.
+    """
+    user = make_verified_user()
+    fund(user, 75_000, key="top_up:withdraw_history_failed")
+    withdrawal = request_withdrawal(
+        user=user,
+        amount=20_000,
+        destination=Destination(
+            bank_code="BCA",
+            account_number="1234567890",
+            account_holder_name="Rani Puspita",
+        ),
+        idempotency_key="withdraw-history-failed",
+    )
+    Withdrawal.objects.filter(pk=withdrawal.pk).update(
+        status=WithdrawalStatus.FAILED,
+        failure_reason="rejected_by_provider",
+        failure_detail="channel code is not supported",
+        settled_at=timezone.now(),
+    )
+
+    response = client.get("/api/wallet/withdrawals", headers=auth_headers(user))
+
+    assert response.status_code == 200
+    item = response.json()["results"][0]
+    assert item["status"] == WithdrawalStatus.FAILED
+    assert item["failure_reason"] == "rejected_by_provider"
+    assert item["failure_detail"] == "channel code is not supported"
+    assert_money_is_conserved()

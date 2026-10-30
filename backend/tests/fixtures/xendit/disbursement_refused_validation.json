@@ -1,0 +1,1 @@
+{"error_code":"API_VALIDATION_ERROR","message":"There was an error with the format submitted to the server.","errors":[{"field":["account_holder_name"],"location":"body","messages":["\"account_holder_name\" is not allowed to be empty"],"types":["string.empty"]}]}

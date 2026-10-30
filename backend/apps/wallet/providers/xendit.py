@@ -63,6 +63,39 @@ DISBURSEMENT_API_URL = "https://api.xendit.co/disbursements"
 #: rather than accepted, and refusing it would read a working request as a fault.
 _ACCEPTED_SUBMISSION_STATUSES = frozenset({"ACCEPTED", "PENDING", "QUEUED"})
 
+#: The refusal reasons a caller is promised, and the whole set of them. It is closed
+#: on purpose: a client branches on the reason, so the gateway's own error code must
+#: never become one. The gateway's code is not lost — it stays in the log line and
+#: the sentence beside the reason — but it never becomes a value a client must know.
+DECLARED_REFUSAL_REASONS = frozenset(
+    {"rejected_by_provider", "invalid_destination", "insufficient_provider_balance"}
+)
+
+#: Codes the gateway uses for a refusal that means more than "it refused". Anything
+#: absent from this table is the general refusal rather than a new reason, which is
+#: what keeps the declared set closed as the gateway adds codes of its own.
+_REFUSAL_REASON_BY_GATEWAY_CODE = {
+    "INVALID_DESTINATION": "invalid_destination",
+    "INSUFFICIENT_BALANCE": "insufficient_provider_balance",
+    "BALANCE_INSUFFICIENT": "insufficient_provider_balance",
+    "INSUFFICIENT_PROVIDER_BALANCE": "insufficient_provider_balance",
+    "PROVIDER_BALANCE_INSUFFICIENT": "insufficient_provider_balance",
+}
+
+#: The reason every refusal gets when the gateway's code is not one we can name.
+GENERAL_REFUSAL_REASON = "rejected_by_provider"
+
+
+def _declared_reason(gateway_code: str) -> str:
+    """Map the gateway's refusal code onto the reason a caller is promised.
+
+    The mapping is deliberately one-way and total: every input produces one of the
+    declared reasons, so an unfamiliar code is the general refusal rather than a
+    value nobody outside this module has agreed to.
+    """
+    return _REFUSAL_REASON_BY_GATEWAY_CODE.get(gateway_code.strip().upper(), GENERAL_REFUSAL_REASON)
+
+
 #: Submission words that mean the gateway refused it, so it will never pay out.
 _REJECTED_SUBMISSION_STATUSES = frozenset(
     {"REJECTED", "FAILED", "DENIED", "CANCELLED", "CANCELED", "VOIDED"}
@@ -452,27 +485,28 @@ def _submission_refusal(exc: urllib.error.HTTPError) -> PayoutResult:
     logger.warning("Gateway refused the payout: %s %s", exc.code, raw)
     return PayoutResult(
         outcome=PayoutOutcome.REJECTED,
-        failure_reason=code,
+        failure_reason=_declared_reason(code),
         failure_detail=message,
     )
 
 
 def _error_fields(raw: str) -> tuple[str, str]:
-    """Read the gateway's error code and message, with a usable fallback.
+    """Read the gateway's error code and the sentence it answered with.
 
-    The code becomes the stored failure reason, so it is lowercased to the shape
-    every other reason in this codebase uses, and an answer that carries no code
-    still produces a reason rather than an empty string.
+    The code is returned as the gateway wrote it, because it is looked up in the
+    table that decides which declared reason a refusal gets; the sentence is what a
+    person reads beside that reason.
     """
+    fallback = raw[:255]
     try:
         parsed = json.loads(raw)
     except json.JSONDecodeError:
-        return "rejected_by_gateway", raw[:255]
+        return "", fallback
     if not isinstance(parsed, dict):
-        return "rejected_by_gateway", raw[:255]
-    code = str(parsed.get("error_code") or "").strip().lower()
+        return "", fallback
+    code = str(parsed.get("error_code") or "").strip()
     message = str(parsed.get("message") or "").strip()
-    return code or "rejected_by_gateway", (message or raw)[:255]
+    return code, (message or fallback)
 
 
 def _submission_answer(answer: dict[str, Any]) -> PayoutResult:
@@ -492,7 +526,7 @@ def _submission_answer(answer: dict[str, Any]) -> PayoutResult:
     if status in _REJECTED_SUBMISSION_STATUSES:
         return PayoutResult(
             outcome=PayoutOutcome.REJECTED,
-            failure_reason=f"gateway_{status.lower()}",
+            failure_reason=_declared_reason(str(answer.get("failure_code") or "")),
             failure_detail=str(answer.get("failure_code") or answer.get("message") or "")[:255],
         )
     logger.warning("Gateway answered a payout submission with %r", answer)

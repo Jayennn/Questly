@@ -480,9 +480,9 @@ def serialize_withdrawal(
     if not include_detail_fields:
         return data
 
-    data["failure_reason"] = (
-        withdrawal.failure_reason if withdrawal.status == WithdrawalStatus.FAILED else None
-    )
+    is_failed = withdrawal.status == WithdrawalStatus.FAILED
+    data["failure_reason"] = withdrawal.failure_reason if is_failed else None
+    data["failure_detail"] = (withdrawal.failure_detail or None) if is_failed else None
     data["settled_at"] = iso_utc(withdrawal.settled_at)
     if withdrawal.status == WithdrawalStatus.UNKNOWN:
         unknown_audit = (

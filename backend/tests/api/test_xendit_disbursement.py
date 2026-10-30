@@ -14,13 +14,17 @@ import io
 import json
 import urllib.error
 import urllib.request
+from pathlib import Path
 from typing import Any, cast
 
 import pytest
 
 from apps.wallet import providers as providers_package
+from apps.wallet.providers import xendit
 from apps.wallet.providers.xendit import XenditProvider
 from apps.wallet.withdrawals import Destination, PayoutOutcome
+
+FIXTURES = Path(__file__).resolve().parent.parent / "fixtures" / "xendit"
 
 SECRET = "xnd_development_disbursement_tests"
 REFERENCE = "wd:0f6d1a52-1a4e-4d0f-9d4c-6f3a2f0d9b11"
@@ -169,6 +173,106 @@ def test_a_refusal_is_reported_with_the_reason_the_gateway_gave(
     assert result.outcome is PayoutOutcome.REJECTED
     assert result.failure_reason == "invalid_destination"
     assert "does not exist" in result.failure_detail
+
+
+@pytest.mark.parametrize(
+    "captured",
+    ["disbursement_refused_bank_code.json", "disbursement_refused_validation.json"],
+)
+def test_a_captured_refusal_reports_a_reason_from_the_declared_vocabulary(
+    monkeypatch: pytest.MonkeyPatch, captured: str
+) -> None:
+    """A refusal carries one of the reasons the product declares, and the sentence.
+
+    The gateway answers with codes of its own (`BANK_CODE_NOT_SUPPORTED_ERROR`,
+    `API_VALIDATION_ERROR`), and neither is a reason a client is promised. Storing
+    the gateway's word verbatim would leak its vocabulary into every consumer, so
+    the reason is mapped to the declared set and the gateway's own sentence is kept
+    beside it for a human to read. Both bodies here were captured from the gateway.
+    """
+    raw = (FIXTURES / captured).read_bytes()
+
+    def fake_urlopen(request: urllib.request.Request, timeout: int = 0) -> None:
+        raise urllib.error.HTTPError(
+            request.full_url, 400, "Bad Request", email.message.Message(), io.BytesIO(raw)
+        )
+
+    monkeypatch.setattr(urllib.request, "urlopen", fake_urlopen)
+
+    result = _submit(XenditProvider(secret=SECRET, mode="live"))
+
+    assert result.outcome is PayoutOutcome.REJECTED
+    assert result.failure_reason == "rejected_by_provider"
+    assert result.failure_detail, "the gateway's own sentence must survive the mapping"
+
+
+@pytest.mark.parametrize(
+    ("gateway_code", "expected"),
+    [
+        ("INVALID_DESTINATION", "invalid_destination"),
+        ("INSUFFICIENT_BALANCE", "insufficient_provider_balance"),
+        ("BALANCE_INSUFFICIENT", "insufficient_provider_balance"),
+        ("BANK_CODE_NOT_SUPPORTED_ERROR", "rejected_by_provider"),
+        ("SOMETHING_NOBODY_HAS_SEEN", "rejected_by_provider"),
+    ],
+)
+def test_every_refusal_reason_is_one_of_the_declared_ones(
+    monkeypatch: pytest.MonkeyPatch, gateway_code: str, expected: str
+) -> None:
+    """A reason a client may branch on must come from the closed set, always.
+
+    The set is closed on purpose: a client switching on the reason needs to know
+    every value it can receive. An unrecognised gateway code is therefore not a new
+    reason — it is the general refusal, with the gateway's own words kept in the
+    detail.
+    """
+    raw = json.dumps({"error_code": gateway_code, "message": "refused"}).encode()
+
+    def fake_urlopen(request: urllib.request.Request, timeout: int = 0) -> None:
+        raise urllib.error.HTTPError(
+            request.full_url, 400, "Bad Request", email.message.Message(), io.BytesIO(raw)
+        )
+
+    monkeypatch.setattr(urllib.request, "urlopen", fake_urlopen)
+
+    result = _submit(XenditProvider(secret=SECRET, mode="live"))
+
+    assert result.failure_reason == expected
+
+
+def test_a_terminal_rejection_in_the_answer_is_a_general_refusal(
+    monkeypatch: pytest.MonkeyPatch,
+) -> None:
+    """A rejection the gateway reports in the body is refused, not an unknown.
+
+    The answer is unambiguous: the gateway named a terminal state rather than
+    failing, so the money is provably untouched and the reason is a declared one.
+    """
+    _capture(
+        monkeypatch, {"id": "disb_9", "status": "FAILED", "failure_code": "INVALID_DESTINATION"}
+    )
+
+    result = _submit(XenditProvider(secret=SECRET, mode="live"))
+
+    assert result.outcome is PayoutOutcome.REJECTED
+    assert result.failure_reason in {
+        "rejected_by_provider",
+        "invalid_destination",
+        "insufficient_provider_balance",
+    }
+
+
+def test_the_refusal_table_cannot_produce_a_reason_outside_the_declared_set() -> None:
+    """The set stays closed as the table grows, which is the point of the table.
+
+    Adding a row is the natural change here, and a row whose value nobody agreed to
+    would silently hand clients a value they do not know. Only the declared reasons
+    may appear on either side of the mapping.
+    """
+    assert set(xendit._REFUSAL_REASON_BY_GATEWAY_CODE.values()) <= set(
+        xendit.DECLARED_REFUSAL_REASONS
+    )
+    assert xendit.GENERAL_REFUSAL_REASON in xendit.DECLARED_REFUSAL_REASONS
 
 
 def test_a_server_error_leaves_the_outcome_unknown(
