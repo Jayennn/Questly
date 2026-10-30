@@ -1,0 +1,73 @@
+info:
+  name: Payout Callback (Settle)
+  type: http
+  seq: 3
+  tags:
+    - webhook
+
+http:
+  method: POST
+  url: "{{baseUrl}}/api/payments/payout-webhook"
+  headers:
+    - name: Content-Type
+      value: application/json
+  body:
+    type: text
+    data: "{{signedBody}}"
+
+runtime:
+  scripts:
+    - type: before-request
+      code: |-
+        const CryptoJS = require("crypto-js");
+
+        bru.setVar("eventId", "evt-" + Date.now() + "-" + Math.floor(Math.random() * 1000));
+        const body = bru.interpolate(
+          '{"event_id":"{{eventId}}",' +
+          '"event_type":"payout.settled",' +
+          '"provider_reference":"{{providerReference}}",' +
+          '"transaction_status":"settled"}'
+        );
+        req.setBody(body);
+
+        const ts = Math.floor(Date.now() / 1000).toString();
+        const secret = bru.getEnvVar("webhookSecret");
+        const signature = CryptoJS.HmacSHA256(ts + "." + body, secret).toString(CryptoJS.enc.Hex);
+        req.setHeader("X-Callback-Timestamp", ts);
+        req.setHeader("X-Callback-Signature", signature);
+
+        console.log("signed payout settle body: " + body);
+    - type: tests
+      code: |-
+        const status = res.getStatus();
+        const body = res.getBody();
+
+        test("answers one of the two documented rows, and nothing else", function () {
+          expect([200, 202]).to.include(status);
+        });
+
+        test("202 means queued by reference, because nothing matched", function () {
+          if (status !== 202) return;
+          expect(body).to.eql({
+            status: "accepted",
+            settlement: "reconciling",
+            reason: "unknown_reference"
+          });
+        });
+
+        test("200 means the payout settled and funds left the platform", function () {
+          if (status !== 200) return;
+          const legal = [
+            { status: "applied", settlement: "settled" },
+            { status: "duplicate", settlement: "settled" }
+          ];
+          expect(legal.some((r) => JSON.stringify(r) === JSON.stringify(body))).to.equal(true);
+        });
+
+docs: |-
+  Convenience request: simulate a successful gateway payout callback
+  (`transaction_status = settled`).
+
+  When run after a successful `wallet/Request Withdrawal`, this signs the
+  settlement callback with `providerReference` and completes the withdrawal
+  (debiting `WITHDRAWAL_CLEARING` and crediting `EXTERNAL_GATEWAY`).

@@ -29,6 +29,15 @@ runtime:
     - type: before-request
       code: |-
         bru.setVar("withdrawIdempotencyKey", "withdraw-" + Date.now() + "-" + Math.floor(Math.random() * 1000));
+    - type: after-response
+      code: |-
+        const body = res.getBody();
+        if ((res.getStatus() === 202 || res.getStatus() === 201) && body && body.withdrawal) {
+          bru.setVar("withdrawalId", body.withdrawal.id);
+          if (body.withdrawal.provider_reference) {
+            bru.setVar("providerReference", body.withdrawal.provider_reference);
+          }
+        }
     - type: tests
       code: |-
         const status = res.getStatus();
