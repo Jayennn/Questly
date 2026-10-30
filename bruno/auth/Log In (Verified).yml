@@ -1,0 +1,44 @@
+info:
+  name: Log In (Verified)
+  type: http
+  seq: 4
+  tags:
+    - smoke
+    - dev
+
+http:
+  method: POST
+  url: "{{baseUrl}}/api/auth/login"
+  body:
+    type: json
+    data: |-
+      {
+        "email": "verified@questly.local",
+        "password": "Password123!"
+      }
+
+runtime:
+  scripts:
+    - type: after-response
+      code: |-
+        const body = res.getBody();
+        if (body && body.access_token) {
+          bru.setVar("accessToken", body.access_token);
+          bru.setVar("refreshToken", body.refresh_token);
+          bru.setVar("userId", body.user.id);
+        }
+    - type: tests
+      code: |-
+        test("returns 200", function () {
+          expect(res.getStatus()).to.equal(200);
+        });
+        test("user is verified", function () {
+          expect(res.getBody().user.verification_status).to.equal("verified");
+        });
+
+docs: |-
+  Convenience request: authenticate as the pre-seeded verified dev user
+  (`verified@questly.local`).
+
+  Sets `accessToken` in Bruno variables so subsequent wallet and quest requests
+  run with a verified identity (allowing top-up, withdrawal, and quest actions).

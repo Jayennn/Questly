@@ -15,6 +15,8 @@ here.
 | `system/Health Check` | `GET /api/health` | none |
 | `auth/Register` | `POST /api/auth/register` (E-01) | none |
 | `auth/Log In` | `POST /api/auth/login` (E-02) | none |
+| `auth/Log In (Verified)` | `POST /api/auth/login` (pre-seeded verified user) | none |
+| `auth/Log In (Unverified)` | `POST /api/auth/login` (pre-seeded unverified user) | none |
 | `auth/Refresh Tokens` | `POST /api/auth/refresh` (E-03) | refresh token in body |
 | `users/Read My Profile` | `GET /api/users/me` (E-11) | bearer |
 | `users/Read Public Profile` | `GET /api/users/{id}` (E-13) | bearer |
@@ -116,6 +118,16 @@ account, after which `wallet/Request Top-up` answers `201` instead of
 `409 INVALID_STATE`.
 
 ## Seeing the `applied` paths
+
+For an immediate end-to-end test in Bruno GUI without manual seeding, select the
+`local.private` environment (or ensure `webhookSecret` in `local` matches `XENDIT_SECRET_KEY`):
+
+1. **`auth/Log In (Verified)`** — logs in as `verified@questly.local` and stores its `accessToken`.
+2. **`wallet/Request Top-up`** — returns `201 Created` with a live checkout URL and captures `gatewayReference`.
+3. **`payments/Top-up Callback`** — signs the callback with `webhookSecret`, posts to `/api/payments/webhook`, and answers `200 {"status":"applied","settlement":"settled"}`.
+4. **`wallet/Read My Wallet`** — confirms the wallet balance has been credited.
+
+To test the refusal path instead, execute **`auth/Log In (Unverified)`** first, after which `wallet/Request Top-up` immediately returns `403 ACCOUNT_NOT_VERIFIED`.
 
 Both callbacks default to the reconciliation rows because neither has a reference
 to match. To see a credit you need a pending payment. `wallet/Request Top-up`

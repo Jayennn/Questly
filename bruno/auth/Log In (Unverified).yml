@@ -1,0 +1,44 @@
+info:
+  name: Log In (Unverified)
+  type: http
+  seq: 5
+  tags:
+    - smoke
+    - dev
+
+http:
+  method: POST
+  url: "{{baseUrl}}/api/auth/login"
+  body:
+    type: json
+    data: |-
+      {
+        "email": "unverified@questly.local",
+        "password": "Password123!"
+      }
+
+runtime:
+  scripts:
+    - type: after-response
+      code: |-
+        const body = res.getBody();
+        if (body && body.access_token) {
+          bru.setVar("accessToken", body.access_token);
+          bru.setVar("refreshToken", body.refresh_token);
+          bru.setVar("userId", body.user.id);
+        }
+    - type: tests
+      code: |-
+        test("returns 200", function () {
+          expect(res.getStatus()).to.equal(200);
+        });
+        test("user is unverified", function () {
+          expect(res.getBody().user.verification_status).to.equal("unverified");
+        });
+
+docs: |-
+  Convenience request: authenticate as the pre-seeded unverified dev user
+  (`unverified@questly.local`).
+
+  Sets `accessToken` in Bruno variables so subsequent requests run with an
+  unverified identity (verifying that money mutation gates reject with 403).
