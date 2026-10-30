@@ -11,6 +11,7 @@ import uuid
 from dataclasses import asdict
 from typing import Any, cast
 
+from django.conf import settings
 from rest_framework import status
 from rest_framework.request import Request
 from rest_framework.response import Response
@@ -19,7 +20,8 @@ from rest_framework.views import APIView
 from apps.accounts.exceptions import ApiError
 from apps.accounts.idempotency import IDEMPOTENCY_HEADER, idempotent
 from apps.accounts.models import User
-from apps.accounts.permissions import Capability
+from apps.accounts.permissions import Capability, Principal
+from apps.wallet import reconciliation
 from apps.wallet.models import (
     AccountType,
     Direction,
@@ -54,8 +56,13 @@ from apps.wallet.services import (
 )
 from apps.wallet.webhooks import WebhookResponse, handle_payout, handle_top_up
 from apps.wallet.withdrawals import Destination
-from config.pagination import CursorPagination
-from config.query_params import invalid_param, parse_window, split_enum_param
+from config.pagination import CursorPagination, PageNumberPagination
+from config.query_params import (
+    invalid_param,
+    parse_sort_param,
+    parse_window,
+    split_enum_param,
+)
 
 
 def default_provider() -> PaymentProvider:
@@ -349,3 +356,72 @@ class PayoutWebhookView(SignedWebhookView[PayoutEvent]):
     def apply(self, event: PayoutEvent) -> WebhookResponse:
         """Apply a normalised payout event to the withdrawal and ledger."""
         return handle_payout(event)
+
+
+# --- operator views for money the platform could not decide -------------------
+
+
+class AdminWithdrawalQueueView(APIView):
+    """List withdrawals an operator has to decide about, with their age and window.
+
+    The default is the `unknown` queue, because that is the state nothing automatic
+    can resolve; every other state is a filter an operator asks for explicitly.
+    """
+
+    principal = Principal.ADMIN
+    capability = Capability.READ
+
+    def get(self, request: Request) -> Response:
+        """Return one page of the withdrawal queue."""
+        statuses = split_enum_param(request, "status", set(WithdrawalStatus.values))
+        bank_code = request.query_params.get("bank_code") or None
+        if bank_code is not None and bank_code not in settings.GATEWAY_BANK_CODES:
+            raise invalid_param("bank_code", "not a configured bank code")
+        requested_from, requested_to = parse_window(request, "requested_from", "requested_to")
+        sort = parse_sort_param(request, "sort", {"requested_at", "-requested_at"}, "requested_at")
+        rows = reconciliation.queue(
+            statuses=statuses or [WithdrawalStatus.UNKNOWN],
+            bank_code=bank_code,
+            requested_from=requested_from,
+            requested_to=requested_to,
+            sort=sort,
+        )
+        paginator = PageNumberPagination()
+        page = paginator.paginate_queryset(rows, request, view=self)
+        return paginator.get_paginated_response([reconciliation.serialize_row(row) for row in page])
+
+
+class AdminWithdrawalReconcileView(APIView):
+    """Resolve one unknown withdrawal from the evidence an operator names.
+
+    This is the only path that can return money from `unknown`, which is why it
+    demands evidence for a terminal decision and refuses another inconclusive
+    attempt once the window has closed.
+    """
+
+    principal = Principal.ADMIN
+    capability = Capability.WRITE
+
+    def post(self, request: Request, withdrawal_id: uuid.UUID) -> Response:
+        """Record one reconciliation decision and report the withdrawal it decided."""
+        outcome = str(request.data.get("outcome") or "")
+        if outcome not in reconciliation.OUTCOMES:
+            raise invalid_param("outcome", "not a reconciliation outcome")
+        note = str(request.data.get("note") or "").strip()
+        if not 10 <= len(note) <= 500:
+            raise invalid_param("note", "must be 10 to 500 characters")
+        evidence = str(request.data.get("provider_evidence_reference") or "").strip()
+        if outcome in reconciliation.TERMINAL_OUTCOMES and not evidence:
+            raise invalid_param(
+                "provider_evidence_reference",
+                "required for a terminal decision",
+            )
+
+        payload = reconciliation.reconcile(
+            admin=cast(User, request.user),
+            withdrawal_id=withdrawal_id,
+            outcome=outcome,
+            evidence=evidence,
+            note=note,
+        )
+        return Response(payload)

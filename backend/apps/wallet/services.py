@@ -64,6 +64,7 @@ from apps.wallet.models import (
     WithdrawalStatus,
 )
 from apps.wallet.providers.base import PaymentProvider
+from apps.wallet.reconciliation import state_for as reconciliation_state
 from apps.wallet.withdrawals import (
     Destination,
 )
@@ -485,21 +486,10 @@ def serialize_withdrawal(
     data["failure_detail"] = (withdrawal.failure_detail or None) if is_failed else None
     data["settled_at"] = iso_utc(withdrawal.settled_at)
     if withdrawal.status == WithdrawalStatus.UNKNOWN:
-        unknown_audit = (
-            AuditLog.objects.filter(
-                object_type="withdrawal",
-                object_id=withdrawal.id,
-                action=AuditAction.PAYMENT_RECONCILIATION_REQUIRED,
-            )
-            .order_by("created_at")
-            .first()
-        )
-        open_since = (
-            unknown_audit.created_at if unknown_audit is not None else withdrawal.requested_at
-        )
+        state = reconciliation_state(withdrawal)
         data["reconciliation"] = {
-            "open_since": iso_utc(open_since),
-            "attempts": 0,
+            "open_since": iso_utc(state["open_since"]),
+            "attempts": state["attempts"],
             "next_attempt_at": None,
         }
     else:

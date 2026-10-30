@@ -8,6 +8,8 @@ a trailing slash.
 from django.urls import path
 
 from apps.wallet.views import (
+    AdminWithdrawalQueueView,
+    AdminWithdrawalReconcileView,
     PayoutWebhookView,
     TopUpCreateView,
     TopUpDetailView,
@@ -27,6 +29,16 @@ urlpatterns = [
     path("wallet/topup/<str:payment_id>", TopUpDetailView.as_view(), name="wallet-topup-detail"),
     path("wallet/withdraw", WithdrawCreateView.as_view(), name="wallet-withdraw-create"),
     path("wallet/withdrawals", WithdrawalListView.as_view(), name="wallet-withdrawal-list"),
+    path(
+        "admin/withdrawals",
+        AdminWithdrawalQueueView.as_view(),
+        name="admin-withdrawal-queue",
+    ),
+    path(
+        "admin/withdrawals/<uuid:withdrawal_id>/reconcile",
+        AdminWithdrawalReconcileView.as_view(),
+        name="admin-withdrawal-reconcile",
+    ),
     path("payments/webhook", TopUpWebhookView.as_view(), name="top-up-webhook"),
     path("payments/payout-webhook", PayoutWebhookView.as_view(), name="payout-webhook"),
 ]
