@@ -17,6 +17,7 @@ from rest_framework import serializers
 from apps.accounts.models import User
 from apps.accounts.serializers import BodyPolicy
 from apps.quests.location_permissions import (
+    get_quest_applications,
     resolve_viewer_role,
     serialize_quest_location,
 )
@@ -199,19 +200,22 @@ def serialize_quest(quest: Quest, viewer: User | None = None) -> dict[str, Any]:
     if hasattr(quest, "distance") and quest.distance is not None:
         distance_km = round(quest.distance.km, 1)
 
+    applications = get_quest_applications(quest)
+
     application_count: int | None = None
     if viewer is not None and viewer.id == quest.quest_giver_id:
-        application_count = quest.applications.count()
+        application_count = len(applications)
 
     my_application: dict[str, Any] | None = None
     if viewer is not None:
-        own_app = quest.applications.filter(adventurer=viewer).first()
-        if own_app is not None:
-            my_application = {
-                "id": str(own_app.id),
-                "status": own_app.status,
-                "applied_at": iso_utc(own_app.applied_at),
-            }
+        for app in applications:
+            if app.adventurer_id == viewer.id:
+                my_application = {
+                    "id": str(app.id),
+                    "status": app.status,
+                    "applied_at": iso_utc(app.applied_at),
+                }
+                break
 
     data: dict[str, Any] = {
         "id": str(quest.id),

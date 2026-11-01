@@ -103,7 +103,7 @@ def build_quest_queryset(
     queryset = (
         Quest.objects.filter(deleted_at__isnull=True)
         .select_related("quest_giver", "location")
-        .prefetch_related("applications")
+        .prefetch_related("applications", "applications__adventurer")
     )
 
     if user_point is not None:

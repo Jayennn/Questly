@@ -12,7 +12,6 @@ from dataclasses import asdict
 from datetime import timedelta
 from typing import Any, cast
 
-from django.contrib.gis.geos import Point
 from django.utils import timezone
 from rest_framework import status
 from rest_framework.request import Request
@@ -26,6 +25,7 @@ from apps.accounts.permissions import Capability
 from apps.escrow.models import EscrowHold, EscrowStatus
 from apps.quests.location_permissions import (
     accepted_adventurer,
+    resolve_viewer_role,
 )
 from apps.quests.models import (
     TERMINAL_STATUSES,
@@ -58,6 +58,7 @@ from apps.quests.services import (
     cancel_quest,
     confirm_quest,
     publish_quest,
+    record_location_update,
     reject_application,
     start_work,
 )
@@ -67,7 +68,22 @@ from apps.wallet.services import wallet_summary
 from config.canonical import iso_utc
 from config.pagination import CursorPagination
 from config.query_params import invalid_param, split_enum_param
-from config.sequences import allocate
+
+
+def get_active_quest(quest_id: uuid.UUID) -> Quest:
+    """Fetch an active non-deleted quest with prefetched participants.
+
+    Raises `ApiError("RESOURCE_NOT_FOUND", ...)` if the quest does not exist or was deleted.
+    """
+    quest = (
+        Quest.objects.filter(id=quest_id, deleted_at__isnull=True)
+        .select_related("quest_giver", "location")
+        .prefetch_related("applications", "applications__adventurer")
+        .first()
+    )
+    if quest is None:
+        raise ApiError("RESOURCE_NOT_FOUND", "The requested resource does not exist.")
+    return quest
 
 
 class QuestListCreateView(APIView):
@@ -232,23 +248,10 @@ class QuestDetailView(APIView):
     def get(self, request: Request, quest_id: uuid.UUID) -> Response:
         """Return the quest with viewer-specific fields, or 404 for non-participants."""
         caller = cast(User, request.user)
-        quest = (
-            Quest.objects.filter(id=quest_id, deleted_at__isnull=True)
-            .select_related("quest_giver", "location")
-            .prefetch_related("applications")
-            .first()
-        )
-        if quest is None:
-            raise ApiError("RESOURCE_NOT_FOUND", "The requested resource does not exist.")
+        quest = get_active_quest(quest_id)
 
-        if quest.status != QuestStatus.OPEN:
-            is_giver = caller.id == quest.quest_giver_id
-            is_adventurer = quest.applications.filter(
-                adventurer=caller, status=ApplicationStatus.ACCEPTED
-            ).exists()
-            is_applicant = quest.applications.filter(adventurer=caller).exists()
-            if not (is_giver or is_adventurer or is_applicant):
-                raise ApiError("RESOURCE_NOT_FOUND", "The requested resource does not exist.")
+        if quest.status != QuestStatus.OPEN and resolve_viewer_role(quest, caller) == "viewer":
+            raise ApiError("RESOURCE_NOT_FOUND", "The requested resource does not exist.")
 
         return Response(serialize_quest(quest, caller))
 
@@ -261,13 +264,7 @@ class QuestCancelView(APIView):
     def post(self, request: Request, quest_id: uuid.UUID) -> Response:
         """Cancel the quest and return the refunded escrow and wallet summary."""
         caller = cast(User, request.user)
-        quest = (
-            Quest.objects.filter(id=quest_id, deleted_at__isnull=True)
-            .select_related("quest_giver", "escrow_hold")
-            .first()
-        )
-        if quest is None:
-            raise ApiError("RESOURCE_NOT_FOUND", "The requested resource does not exist.")
+        quest = get_active_quest(quest_id)
 
         if caller.id != quest.quest_giver_id:
             raise ApiError("FORBIDDEN_RESOURCE", "Only the Quest Giver may cancel this quest.")
@@ -312,9 +309,7 @@ class QuestEscrowView(APIView):
     def get(self, request: Request, quest_id: uuid.UUID) -> Response:
         """Return the escrow hold and journal for the Quest Giver or accepted Adventurer."""
         caller = cast(User, request.user)
-        quest = Quest.objects.filter(id=quest_id, deleted_at__isnull=True).first()
-        if quest is None:
-            raise ApiError("RESOURCE_NOT_FOUND", "The requested resource does not exist.")
+        quest = get_active_quest(quest_id)
 
         adventurer = accepted_adventurer(quest)
         is_participant = (caller.id == quest.quest_giver_id) or (
@@ -376,9 +371,7 @@ class QuestApplyView(APIView):
     def post(self, request: Request, quest_id: uuid.UUID) -> Response:
         """Record the caller's application and transition the quest to applied."""
         caller = cast(User, request.user)
-        quest = Quest.objects.filter(id=quest_id, deleted_at__isnull=True).first()
-        if quest is None:
-            raise ApiError("RESOURCE_NOT_FOUND", "The requested resource does not exist.")
+        quest = get_active_quest(quest_id)
 
         serializer = QuestApplySerializer(data=request.data)
         serializer.is_valid(raise_exception=True)
@@ -412,9 +405,7 @@ class QuestApplicantsListView(APIView):
     def get(self, request: Request, quest_id: uuid.UUID) -> Response:
         """Return paginated candidates with reputation attributes."""
         caller = cast(User, request.user)
-        quest = Quest.objects.filter(id=quest_id, deleted_at__isnull=True).first()
-        if quest is None:
-            raise ApiError("RESOURCE_NOT_FOUND", "The requested resource does not exist.")
+        quest = get_active_quest(quest_id)
 
         if caller.id != quest.quest_giver_id:
             raise ApiError("FORBIDDEN_RESOURCE", "Only the Quest Giver may inspect applicants.")
@@ -480,9 +471,7 @@ class QuestApplicantApproveView(APIView):
     def post(self, request: Request, quest_id: uuid.UUID) -> Response:
         """Assign the work to the chosen applicant and open the assignment conversation."""
         caller = cast(User, request.user)
-        quest = Quest.objects.filter(id=quest_id, deleted_at__isnull=True).first()
-        if quest is None:
-            raise ApiError("RESOURCE_NOT_FOUND", "The requested resource does not exist.")
+        quest = get_active_quest(quest_id)
 
         if caller.id != quest.quest_giver_id:
             raise ApiError("FORBIDDEN_RESOURCE", "Only the Quest Giver may approve an application.")
@@ -531,9 +520,7 @@ class QuestApplicantRejectView(APIView):
     def post(self, request: Request, quest_id: uuid.UUID) -> Response:
         """Reject the selected application."""
         caller = cast(User, request.user)
-        quest = Quest.objects.filter(id=quest_id, deleted_at__isnull=True).first()
-        if quest is None:
-            raise ApiError("RESOURCE_NOT_FOUND", "The requested resource does not exist.")
+        quest = get_active_quest(quest_id)
 
         if caller.id != quest.quest_giver_id:
             raise ApiError("FORBIDDEN_RESOURCE", "Only the Quest Giver may reject an application.")
@@ -582,9 +569,7 @@ class QuestAssignmentCancelView(APIView):
     def post(self, request: Request, quest_id: uuid.UUID) -> Response:
         """Withdraw from the assignment, closing tracking and revoking conversation access."""
         caller = cast(User, request.user)
-        quest = Quest.objects.filter(id=quest_id, deleted_at__isnull=True).first()
-        if quest is None:
-            raise ApiError("RESOURCE_NOT_FOUND", "The requested resource does not exist.")
+        quest = get_active_quest(quest_id)
 
         adventurer = accepted_adventurer(quest)
         if adventurer is None or adventurer.id != caller.id:
@@ -644,9 +629,7 @@ class QuestStartWorkView(APIView):
     def post(self, request: Request, quest_id: uuid.UUID) -> Response:
         """Start work inside the allowed grace window and record the initial position if sent."""
         caller = cast(User, request.user)
-        quest = Quest.objects.filter(id=quest_id, deleted_at__isnull=True).first()
-        if quest is None:
-            raise ApiError("RESOURCE_NOT_FOUND", "The requested resource does not exist.")
+        quest = get_active_quest(quest_id)
 
         adventurer = accepted_adventurer(quest)
         if adventurer is None or adventurer.id != caller.id:
@@ -658,14 +641,14 @@ class QuestStartWorkView(APIView):
             serializer = LocationUpdateSerializer(data=request.data)
             serializer.is_valid(raise_exception=True)
             v_data = serializer.validated_data
-            seq = allocate("quest_location_update_seq")[0]
-            LocationUpdate.objects.create(
+            record_location_update(
                 quest=updated_quest,
                 user=caller,
-                point=Point(v_data["longitude"], v_data["latitude"], srid=4326),
+                latitude=v_data["latitude"],
+                longitude=v_data["longitude"],
                 accuracy_m=v_data.get("accuracy_m"),
-                seq=seq,
-                recorded_at=v_data.get("recorded_at") or timezone.now(),
+                client_recorded_at=v_data.get("recorded_at"),
+                enforce_rate_limit=False,
             )
 
         return Response(
@@ -696,9 +679,7 @@ class QuestLocationView(APIView):
     def post(self, request: Request, quest_id: uuid.UUID) -> Response:
         """Record one position report from the active Adventurer under a 3-second rate limit."""
         caller = cast(User, request.user)
-        quest = Quest.objects.filter(id=quest_id, deleted_at__isnull=True).first()
-        if quest is None:
-            raise ApiError("RESOURCE_NOT_FOUND", "The requested resource does not exist.")
+        quest = get_active_quest(quest_id)
 
         adventurer = accepted_adventurer(quest)
         if adventurer is None or adventurer.id != caller.id:
@@ -706,40 +687,18 @@ class QuestLocationView(APIView):
                 "FORBIDDEN_RESOURCE", "Only the assigned Adventurer may upload location."
             )
 
-        if quest.status != QuestStatus.IN_PROGRESS:
-            raise ApiError(
-                "LOCATION_TRACKING_INACTIVE",
-                "Location tracking is active only while the quest is in progress.",
-                on="write",
-            )
-
-        now = timezone.now()
-        last_update = (
-            LocationUpdate.objects.filter(quest=quest, user=caller).order_by("-recorded_at").first()
-        )
-        if last_update is not None and (now - last_update.recorded_at) < timedelta(seconds=3):
-            raise ApiError(
-                "RATE_LIMITED", "Location updates are rate limited to one every 3 seconds."
-            )
-
         serializer = LocationUpdateSerializer(data=request.data)
         serializer.is_valid(raise_exception=True)
         v_data = serializer.validated_data
 
-        client_time = v_data.get("recorded_at")
-        recorded_at = now
-        if client_time is not None:
-            if abs((now - client_time).total_seconds()) <= 120:
-                recorded_at = client_time
-
-        seq = allocate("quest_location_update_seq")[0]
-        LocationUpdate.objects.create(
+        _update, seq, recorded_at = record_location_update(
             quest=quest,
             user=caller,
-            point=Point(v_data["longitude"], v_data["latitude"], srid=4326),
+            latitude=v_data["latitude"],
+            longitude=v_data["longitude"],
             accuracy_m=v_data.get("accuracy_m"),
-            seq=seq,
-            recorded_at=recorded_at,
+            client_recorded_at=v_data.get("recorded_at"),
+            enforce_rate_limit=True,
         )
 
         return Response(
@@ -755,11 +714,7 @@ class QuestLocationView(APIView):
     def get(self, request: Request, quest_id: uuid.UUID) -> Response:
         """Return the latest recorded coordinate to authorized participants."""
         caller = cast(User, request.user)
-        quest = (
-            Quest.objects.filter(id=quest_id, deleted_at__isnull=True)
-            .select_related("location")
-            .first()
-        )
+        quest = get_active_quest(quest_id)
         if quest is None:
             raise ApiError("RESOURCE_NOT_FOUND", "The requested resource does not exist.")
 
@@ -824,9 +779,7 @@ class QuestConfirmView(APIView):
     def post(self, request: Request, quest_id: uuid.UUID) -> Response:
         """Confirm completion and release 90% to the Adventurer and 10% to the platform."""
         caller = cast(User, request.user)
-        quest = Quest.objects.filter(id=quest_id, deleted_at__isnull=True).first()
-        if quest is None:
-            raise ApiError("RESOURCE_NOT_FOUND", "The requested resource does not exist.")
+        quest = get_active_quest(quest_id)
 
         if caller.id != quest.quest_giver_id:
             raise ApiError("FORBIDDEN_RESOURCE", "Only the Quest Giver may confirm completion.")

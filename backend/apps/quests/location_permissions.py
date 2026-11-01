@@ -18,6 +18,7 @@ from apps.quests.models import (
     TERMINAL_STATUSES,
     ApplicationStatus,
     Quest,
+    QuestApplication,
     QuestStatus,
 )
 
@@ -27,14 +28,28 @@ PRECISE_LOCATION_STATUSES: frozenset[str] = frozenset(
 )
 
 
+def get_quest_applications(quest: Quest) -> list[QuestApplication]:
+    """Return all applications for a quest, using the prefetch cache when available."""
+    if (
+        hasattr(quest, "_prefetched_objects_cache")
+        and "applications" in quest._prefetched_objects_cache
+    ):
+        return list(quest._prefetched_objects_cache["applications"])
+    return list(quest.applications.all())
+
+
+def get_accepted_application(quest: Quest) -> QuestApplication | None:
+    """Return the accepted application for a quest, using the prefetch cache when available."""
+    for app in get_quest_applications(quest):
+        if app.status == ApplicationStatus.ACCEPTED:
+            return app
+    return None
+
+
 def accepted_adventurer(quest: Quest) -> User | None:
     """Return the Adventurer holding the current assignment, or None."""
-    application = (
-        quest.applications.filter(status=ApplicationStatus.ACCEPTED)
-        .select_related("adventurer")
-        .first()
-    )
-    return application.adventurer if application else None
+    app = get_accepted_application(quest)
+    return app.adventurer if app is not None else None
 
 
 def resolve_viewer_role(quest: Quest, viewer: User | None) -> str:
@@ -43,11 +58,12 @@ def resolve_viewer_role(quest: Quest, viewer: User | None) -> str:
         return "viewer"
     if quest.quest_giver_id == viewer.id:
         return "quest_giver"
-    adventurer = accepted_adventurer(quest)
-    if adventurer is not None and adventurer.id == viewer.id:
+    app = get_accepted_application(quest)
+    if app is not None and app.adventurer_id == viewer.id:
         return "accepted_adventurer"
-    if quest.applications.filter(adventurer=viewer).exists():
-        return "applicant"
+    for a in get_quest_applications(quest):
+        if a.adventurer_id == viewer.id:
+            return "applicant"
     return "viewer"
 
 
@@ -64,8 +80,8 @@ def can_view_precise_location(quest: Quest, viewer: User | None) -> bool:
         return False
     if viewer.id == quest.quest_giver_id:
         return True
-    adventurer = accepted_adventurer(quest)
-    return adventurer is not None and adventurer.id == viewer.id
+    app = get_accepted_application(quest)
+    return app is not None and app.adventurer_id == viewer.id
 
 
 def serialize_quest_location(quest: Quest, viewer: User | None) -> dict[str, Any]:

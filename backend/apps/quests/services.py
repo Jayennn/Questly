@@ -36,7 +36,10 @@ from apps.accounts.exceptions import ApiError
 from apps.accounts.models import AccountStatus, User, VerificationStatus
 from apps.escrow.services import hold, refund, release
 from apps.quests.models import (
+    FUZZY_BUFFER_DEGREES,
+    LOCATION_SEQUENCE,
     ApplicationStatus,
+    LocationUpdate,
     Quest,
     QuestApplication,
     QuestLocation,
@@ -57,6 +60,7 @@ from apps.quests.state_machine import (
     TIMEOUT_ASSIGNMENT,
     require_transition,
 )
+from config.sequences import allocate
 
 #: Reasons recorded with a refund's audit entry, so an operator can tell why a
 #: quest's money came back without reading the status history.
@@ -110,7 +114,7 @@ def publish_quest(
         )
         if latitude is not None and longitude is not None:
             precise_point = Point(longitude, latitude, srid=4326)
-            fuzzy_area = cast(Polygon, precise_point.buffer(0.0045))
+            fuzzy_area = cast(Polygon, precise_point.buffer(FUZZY_BUFFER_DEGREES))
             fuzzy_area.srid = 4326
             QuestLocation.objects.create(
                 quest=quest,
@@ -669,3 +673,60 @@ def _require_admin(user: User) -> None:
     """Refuse a caller who does not hold the Admin principal."""
     if not user.is_admin:
         raise ApiError("FORBIDDEN_ROLE", "This action is restricted to an Admin.")
+
+
+# --- location tracking --------------------------------------------------------
+
+
+def record_location_update(
+    *,
+    quest: Quest,
+    user: User,
+    latitude: float,
+    longitude: float,
+    accuracy_m: int | None = None,
+    client_recorded_at: datetime | None = None,
+    enforce_rate_limit: bool = True,
+    now: datetime | None = None,
+) -> tuple[LocationUpdate, int, datetime]:
+    """Record one positional report from the Adventurer with monotonic sequence allocation.
+
+    Enforces that location tracking is active only while the quest is in progress,
+    applies the 3-second rate limit between updates, stamps a monotonic sequence
+    watermark, and clamps client timestamps to a 2-minute skew window.
+    """
+    if quest.status != QuestStatus.IN_PROGRESS:
+        raise ApiError(
+            "LOCATION_TRACKING_INACTIVE",
+            "Location tracking is active only while the quest is in progress.",
+            on="write",
+        )
+
+    current_time = now or timezone.now()
+    if enforce_rate_limit:
+        last_update = (
+            LocationUpdate.objects.filter(quest=quest, user=user).order_by("-recorded_at").first()
+        )
+        if last_update is not None and (current_time - last_update.recorded_at) < timedelta(
+            seconds=3
+        ):
+            raise ApiError(
+                "RATE_LIMITED",
+                "Location updates are rate limited to one every 3 seconds.",
+            )
+
+    recorded_at = current_time
+    if client_recorded_at is not None:
+        if abs((current_time - client_recorded_at).total_seconds()) <= 120:
+            recorded_at = client_recorded_at
+
+    seq = allocate(LOCATION_SEQUENCE)[0]
+    update = LocationUpdate.objects.create(
+        quest=quest,
+        user=user,
+        point=Point(longitude, latitude, srid=4326),
+        accuracy_m=accuracy_m,
+        seq=seq,
+        recorded_at=recorded_at,
+    )
+    return update, seq, recorded_at

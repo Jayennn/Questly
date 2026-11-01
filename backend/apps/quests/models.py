@@ -56,6 +56,10 @@ MAX_EXPIRY_WINDOW = timedelta(days=14)
 #: several readings back to the precise coordinate.
 FUZZY_RADIUS_M = 500
 
+#: Angular buffer in degrees corresponding approximately to the 500-metre fuzzy
+#: radius at near-equatorial campus coordinates (~111 km per degree of latitude).
+FUZZY_BUFFER_DEGREES = 0.0045
+
 #: A device-reported accuracy beyond this is noise, not a measurement.
 MAX_LOCATION_ACCURACY_M = 5000
 
