@@ -1,0 +1,60 @@
+info:
+  name: Apply to Quest
+  type: http
+  seq: 7
+  tags:
+    - quests
+
+http:
+  method: POST
+  url: "{{baseUrl}}/api/quests/{{questId}}/apply"
+  headers:
+    - name: Idempotency-Key
+      value: "{{applyQuestIdempotencyKey}}"
+  body:
+    type: json
+    data: |-
+      {
+        "pitch": "I am on campus and ready to deliver this right away."
+      }
+  auth:
+    type: bearer
+    token: "{{accessToken}}"
+
+runtime:
+  scripts:
+    - type: before-request
+      code: |-
+        bru.setVar("applyQuestIdempotencyKey", "apply-" + Date.now() + "-" + Math.floor(Math.random() * 1000));
+    - type: after-response
+      code: |-
+        const body = res.getBody();
+        if (res.getStatus() === 201 && body && body.id) {
+          bru.setVar("applicationId", body.id);
+          if (body.adventurer && body.adventurer.id) {
+            bru.setVar("applicantId", body.adventurer.id);
+          }
+        }
+    - type: tests
+      code: |-
+        const status = res.getStatus();
+        const body = res.getBody();
+        test("answers 201 when applied, 400 when self-application, 403 when unverified, 404 when not found, or 409 when state conflict", function () {
+          expect([201, 400, 403, 404, 409]).to.include(status);
+        });
+        test("201 creates pending application", function () {
+          if (status !== 201) return;
+          expect(body.status).to.equal("pending");
+        });
+
+docs: |-
+  E-27 Apply to an open quest. §6.7.
+  An Adventurer applies with a pitch and an Idempotency-Key.
+  Cannot apply to one's own quest (400) or if already applied / quest not open (409).
+
+settings:
+  encodeUrl: true
+  timeout: 0
+  followRedirects: true
+  maxRedirects: 5
+  forwardAuthorizationHeader: false

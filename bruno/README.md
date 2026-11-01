@@ -5,8 +5,8 @@ collection (`opencollection.yml` + `<folder>/folder.yml` + one `.yml` per reques
 not the older `.bru` format. Open it with **Bruno → Open Collection**, or run it
 headlessly with the CLI.
 
-It documents **the endpoints that exist**: Phase 0–2 of `docs/plan.md`. Everything
-else in `docs/api-contract.md` (quests, applications, chat, notifications,
+It documents **the endpoints that exist**: Phase 0–3 of `docs/plan.md`. Everything
+else in `docs/api-contract.md` (chat, notifications,
 moderation, Admin) is spec-only and would answer 404, so it is deliberately not
 here.
 
@@ -29,6 +29,22 @@ here.
 | `wallet/Read My Withdrawals` | `GET /api/wallet/withdrawals` (E-19) | bearer |
 | `payments/Top-up Callback` | `POST /api/payments/webhook` (E-20) | HMAC signature |
 | `payments/Payout Callback` | `POST /api/payments/payout-webhook` (E-62) | HMAC signature |
+| `quests/Publish Quest` | `POST /api/quests` (E-24) | bearer + `Idempotency-Key` |
+| `quests/Browse Guild` | `GET /api/quests?scope=guild` (E-21) | bearer |
+| `quests/Filter My Quests (Giver)` | `GET /api/quests?scope=mine` (E-22) | bearer |
+| `quests/Filter My Quests (Adventurer)` | `GET /api/quests?scope=assigned` (E-23) | bearer |
+| `quests/Read Quest Details` | `GET /api/quests/{id}` (E-25) | bearer |
+| `quests/Read Quest Escrow` | `GET /api/quests/{id}/escrow` (E-36) | bearer |
+| `quests/Apply to Quest` | `POST /api/quests/{id}/apply` (E-27) | bearer + `Idempotency-Key` |
+| `quests/List Applicants` | `GET /api/quests/{id}/applicants` (E-28) | bearer |
+| `quests/Approve Applicant` | `POST /api/quests/{id}/approve` (E-29) | bearer + `Idempotency-Key` |
+| `quests/Reject Applicant` | `POST /api/quests/{id}/reject` (E-30) | bearer + `Idempotency-Key` |
+| `quests/Cancel Assignment` | `POST /api/quests/{id}/application/cancel` (E-31) | bearer + `Idempotency-Key` |
+| `quests/Start Work` | `POST /api/quests/{id}/start` (E-32) | bearer + `Idempotency-Key` |
+| `quests/Send Location Update` | `POST /api/quests/{id}/location` (E-33) | bearer |
+| `quests/Read Location` | `GET /api/quests/{id}/location` (E-33) | bearer |
+| `quests/Confirm Completion` | `POST /api/quests/{id}/confirm` (E-34) | bearer + `Idempotency-Key` |
+| `quests/Cancel Quest` | `POST /api/quests/{id}/cancel` (E-26) | bearer + `Idempotency-Key` |
 | `session/Log Out` | `POST /api/auth/logout` (E-04) | bearer |
 
 ## Running it
@@ -59,7 +75,7 @@ documented, not a broken request.
 ### Run order matters
 
 A full `bru run` executes folders by `seq`: `system` (1) → `auth` (2) →
-`users` (3) → `wallet` (4) → `payments` (5) → `session` (9). Folder `seq` starts
+`users` (3) → `wallet` (4) → `payments` (5) → `quests` (6) → `session` (9). Folder `seq` starts
 at 1: Bruno treats `seq: 0` as unset and runs that folder last. `session/Log Out` is last on purpose — it revokes
 the token every authenticated request before it uses.
 

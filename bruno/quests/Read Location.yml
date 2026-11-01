@@ -1,0 +1,38 @@
+info:
+  name: Read Location
+  type: http
+  seq: 14
+  tags:
+    - quests
+
+http:
+  method: GET
+  url: "{{baseUrl}}/api/quests/{{questId}}/location?after_seq=0"
+  auth:
+    type: bearer
+    token: "{{accessToken}}"
+
+runtime:
+  scripts:
+    - type: tests
+      code: |-
+        const status = res.getStatus();
+        const body = res.getBody();
+        test("answers 200 when authorized, 403 when forbidden, or 404 when not found", function () {
+          expect([200, 403, 404]).to.include(status);
+        });
+        test("200 returns location history or empty items", function () {
+          if (status !== 200) return;
+          expect(body.items).to.be.an("array");
+        });
+
+docs: |-
+  E-33 Read live location updates. §6.13.
+  Quest Giver and assigned Adventurer can poll location updates after a given sequence.
+
+settings:
+  encodeUrl: true
+  timeout: 0
+  followRedirects: true
+  maxRedirects: 5
+  forwardAuthorizationHeader: false

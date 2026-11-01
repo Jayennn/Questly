@@ -59,3 +59,18 @@ variables:
     description: >-
       Must equal the stored payment's amount, or the callback is 400
       AMOUNT_MISMATCH. A mismatch is never a partial credit.
+  - name: questId
+    value: "00000000-0000-0000-0000-000000000000"
+    description: Populated by quests/Publish Quest on 201 Created.
+  - name: applicantId
+    value: "00000000-0000-0000-0000-000000000000"
+    description: Set by quests/Apply to Quest or quests/List Applicants.
+  - name: applicationId
+    value: "00000000-0000-0000-0000-000000000000"
+    description: Set by quests/Apply to Quest.
+  - name: latitude
+    value: "-1.265386"
+    description: Campus reference latitude for spatial queries.
+  - name: longitude
+    value: "116.831200"
+    description: Campus reference longitude for spatial queries.

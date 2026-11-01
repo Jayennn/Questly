@@ -1,0 +1,40 @@
+info:
+  name: Read Quest Escrow
+  type: http
+  seq: 6
+  tags:
+    - quests
+
+http:
+  method: GET
+  url: "{{baseUrl}}/api/quests/{{questId}}/escrow"
+  auth:
+    type: bearer
+    token: "{{accessToken}}"
+
+runtime:
+  scripts:
+    - type: tests
+      code: |-
+        const status = res.getStatus();
+        const body = res.getBody();
+        test("answers 200 when authorized, 403 when forbidden, or 404 when not found", function () {
+          expect([200, 403, 404]).to.include(status);
+        });
+        test("200 returns escrow hold details", function () {
+          if (status !== 200) return;
+          expect(body.hold_amount).to.be.a("number");
+          expect(body.status).to.be.a("string");
+        });
+
+docs: |-
+  E-36 Read escrow hold for a quest. §8.1.
+  Visible only to the Quest Giver, the accepted Adventurer, and Admins.
+  Answers 403 for other users.
+
+settings:
+  encodeUrl: true
+  timeout: 0
+  followRedirects: true
+  maxRedirects: 5
+  forwardAuthorizationHeader: false

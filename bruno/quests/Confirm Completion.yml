@@ -1,0 +1,44 @@
+info:
+  name: Confirm Completion
+  type: http
+  seq: 15
+  tags:
+    - quests
+
+http:
+  method: POST
+  url: "{{baseUrl}}/api/quests/{{questId}}/confirm"
+  headers:
+    - name: Idempotency-Key
+      value: "{{confirmQuestIdempotencyKey}}"
+  auth:
+    type: bearer
+    token: "{{accessToken}}"
+
+runtime:
+  scripts:
+    - type: before-request
+      code: |-
+        bru.setVar("confirmQuestIdempotencyKey", "confirm-" + Date.now() + "-" + Math.floor(Math.random() * 1000));
+    - type: tests
+      code: |-
+        const status = res.getStatus();
+        const body = res.getBody();
+        test("answers 200 when confirmed, 403 when forbidden, 404 when not found, or 409 when invalid state", function () {
+          expect([200, 403, 404, 409]).to.include(status);
+        });
+        test("200 transitions quest to paid", function () {
+          if (status !== 200) return;
+          expect(body.status).to.equal("paid");
+        });
+
+docs: |-
+  E-34 Confirm completion of a quest. §6.14.
+  Quest Giver confirms completion, triggering 90/10 escrow split and moving status to `paid`.
+
+settings:
+  encodeUrl: true
+  timeout: 0
+  followRedirects: true
+  maxRedirects: 5
+  forwardAuthorizationHeader: false

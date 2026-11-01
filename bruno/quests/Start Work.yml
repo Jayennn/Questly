@@ -1,0 +1,45 @@
+info:
+  name: Start Work
+  type: http
+  seq: 12
+  tags:
+    - quests
+
+http:
+  method: POST
+  url: "{{baseUrl}}/api/quests/{{questId}}/start"
+  headers:
+    - name: Idempotency-Key
+      value: "{{startWorkIdempotencyKey}}"
+  auth:
+    type: bearer
+    token: "{{accessToken}}"
+
+runtime:
+  scripts:
+    - type: before-request
+      code: |-
+        bru.setVar("startWorkIdempotencyKey", "start-" + Date.now() + "-" + Math.floor(Math.random() * 1000));
+    - type: tests
+      code: |-
+        const status = res.getStatus();
+        const body = res.getBody();
+        test("answers 200 when work started, 403 when forbidden, 404 when not found, or 409 when conflict", function () {
+          expect([200, 403, 404, 409]).to.include(status);
+        });
+        test("200 transitions quest to in_progress", function () {
+          if (status !== 200) return;
+          expect(body.status).to.equal("in_progress");
+        });
+
+docs: |-
+  E-32 Start work on an accepted quest. §6.12.
+  Accepted Adventurer transitions the quest from `accepted` to `in_progress`.
+  Enforces start grace window before start_by + 2h.
+
+settings:
+  encodeUrl: true
+  timeout: 0
+  followRedirects: true
+  maxRedirects: 5
+  forwardAuthorizationHeader: false

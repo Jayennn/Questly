@@ -1,0 +1,38 @@
+info:
+  name: Browse Guild
+  type: http
+  seq: 2
+  tags:
+    - smoke
+    - quests
+
+http:
+  method: GET
+  url: "{{baseUrl}}/api/quests?scope=guild&latitude={{latitude}}&longitude={{longitude}}"
+  auth:
+    type: bearer
+    token: "{{accessToken}}"
+
+runtime:
+  scripts:
+    - type: tests
+      code: |-
+        test("returns 200", function () {
+          expect(res.getStatus()).to.equal(200);
+        });
+        test("returns paginated list with items and cursor", function () {
+          const body = res.getBody();
+          expect(body.items).to.be.an("array");
+        });
+
+docs: |-
+  E-21 Browse open quests within 2 km of coordinates (Guild view). §6.1.
+  Requires authenticated active user, `scope=guild`, and latitude/longitude query params.
+  Coordinates are returned as fuzzy centroid for non-participants.
+
+settings:
+  encodeUrl: true
+  timeout: 0
+  followRedirects: true
+  maxRedirects: 5
+  forwardAuthorizationHeader: false

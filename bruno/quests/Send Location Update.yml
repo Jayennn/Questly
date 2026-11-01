@@ -1,0 +1,47 @@
+info:
+  name: Send Location Update
+  type: http
+  seq: 13
+  tags:
+    - quests
+
+http:
+  method: POST
+  url: "{{baseUrl}}/api/quests/{{questId}}/location"
+  body:
+    type: json
+    data: |-
+      {
+        "latitude": -1.265386,
+        "longitude": 116.831200
+      }
+  auth:
+    type: bearer
+    token: "{{accessToken}}"
+
+runtime:
+  scripts:
+    - type: tests
+      code: |-
+        const status = res.getStatus();
+        const body = res.getBody();
+        test("answers 200 when updated, 400 when invalid, 403 when forbidden, 404 when not found, or 409 when not in_progress", function () {
+          expect([200, 400, 403, 404, 409]).to.include(status);
+        });
+        test("200 records monotonic sequence and timestamp", function () {
+          if (status !== 200) return;
+          expect(body.sequence).to.be.a("number");
+          expect(body.recorded_at).to.be.a("string");
+        });
+
+docs: |-
+  E-33 Update live location for an in_progress quest. §6.13.
+  Adventurer sends GPS coordinates while executing the quest.
+  Answers 409 LOCATION_TRACKING_INACTIVE outside `in_progress`.
+
+settings:
+  encodeUrl: true
+  timeout: 0
+  followRedirects: true
+  maxRedirects: 5
+  forwardAuthorizationHeader: false

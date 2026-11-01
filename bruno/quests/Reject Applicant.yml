@@ -1,0 +1,46 @@
+info:
+  name: Reject Applicant
+  type: http
+  seq: 10
+  tags:
+    - quests
+
+http:
+  method: POST
+  url: "{{baseUrl}}/api/quests/{{questId}}/reject"
+  headers:
+    - name: Idempotency-Key
+      value: "{{rejectApplicantIdempotencyKey}}"
+  body:
+    type: json
+    data: |-
+      {
+        "applicant_id": "{{applicantId}}"
+      }
+  auth:
+    type: bearer
+    token: "{{accessToken}}"
+
+runtime:
+  scripts:
+    - type: before-request
+      code: |-
+        bru.setVar("rejectApplicantIdempotencyKey", "reject-" + Date.now() + "-" + Math.floor(Math.random() * 1000));
+    - type: tests
+      code: |-
+        const status = res.getStatus();
+        const body = res.getBody();
+        test("answers 200 when rejected, 400 when invalid, 403 when forbidden, 404 when not found, or 409 when conflict", function () {
+          expect([200, 400, 403, 404, 409]).to.include(status);
+        });
+
+docs: |-
+  E-30 Reject an applicant. §6.10.
+  Quest Giver rejects an applicant while the quest remains open for other applicants.
+
+settings:
+  encodeUrl: true
+  timeout: 0
+  followRedirects: true
+  maxRedirects: 5
+  forwardAuthorizationHeader: false

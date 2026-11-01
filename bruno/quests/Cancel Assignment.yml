@@ -1,0 +1,46 @@
+info:
+  name: Cancel Assignment
+  type: http
+  seq: 11
+  tags:
+    - quests
+
+http:
+  method: POST
+  url: "{{baseUrl}}/api/quests/{{questId}}/application/cancel"
+  headers:
+    - name: Idempotency-Key
+      value: "{{cancelAssignmentIdempotencyKey}}"
+  body:
+    type: json
+    data: |-
+      {
+        "reason": "Unexpected academic schedule conflict"
+      }
+  auth:
+    type: bearer
+    token: "{{accessToken}}"
+
+runtime:
+  scripts:
+    - type: before-request
+      code: |-
+        bru.setVar("cancelAssignmentIdempotencyKey", "assign-cancel-" + Date.now() + "-" + Math.floor(Math.random() * 1000));
+    - type: tests
+      code: |-
+        const status = res.getStatus();
+        const body = res.getBody();
+        test("answers 200 when assignment cancelled, 403 when forbidden, 404 when not found, or 409 when conflict", function () {
+          expect([200, 403, 404, 409]).to.include(status);
+        });
+
+docs: |-
+  E-31 Cancel assignment by the accepted Adventurer. §6.11.
+  Reopens the quest to `open` if deadline is still valid, or expires it if past deadline.
+
+settings:
+  encodeUrl: true
+  timeout: 0
+  followRedirects: true
+  maxRedirects: 5
+  forwardAuthorizationHeader: false

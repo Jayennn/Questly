@@ -1,0 +1,46 @@
+info:
+  name: List Applicants
+  type: http
+  seq: 8
+  tags:
+    - quests
+
+http:
+  method: GET
+  url: "{{baseUrl}}/api/quests/{{questId}}/applicants"
+  auth:
+    type: bearer
+    token: "{{accessToken}}"
+
+runtime:
+  scripts:
+    - type: after-response
+      code: |-
+        const body = res.getBody();
+        if (res.getStatus() === 200 && Array.isArray(body) && body.length > 0) {
+          if (body[0].adventurer && body[0].adventurer.id) {
+            bru.setVar("applicantId", body[0].adventurer.id);
+          }
+        }
+    - type: tests
+      code: |-
+        const status = res.getStatus();
+        const body = res.getBody();
+        test("answers 200 when authorized, 403 when forbidden, or 404 when not found", function () {
+          expect([200, 403, 404]).to.include(status);
+        });
+        test("200 returns list of applications", function () {
+          if (status !== 200) return;
+          expect(body).to.be.an("array");
+        });
+
+docs: |-
+  E-28 Read applicants for a quest. §6.8.
+  Visible only to the Quest Giver. Third parties receive 403.
+
+settings:
+  encodeUrl: true
+  timeout: 0
+  followRedirects: true
+  maxRedirects: 5
+  forwardAuthorizationHeader: false

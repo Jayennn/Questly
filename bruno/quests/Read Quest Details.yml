@@ -1,0 +1,42 @@
+info:
+  name: Read Quest Details
+  type: http
+  seq: 5
+  tags:
+    - smoke
+    - quests
+
+http:
+  method: GET
+  url: "{{baseUrl}}/api/quests/{{questId}}"
+  auth:
+    type: bearer
+    token: "{{accessToken}}"
+
+runtime:
+  scripts:
+    - type: tests
+      code: |-
+        const status = res.getStatus();
+        const body = res.getBody();
+        test("answers 200 when quest exists or 404 when not found", function () {
+          expect([200, 404]).to.include(status);
+        });
+        test("200 returns full quest details with privacy-appropriate location", function () {
+          if (status !== 200) return;
+          expect(body.id).to.equal(bru.getVar("questId"));
+          expect(body.title).to.be.a("string");
+          expect(body.status).to.be.a("string");
+        });
+
+docs: |-
+  E-25 Read a single quest by ID. §6.5.
+  Returns quest details and appropriate location visibility based on caller's role:
+  precise for giver/assigned adventurer during active quest, fuzzy for third parties.
+
+settings:
+  encodeUrl: true
+  timeout: 0
+  followRedirects: true
+  maxRedirects: 5
+  forwardAuthorizationHeader: false

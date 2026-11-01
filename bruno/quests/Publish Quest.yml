@@ -1,0 +1,80 @@
+info:
+  name: Publish Quest
+  type: http
+  seq: 1
+  tags:
+    - smoke
+    - quests
+
+http:
+  method: POST
+  url: "{{baseUrl}}/api/quests"
+  headers:
+    - name: Idempotency-Key
+      value: "{{questPublishIdempotencyKey}}"
+  body:
+    type: json
+    data: |-
+      {
+        "title": "Deliver study material to campus library",
+        "description": "Please pick up the study binder and deliver it to the library front desk.",
+        "category": "DELIVERY",
+        "reward": 50000,
+        "start_by": "{{questStartBy}}",
+        "deadline_at": "{{questDeadlineAt}}",
+        "location": {
+          "latitude": -1.265386,
+          "longitude": 116.831200,
+          "address": "Balikpapan Campus Library Floor 2",
+          "notes": "Meet near the lobby information counter"
+        }
+      }
+  auth:
+    type: bearer
+    token: "{{accessToken}}"
+
+runtime:
+  scripts:
+    - type: before-request
+      code: |-
+        const now = Date.now();
+        const startBy = new Date(now + 2 * 60 * 60 * 1000).toISOString();
+        const deadlineAt = new Date(now + 6 * 60 * 60 * 1000).toISOString();
+        bru.setVar("questStartBy", startBy);
+        bru.setVar("questDeadlineAt", deadlineAt);
+        bru.setVar("questPublishIdempotencyKey", "pub-" + now + "-" + Math.floor(Math.random() * 1000));
+    - type: after-response
+      code: |-
+        const body = res.getBody();
+        if (res.getStatus() === 201 && body && body.id) {
+          bru.setVar("questId", body.id);
+        }
+    - type: tests
+      code: |-
+        const status = res.getStatus();
+        const body = res.getBody();
+        test("answers 201 when funded & verified, 402 when insufficient balance, or 403 when unverified", function () {
+          expect([201, 402, 403]).to.include(status);
+        });
+        test("201 creates quest with open status and full details", function () {
+          if (status !== 201) return;
+          expect(body.status).to.equal("open");
+          expect(body.reward).to.equal(50000);
+          expect(body.category).to.equal("DELIVERY");
+          expect(body.location).to.be.an("object");
+        });
+
+docs: |-
+  E-24 Publish a quest. §6.4. Authenticated, requires `verified` + `active`
+  and an `Idempotency-Key` header.
+
+  Reserves reward + 10% commission in escrow. If the account lacks balance, answers
+  402 INSUFFICIENT_FUNDS. If unverified, answers 403 ACCOUNT_NOT_VERIFIED.
+  When successful (201 Created), captures `questId` for subsequent quest requests.
+
+settings:
+  encodeUrl: true
+  timeout: 0
+  followRedirects: true
+  maxRedirects: 5
+  forwardAuthorizationHeader: false

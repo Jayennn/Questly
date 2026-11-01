@@ -1,0 +1,36 @@
+info:
+  name: Filter My Quests (Giver)
+  type: http
+  seq: 3
+  tags:
+    - quests
+
+http:
+  method: GET
+  url: "{{baseUrl}}/api/quests?scope=mine"
+  auth:
+    type: bearer
+    token: "{{accessToken}}"
+
+runtime:
+  scripts:
+    - type: tests
+      code: |-
+        test("returns 200", function () {
+          expect(res.getStatus()).to.equal(200);
+        });
+        test("returns user's published quests", function () {
+          const body = res.getBody();
+          expect(body.items).to.be.an("array");
+        });
+
+docs: |-
+  E-22 Filter quests published by the caller (`scope=mine`). §6.2.
+  Returns open, active, and past quests created by the authenticated Quest Giver.
+
+settings:
+  encodeUrl: true
+  timeout: 0
+  followRedirects: true
+  maxRedirects: 5
+  forwardAuthorizationHeader: false

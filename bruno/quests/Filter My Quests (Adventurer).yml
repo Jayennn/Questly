@@ -1,0 +1,36 @@
+info:
+  name: Filter My Quests (Adventurer)
+  type: http
+  seq: 4
+  tags:
+    - quests
+
+http:
+  method: GET
+  url: "{{baseUrl}}/api/quests?scope=assigned"
+  auth:
+    type: bearer
+    token: "{{accessToken}}"
+
+runtime:
+  scripts:
+    - type: tests
+      code: |-
+        test("returns 200", function () {
+          expect(res.getStatus()).to.equal(200);
+        });
+        test("returns quests assigned to the caller", function () {
+          const body = res.getBody();
+          expect(body.items).to.be.an("array");
+        });
+
+docs: |-
+  E-23 Filter quests assigned to the caller (`scope=assigned`). §6.3.
+  Returns accepted, in_progress, and completed quests where the authenticated user is the accepted Adventurer.
+
+settings:
+  encodeUrl: true
+  timeout: 0
+  followRedirects: true
+  maxRedirects: 5
+  forwardAuthorizationHeader: false

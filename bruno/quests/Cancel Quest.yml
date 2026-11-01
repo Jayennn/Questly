@@ -1,0 +1,50 @@
+info:
+  name: Cancel Quest
+  type: http
+  seq: 16
+  tags:
+    - quests
+
+http:
+  method: POST
+  url: "{{baseUrl}}/api/quests/{{questId}}/cancel"
+  headers:
+    - name: Idempotency-Key
+      value: "{{cancelQuestIdempotencyKey}}"
+  body:
+    type: json
+    data: |-
+      {
+        "cancellation_reason": "No longer needed."
+      }
+  auth:
+    type: bearer
+    token: "{{accessToken}}"
+
+runtime:
+  scripts:
+    - type: before-request
+      code: |-
+        bru.setVar("cancelQuestIdempotencyKey", "cancel-" + Date.now() + "-" + Math.floor(Math.random() * 1000));
+    - type: tests
+      code: |-
+        const status = res.getStatus();
+        const body = res.getBody();
+        test("answers 200 when cancelled, 403 when forbidden, 404 when not found, or 409 when invalid state", function () {
+          expect([200, 403, 404, 409]).to.include(status);
+        });
+        test("200 transitions quest to cancelled", function () {
+          if (status !== 200) return;
+          expect(body.status).to.equal("cancelled");
+        });
+
+docs: |-
+  E-26 Cancel an open or active quest. §6.6.
+  Quest Giver cancels quest, triggering full escrow refund and closing pending applications.
+
+settings:
+  encodeUrl: true
+  timeout: 0
+  followRedirects: true
+  maxRedirects: 5
+  forwardAuthorizationHeader: false
