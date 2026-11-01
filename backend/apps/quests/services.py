@@ -24,8 +24,10 @@ from __future__ import annotations
 import uuid
 from collections.abc import Callable, Iterable
 from datetime import datetime, timedelta
+from typing import cast
 
 from django.conf import settings
+from django.contrib.gis.geos import Point, Polygon
 from django.db import transaction
 from django.db.models import Q
 from django.utils import timezone
@@ -33,7 +35,13 @@ from django.utils import timezone
 from apps.accounts.exceptions import ApiError
 from apps.accounts.models import AccountStatus, User, VerificationStatus
 from apps.escrow.services import hold, refund, release
-from apps.quests.models import ApplicationStatus, Quest, QuestApplication, QuestStatus
+from apps.quests.models import (
+    ApplicationStatus,
+    Quest,
+    QuestApplication,
+    QuestLocation,
+    QuestStatus,
+)
 from apps.quests.state_machine import (
     APPLY,
     APPROVE,
@@ -70,12 +78,17 @@ def publish_quest(
     minimum_level: int,
     start_by: datetime,
     expires_at: datetime,
+    latitude: float | None = None,
+    longitude: float | None = None,
+    location_label: str = "",
 ) -> Quest:
     """Publish a quest and commit its payment to escrow in one transaction.
 
     The row is created first and the hold second, because a hold points at the
     quest it funds; a refused hold rolls the whole transaction back, so a quest is
-    never published without the money that pays for it.
+    never published without the money that pays for it. When geographic coordinates
+    are supplied, the location record is created with both the exact point and the
+    derived fuzzy area in the same atomic block.
 
     Field validation and content moderation belong to the request boundary and to
     the moderation service, not here: this function receives values that already
@@ -95,6 +108,16 @@ def publish_quest(
             start_by=start_by,
             expires_at=expires_at,
         )
+        if latitude is not None and longitude is not None:
+            precise_point = Point(longitude, latitude, srid=4326)
+            fuzzy_area = cast(Polygon, precise_point.buffer(0.0045))
+            fuzzy_area.srid = 4326
+            QuestLocation.objects.create(
+                quest=quest,
+                precise_point=precise_point,
+                fuzzy_area=fuzzy_area,
+                label=location_label,
+            )
         hold(giver=giver, quest_id=quest.id, amount=payment_amount)
     return quest
 
@@ -273,7 +296,8 @@ def release_completed_quest(quest: Quest) -> Quest:
     Confirmation and scheduled auto-release both call this, so the worker cannot
     drift from what the Quest Giver's confirmation does: one escrow release, one
     status change, in the caller's transaction. The caller holds the quest row
-    lock, so a concurrent confirmation and sweep resolve the quest once.
+    lock, so a concurrent confirmation and sweep resolve the quest once. Once paid,
+    all precise coordinates and location updates are purged permanently.
     """
     moment = timezone.now()
     application = _accepted_application(quest)
@@ -281,6 +305,9 @@ def release_completed_quest(quest: Quest) -> Quest:
     quest.status = QuestStatus.PAID
     quest.paid_at = moment
     quest.save(update_fields=["status", "paid_at"])
+    if hasattr(quest, "location") and quest.location is not None:
+        quest.location.purge()
+    quest.location_updates.all().delete()
     return quest
 
 
@@ -313,7 +340,8 @@ def cancel_quest(*, quest_id: uuid.UUID, giver: User) -> Quest:
     says the applicant did not choose to leave, and the escrow returns to the
     Quest Giver with no commission line because no work was performed. A repeat
     call on an already cancelled quest is a no-op: the funds have already
-    returned, and the refund's idempotency key forbids a second movement.
+    returned, and the refund's idempotency key forbids a second movement. Precise
+    coordinates and location updates are purged permanently.
     """
     moment = timezone.now()
     with transaction.atomic():
@@ -329,6 +357,9 @@ def cancel_quest(*, quest_id: uuid.UUID, giver: User) -> Quest:
         quest.status = QuestStatus.CANCELLED
         quest.cancelled_at = moment
         quest.save(update_fields=["status", "cancelled_at"])
+        if hasattr(quest, "location") and quest.location is not None:
+            quest.location.purge()
+        quest.location_updates.all().delete()
     return quest
 
 
@@ -339,6 +370,8 @@ def cancel_assignment(*, quest_id: uuid.UUID, adventurer: User) -> Quest:
     so another Adventurer can take it; after the deadline it expires and the
     escrow is refunded in full. In both branches the application is `withdrawn`,
     which is the stored event a later scoring pass reads as a failure to deliver.
+    Positional updates from the departing Adventurer are deleted, and coordinates
+    are purged if the quest expires.
     """
     moment = timezone.now()
     with transaction.atomic():
@@ -352,9 +385,12 @@ def cancel_assignment(*, quest_id: uuid.UUID, adventurer: User) -> Quest:
         if quest.expires_at <= moment:
             refund(quest_id=quest.id, reason=REFUND_QUEST_EXPIRED)
             quest.status = QuestStatus.EXPIRED
+            if hasattr(quest, "location") and quest.location is not None:
+                quest.location.purge()
         else:
             quest.status = QuestStatus.OPEN
         quest.save(update_fields=["status"])
+        quest.location_updates.all().delete()
     return quest
 
 
@@ -366,7 +402,7 @@ def expire_unassigned_quest(*, quest_id: uuid.UUID, now: datetime | None = None)
 
     An application that was never decided becomes `expired` with the quest: the
     applicant did not choose to leave, so the outcome is neutral rather than a
-    mark against a reputation.
+    mark against a reputation. Coordinates and location rows are deleted.
     """
     moment = now or timezone.now()
     with transaction.atomic():
@@ -378,6 +414,9 @@ def expire_unassigned_quest(*, quest_id: uuid.UUID, now: datetime | None = None)
         refund(quest_id=quest.id, reason=REFUND_QUEST_EXPIRED)
         quest.status = QuestStatus.EXPIRED
         quest.save(update_fields=["status"])
+        if hasattr(quest, "location") and quest.location is not None:
+            quest.location.purge()
+        quest.location_updates.all().delete()
     return quest
 
 
@@ -401,9 +440,12 @@ def timeout_assignment(*, quest_id: uuid.UUID, now: datetime | None = None) -> Q
         if quest.expires_at <= moment:
             refund(quest_id=quest.id, reason=REFUND_QUEST_EXPIRED)
             quest.status = QuestStatus.EXPIRED
+            if hasattr(quest, "location") and quest.location is not None:
+                quest.location.purge()
         else:
             quest.status = QuestStatus.OPEN
         quest.save(update_fields=["status"])
+        quest.location_updates.all().delete()
     return quest
 
 
@@ -427,6 +469,9 @@ def expire_assigned_quest(*, quest_id: uuid.UUID, now: datetime | None = None) -
         refund(quest_id=quest.id, reason=REFUND_QUEST_EXPIRED)
         quest.status = QuestStatus.EXPIRED
         quest.save(update_fields=["status"])
+        if hasattr(quest, "location") and quest.location is not None:
+            quest.location.purge()
+        quest.location_updates.all().delete()
     return quest
 
 
@@ -502,6 +547,9 @@ def delete_quest(*, quest_id: uuid.UUID, admin: User, reason: str) -> Quest:
         quest.deleted_by = admin
         quest.deletion_reason = reason
         quest.save(update_fields=["deleted_at", "deleted_by", "deletion_reason"])
+        if hasattr(quest, "location") and quest.location is not None:
+            quest.location.purge()
+        quest.location_updates.all().delete()
     return quest
 
 

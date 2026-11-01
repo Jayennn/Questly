@@ -51,6 +51,7 @@ api_patterns: list[URLPattern | URLResolver] = [
     path("health", health, name="health"),
     path("", include("apps.accounts.urls")),
     path("", include("apps.wallet.urls")),
+    path("", include("apps.quests.urls")),
 ]
 
 urlpatterns = [
