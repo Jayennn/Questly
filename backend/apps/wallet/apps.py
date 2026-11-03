@@ -8,3 +8,7 @@ class WalletConfig(AppConfig):
 
     default_auto_field = "django.db.models.BigAutoField"
     name = "apps.wallet"
+
+    def ready(self) -> None:
+        """Register OpenAPI documentation extensions for wallet endpoints."""
+        import apps.wallet.openapi  # noqa: F401

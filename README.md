@@ -44,6 +44,8 @@ source .venv/bin/activate
 python -m pytest -q
 ```
 
+Interactive API documentation (Swagger UI) is available at `/api/docs` and the OpenAPI schema at `/api/schema` once the backend development server is running (`python manage.py runserver`). `docs/api-contract.md` remains the authoritative specification.
+
 `backend/.env` is ignored. Replace the placeholder Django secret for any non-disposable environment and never commit real credentials.
 
 ### Admin
@@ -60,11 +62,11 @@ The Vite development server prints its local URL. Build output goes to `admin/di
 
 ```bash
 cd mobile
-npm ci
-npm start
+bun install
+bun start
 ```
 
-Use Expo's displayed options to open an emulator or development device. `npm run build` exports the Android and iOS bundles to `mobile/dist/`; it is not a store submission or native binary build.
+Use Expo's displayed options to open an emulator or development device. `bun run build` exports the Android and iOS bundles to `mobile/dist/`; it is not a store submission or native binary build.
 
 ## Quality checks
 

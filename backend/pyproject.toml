@@ -11,6 +11,7 @@ dependencies = [
     "djangorestframework-simplejwt==5.5.1",
     "psycopg[binary]==3.3.6",
     "bcrypt==5.0.0",
+    "drf-spectacular==0.30.0",
 ]
 
 [dependency-groups]
@@ -57,5 +58,10 @@ exclude = "(^|/)(\\.venv|migrations)/"
 django_settings_module = "config.settings.test"
 
 [[tool.mypy.overrides]]
-module = ["django.*", "rest_framework.*", "rest_framework_simplejwt.*", "environ"]
+module = ["django.*", "rest_framework.*", "rest_framework_simplejwt.*", "environ", "drf_spectacular.*"]
 ignore_missing_imports = true
+
+[[tool.mypy.overrides]]
+module = ["config.openapi", "apps.*.openapi"]
+disallow_untyped_calls = false
+disallow_subclassing_any = false

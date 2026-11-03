@@ -7,6 +7,7 @@ below route them through the same renderer the DRF exception handler uses.
 
 from django.http import HttpRequest, JsonResponse
 from django.urls import URLPattern, URLResolver, include, path
+from drf_spectacular.views import SpectacularAPIView, SpectacularSwaggerView
 
 from config.error_catalogue import ErrorCode
 from config.exceptions import (
@@ -49,6 +50,8 @@ def handler500(request: HttpRequest) -> JsonResponse:
 # `include` here and never a second spelling of the prefix inside the app.
 api_patterns: list[URLPattern | URLResolver] = [
     path("health", health, name="health"),
+    path("schema", SpectacularAPIView.as_view(), name="schema"),
+    path("docs", SpectacularSwaggerView.as_view(url_name="schema"), name="swagger-ui"),
     path("", include("apps.accounts.urls")),
     path("", include("apps.wallet.urls")),
     path("", include("apps.quests.urls")),

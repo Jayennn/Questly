@@ -141,6 +141,22 @@ endpoint as everyone else.
 with the API's JSON not-found envelope rather than a login page. Data
 inspection happens through the Admin API and the audit log.
 
+### API documentation (Swagger & OpenAPI)
+
+Interactive Swagger UI documentation is served at `/api/docs` and the machine-readable
+OpenAPI 3.0 schema at `/api/schema`.
+
+To authenticate in Swagger UI:
+1. Log in via `POST /api/auth/login` to obtain an `access_token`.
+2. Click the **Authorize** button at the top of Swagger UI.
+3. Enter the access token into the `jwtAuth` Bearer field (either `<token>` or `Bearer <token>`).
+4. Execute authenticated requests directly from the browser.
+
+The schema is generated via `drf-spectacular` and includes explicit operation IDs,
+request and response payloads, pagination query parameters, required idempotency headers,
+and standard error response envelopes. The design document [`../docs/api-contract.md`](../docs/api-contract.md)
+remains the authoritative specification.
+
 ## Quality gates
 
 All gates run from `backend/`. The container variants are the supported path,

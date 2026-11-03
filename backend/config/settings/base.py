@@ -56,6 +56,7 @@ INSTALLED_APPS = [
     "django.contrib.contenttypes",
     "django.contrib.gis",
     "rest_framework",
+    "drf_spectacular",
     "apps.accounts",
     "apps.wallet",
     "apps.escrow",
@@ -73,6 +74,16 @@ MIDDLEWARE = [
     "config.middleware.RequestIdMiddleware",
     "django.middleware.common.CommonMiddleware",
     "django.middleware.clickjacking.XFrameOptionsMiddleware",
+]
+
+# Only the interactive API documentation page renders a template; every API
+# response stays JSON. The page loads its Swagger UI assets from a CDN, so no
+# static-file pipeline is needed.
+TEMPLATES = [
+    {
+        "BACKEND": "django.template.backends.django.DjangoTemplates",
+        "APP_DIRS": True,
+    }
 ]
 
 ROOT_URLCONF = "config.urls"
@@ -110,6 +121,41 @@ REST_FRAMEWORK = {
     # response: DRF's default negotiator answers an unsatisfiable Accept with
     # 406, a status the error catalogue does not define.
     "DEFAULT_CONTENT_NEGOTIATION_CLASS": "config.negotiation.JSONOnlyContentNegotiation",
+    "DEFAULT_SCHEMA_CLASS": "config.openapi.QuestlyAutoSchema",
+}
+
+# The OpenAPI description generated from the views. It documents the routes the
+# code actually mounts; the written contract in `docs/` remains authoritative.
+SPECTACULAR_SETTINGS = {
+    "TITLE": "Questly API",
+    "DESCRIPTION": (
+        "Hyperlocal paid quest board. Authenticate with `POST /api/auth/login`, "
+        "then press Authorize and paste the `access_token`. Mutating endpoints "
+        "that move money or change quest state require an `Idempotency-Key` header."
+    ),
+    "VERSION": "0.1.0",
+    "SERVE_INCLUDE_SCHEMA": False,
+    # The schema and its viewer are public documentation, not account actions,
+    # so they bypass the account gate that every API endpoint carries.
+    "SERVE_PERMISSIONS": ["rest_framework.permissions.AllowAny"],
+    "SERVE_AUTHENTICATION": [],
+    "COMPONENT_SPLIT_REQUEST": True,
+    "SCHEMA_PATH_PREFIX": r"/api",
+    "SWAGGER_UI_SETTINGS": {"persistAuthorization": True},
+    "TAGS": [
+        {"name": "auth", "description": "Authentication and session management"},
+        {"name": "users", "description": "User profiles and identity verification status"},
+        {
+            "name": "wallet",
+            "description": ("Wallet balance, transaction ledger, and top-up/withdrawal operations"),
+        },
+        {
+            "name": "quests",
+            "description": ("Quest discovery, publication, applications, and lifecycle actions"),
+        },
+        {"name": "admin", "description": "Administrative review and reconciliation queues"},
+        {"name": "payments", "description": "Payment gateway webhooks"},
+    ],
 }
 
 

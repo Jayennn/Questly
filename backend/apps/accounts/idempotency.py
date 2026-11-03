@@ -38,6 +38,7 @@ from config.error_catalogue import ErrorCode
 
 IDEMPOTENCY_HEADER = "Idempotency-Key"
 REPLAY_HEADER = "Idempotent-Replay"
+IDEMPOTENCY_MARKER = "_idempotency_required"
 
 # Client keys are opaque strings of 8 to 128 printable ASCII characters.
 # Provider references are server-written and prefixed `gw:`; one presented as a
@@ -240,6 +241,7 @@ def idempotent(
                 view_kwargs=kwargs,
             )
 
+        setattr(wrapper, IDEMPOTENCY_MARKER, required)
         return wrapper
 
     return decorator

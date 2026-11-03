@@ -8,3 +8,7 @@ class AccountsConfig(AppConfig):
 
     default_auto_field = "django.db.models.BigAutoField"
     name = "apps.accounts"
+
+    def ready(self) -> None:
+        """Register OpenAPI documentation extensions for accounts endpoints."""
+        import apps.accounts.openapi  # noqa: F401
