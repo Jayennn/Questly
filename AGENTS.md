@@ -8,7 +8,7 @@ Questly is a paid, hyperlocal quest board for a campus MVP. A Quest Giver publis
 |---|---|---|---|
 | `backend/` | Python 3.12+ (3.14), Django 6.0, DRF, GeoDjango + PostGIS | `uv` (`uv.lock`), containerized checks via `podman` (`Makefile`) | Tasks 1–9, 9b, 10, 11, and 12 implemented, plus the withdrawal path end to end (`accounts`, `audit`, `wallet`, `escrow`, `quests`; tests passing via `make container-test`) |
 | `admin/` | React 19, Vite, TypeScript | `npm` (`package-lock.json`) | Buildable shell (Task 1–2); feature work is Task 19 |
-| `mobile/` | React Native, Expo, TypeScript | `npm` (`package-lock.json`) | Buildable shell (Task 1–2); feature work is Task 20 |
+| `mobile/` | React Native, Expo, TypeScript | `bun` (`bun.lock`) | Authentication foundation implemented; feature work in progress (Task 20) |
 | `bruno/` | OpenCollection YAML (`@usebruno/cli`) | `bru run --env local` | Covers live endpoints (`/api/health`, `E-01..E-04`, `E-06`, `E-11`, `E-13..E-34`, `E-36`, `E-62`); the Admin review endpoints are live but need a seeded submission, so `bruno/README.md` documents them instead; the withdrawal reconciliation endpoints (`E-65`, `E-66`) are not in the collection yet |
 | `docs/` | Markdown + Mermaid | — | Authoritative design (`docs/README.md` maps each concern to its file) |
 | `docker-compose.yml` | PostgreSQL 17 + PostGIS 3.5, MinIO | `docker compose` / `podman` | Local database (`127.0.0.1:5432`, or `55432` for container tests) and private S3 bucket |
@@ -36,7 +36,7 @@ make format-check         # uv run ruff format --check .
 
 Frontend checks:
 - `admin/`: `npm run lint && npm run typecheck && npm run build`
-- `mobile/`: `npm run lint && npm run typecheck && npm run build && npx expo-doctor`
+- `mobile/`: `bun run lint && bun run typecheck && bun run build && bunx expo-doctor`
 
 ## Where the truth lives
 

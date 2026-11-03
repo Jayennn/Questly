@@ -4,8 +4,9 @@
     "strict": true,
     "noEmit": true,
     "noUnusedLocals": true,
-    "noUnusedParameters": true
+    "noUnusedParameters": true,
+    "types": ["node"]
   },
-  "include": ["App.tsx", "eslint.config.mjs"],
+  "include": ["App.tsx", "eslint.config.mjs", "src/**/*"],
   "exclude": ["node_modules", "dist", ".expo"]
 }
