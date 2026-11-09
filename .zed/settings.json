@@ -1,0 +1,18 @@
+{
+  "lsp": {
+    "pyright": {
+      "settings": {
+        "python": {
+          "pythonPath": "backend/.venv/bin/python",
+        },
+      },
+    },
+    "basedpyright": {
+      "settings": {
+        "python": {
+          "pythonPath": "backend/.venv/bin/python",
+        },
+      },
+    },
+  },
+}
