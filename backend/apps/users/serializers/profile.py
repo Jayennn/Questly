@@ -1,53 +1,15 @@
-from django.contrib.auth.hashers import make_password
 from rest_framework import serializers
 
 from apps.users.models import User
 
 
-class UserSerializer(serializers.ModelSerializer):
-    class Meta:
-        model = User
-        fields = [
-            "id",
-            "username",
-            "email",
-            "phone_number",
-            "account_status",
-            "verification_status",
-            "level",
-            "experience",
-            "trust_score",
-            "created_at",
-            "updated_at",
-        ]
-
-
-class RegisterSerializer(serializers.ModelSerializer):
-    password = serializers.CharField(write_only=True, min_length=8)
-
-    class Meta:
-        model = User
-        fields = [
-            "id",
-            "username",
-            "email",
-            "phone_number",
-            "password",
-        ]
-
-    def create(self, validated_data):
-        # Hash password before saving
-        validated_data["password"] = make_password(validated_data["password"])
-        return User.objects.create(**validated_data)
-
-
-class LoginSerializer(serializers.Serializer):
-    email = serializers.EmailField()
-    password = serializers.CharField(write_only=True)
-
-
 class ProfileSerializer(serializers.ModelSerializer):
-    """The caller's own profile. Only reachable by that account."""
+    """The caller's own profile. Only reachable by that account.
+
+    The single shape for a user as returned by register, login and the profile
+    read, so the three endpoints cannot drift into describing the same row
+    differently.
+    """
 
     class Meta:
         model = User
