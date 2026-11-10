@@ -1,0 +1,31 @@
+# Local PostgreSQL for the Django backend.
+#
+#   cp .env.example .env   # once; adjust POSTGRES_PORT if 5432 is taken
+#   docker compose up -d
+#   .venv/bin/python manage.py migrate
+#
+# Django picks the server up when POSTGRES_DB is in the environment; direnv
+# loads the same .env (see .envrc). Data lives in the pgdata volume.
+services:
+  db:
+    image: postgres:17-alpine
+    container_name: questly-db
+    restart: unless-stopped
+    environment:
+      POSTGRES_DB: ${POSTGRES_DB:-questly}
+      POSTGRES_USER: ${POSTGRES_USER:-questly}
+      POSTGRES_PASSWORD: ${POSTGRES_PASSWORD:-questly}
+    ports:
+      - "${POSTGRES_PORT:-5432}:5432"
+    volumes:
+      - pgdata:/var/lib/postgresql/data
+    healthcheck:
+      test:
+        - CMD-SHELL
+        - pg_isready -U ${POSTGRES_USER:-questly} -d ${POSTGRES_DB:-questly}
+      interval: 5s
+      timeout: 5s
+      retries: 10
+
+volumes:
+  pgdata:
