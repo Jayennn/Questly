@@ -5,30 +5,7 @@ info:
 
 http:
   method: GET
-  url: "{{baseUrl}}/api/users/"
-  params:
-    - name: page
-      value: "1"
-      type: query
-      description: 1-based page number. A page past the end answers 404.
-    - name: page_size
-      value: "20"
-      type: query
-      description: Rows per page. Default 20, capped at 100.
-    - name: verification_status
-      value: ""
-      type: query
-      description: >-
-        verified | pending | unverified | rejected. Empty means no filter; an
-        unrecognised value answers 400 rather than an empty list.
-    - name: account_status
-      value: ""
-      type: query
-      description: active | suspended | banned. Empty means no filter.
-    - name: search
-      value: ""
-      type: query
-      description: Case-insensitive match on username or email.
+  url: "{{baseUrl}}/api/users/?page=1&page_size=20"
   auth:
     type: bearer
     token: "{{accessToken}}"

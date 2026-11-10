@@ -20,7 +20,7 @@ file:
 bunx @usebruno/cli@latest run -r --env questly --env-var baseUrl=http://127.0.0.1:8012
 ```
 
-All 10 requests and 31 assertions pass against a clean database.
+All 15 requests and 45 assertions pass against a clean database.
 
 | Request | Endpoint | Auth | Success |
 |---|---|---|---|
@@ -34,6 +34,12 @@ All 10 requests and 31 assertions pass against a clean database.
 | `users/Read Public Profile` | `GET /api/users/{id}/` | bearer | 200 public profile |
 | `users/List Users` | `GET /api/users/` | bearer | 200 paginated accounts |
 | `session/Logout` | `POST /api/auth/logout/` | bearer + refresh token in body | 200 |
+| `users/Login Second Account` | `POST /api/auth/login/` | none | 200 second token |
+| `quests/Login Verified Account` | `POST /api/auth/login/` | none | 200 verified token |
+| `quests/Publish Quest` | `POST /api/quests/` | bearer, verified | 201 quest |
+| `quests/Read My Quests` | `GET /api/quests/?scope=mine` | bearer | 200 own quests |
+| `quests/Read One Quest` | `GET /api/quests/{id}/` | bearer | 200 quest |
+| `quests/Browse Guild` | `GET /api/quests/` | bearer | 200 nearby quests |
 
 ## Run order
 
@@ -49,7 +55,13 @@ The collection is stateful: tokens and ids are captured as it runs. The folder
 7. `users/Register Second Account` — captures `otherUserId`
 8. `users/Read Public Profile`
 9. `users/List Users` — the paginated account list
-10. `session/Logout` — **last**: it revokes both tokens
+10. `users/Login Second Account` — captures `secondAccessToken`
+11. `quests/Login Verified Account` — captures `verifiedAccessToken` (needs `seed_verified_users`)
+12. `quests/Publish Quest` — captures `questId`
+13. `quests/Read My Quests`
+14. `quests/Read One Quest`
+15. `quests/Browse Guild` — runs as the second account, since the Guild excludes your own quests
+16. `session/Logout` — **last**: it revokes both tokens
 
 Logout lives in its own `session/` folder for exactly this reason. Inside `auth/`
 it would have run before the `users/` folder and revoked the token those requests

@@ -1,0 +1,65 @@
+info:
+  name: Login Verified Account
+  type: http
+  seq: 1
+  tags:
+    - setup
+
+http:
+  method: POST
+  url: "{{baseUrl}}/api/auth/login/"
+  body:
+    type: json
+    data: |-
+      {
+        "email": "alex.verified@questly.app",
+        "password": "Password123!"
+      }
+
+runtime:
+  scripts:
+    - type: after-response
+      code: |-
+        const body = res.getBody();
+        if (body && body.success && body.data && body.data.tokens) {
+          bru.setVar("verifiedAccessToken", body.data.tokens.access);
+          bru.setVar("verifiedUserId", body.data.user.id);
+        }
+    - type: tests
+      code: |-
+        test("returns 200", function () {
+          expect(res.getStatus()).to.equal(200);
+        });
+        test("the account really is verified, which publishing requires", function () {
+          expect(res.getBody().data.user.verification_status).to.equal("verified");
+        });
+
+docs: |-
+  SETUP FIXTURE, not a product endpoint. Signs in as a seeded verified account
+  and captures its token as `verifiedAccessToken`.
+
+  It exists because `POST /api/quests/` requires
+  `verification_status = verified`, and `auth/Register` creates an unverified
+  account. Without this, every request in `quests/` would answer 403 — correctly,
+  but that is the gate working, not the endpoints being exercised.
+
+  PREREQUISITE: the verified roster must be seeded.
+
+  ```bash
+  cd backend && direnv exec . .venv/bin/python manage.py seed_verified_users
+  ```
+
+  That creates five accounts, `*.verified@questly.app`, all with password
+  `Password123!`. This request uses `alex.verified@questly.app`.
+
+  Does not touch `accessToken`, so the caller registered by `auth/Register`
+  stays signed in for the `users/` requests.
+
+  Expected: 200 with a token pair and `verification_status: verified`.
+
+settings:
+  encodeUrl: true
+  timeout: 0
+  followRedirects: true
+  maxRedirects: 5
+  forwardAuthorizationHeader: false

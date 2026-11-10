@@ -1,0 +1,54 @@
+info:
+  name: Read My Quests
+  type: http
+  seq: 3
+
+http:
+  method: GET
+  url: "{{baseUrl}}/api/quests/?scope=mine"
+  auth:
+    type: bearer
+    token: "{{verifiedAccessToken}}"
+
+runtime:
+  scripts:
+    - type: tests
+      code: |-
+        test("returns 200", function () {
+          expect(res.getStatus()).to.equal(200);
+        });
+        test("the quest just published is here", function () {
+          const ids = res.getBody().data.results.map((row) => row.id);
+          expect(ids).to.include(bru.getVar("questId"));
+        });
+        test("the owner sees their own quest as quest_giver", function () {
+          const mine = res.getBody().data.results.find(
+            (row) => row.id === bru.getVar("questId")
+          );
+          expect(mine.my_role).to.equal("quest_giver");
+          expect(mine.application_count).to.equal(0);
+        });
+
+docs: |-
+  List the caller's own quests (`GET /api/quests/?scope=mine`). Authenticated.
+
+  Unlike the Guild, this scope needs no coordinates and returns every status —
+  `open`, `applied`, `accepted`, and the rest — because the owner is allowed to
+  see their own quest whatever state it is in.
+
+  `?status=` narrows it, and unlike the Guild it accepts the full status
+  vocabulary: `open, applied, accepted, in_progress, completed, paid,
+  cancelled, expired`.
+
+  This is the only listing where `application_count` is a number rather than
+  null: how many people are competing for a quest is the owner's business.
+
+  Expected: 200 with `count`, `page`, `page_size`, `results`.
+  Errors: 400 for an unknown status value; 401 unauthenticated.
+
+settings:
+  encodeUrl: true
+  timeout: 0
+  followRedirects: true
+  maxRedirects: 5
+  forwardAuthorizationHeader: false

@@ -1,0 +1,57 @@
+info:
+  name: Read One Quest
+  type: http
+  seq: 4
+
+http:
+  method: GET
+  url: "{{baseUrl}}/api/quests/:id/"
+  params:
+    - name: id
+      value: "{{questId}}"
+      type: path
+      description: Captured by quests/Publish Quest.
+  auth:
+    type: bearer
+    token: "{{verifiedAccessToken}}"
+
+runtime:
+  scripts:
+    - type: tests
+      code: |-
+        test("returns 200", function () {
+          expect(res.getStatus()).to.equal(200);
+        });
+        test("the owner sees the precise point", function () {
+          const location = res.getBody().data.location;
+          expect(location.precision).to.equal("precise");
+          expect(location.point).to.be.an("object");
+        });
+        test("the owner sees the application count", function () {
+          expect(res.getBody().data.application_count).to.be.a("number");
+        });
+
+docs: |-
+  Read one quest (`GET /api/quests/{id}/`). Authenticated.
+
+  What the caller sees depends on their relation to the quest:
+
+  | Caller | Location | `application_count` | `my_role` |
+  |---|---|---|---|
+  | The Quest Giver | `precise`, with `point` | number | `quest_giver` |
+  | Anyone else | `fuzzy`, with a 150 m `center` | null | `viewer` |
+
+  A quest that is not `open` is visible to its owner only. A non-participant
+  receives 404 rather than 403, so the API does not confirm that a private quest
+  exists.
+
+  Expected: 200 with the quest object.
+  Errors: 401 unauthenticated; 404 for an unknown id, or a quest that is not
+  open and does not belong to the caller.
+
+settings:
+  encodeUrl: true
+  timeout: 0
+  followRedirects: true
+  maxRedirects: 5
+  forwardAuthorizationHeader: false
