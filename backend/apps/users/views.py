@@ -1,3 +1,4 @@
+import uuid
 from typing import Any, cast
 
 from django.contrib.auth.hashers import check_password
@@ -19,17 +20,80 @@ from apps.users.tokens import is_token_revoked, issue_tokens, revoke_token
 from config.responses import errorResponse, successResponse
 
 from .models import User
-from .serializers import LoginSerializer, RegisterSerializer, UserSerializer
+from .serializers import (
+    LoginSerializer,
+    ProfileSerializer,
+    ProfileUpdateSerializer,
+    PublicProfileSerializer,
+    RegisterSerializer,
+    UserSerializer,
+)
+
+
+@api_view(["GET", "PUT", "PATCH"])
+@permission_classes([IsAuthenticated])
+def me(request: Request) -> Response:
+    """Read or update the caller's own profile."""
+    if request.method == "GET":
+        return successResponse(
+            message="Profile retrieved successfully",
+            data=ProfileSerializer(request.user).data,
+        )
+
+    payload = cast(dict[str, Any], request.data)
+    serializer = ProfileUpdateSerializer(
+        request.user,
+        data=payload,
+        partial=request.method == "PATCH",
+    )
+
+    if not serializer.is_valid():
+        return errorResponse(
+            message="Profile update failed",
+            errors=serializer.errors,
+            status_code=status.HTTP_400_BAD_REQUEST,
+        )
+
+    validated = cast(dict[str, Any], serializer.validated_data)
+    phone_number = validated.get("phone_number")
+    if phone_number is not None and User.objects.filter(
+        phone_number=phone_number
+    ).exclude(pk=request.user.pk).exists():
+        return errorResponse(
+            message="Phone number is already registered",
+            errors={"phone_number": ["is already registered"]},
+            status_code=status.HTTP_409_CONFLICT,
+        )
+
+    with transaction.atomic():
+        serializer.save()
+
+    return successResponse(
+        message="Profile updated successfully",
+        data=ProfileSerializer(request.user).data,
+    )
 
 
 @api_view(["GET"])
 @permission_classes([IsAuthenticated])
-def index(request: Request) -> Response:
-    users = User.objects.all()
-    serializer = UserSerializer(users, many=True)
+def public_profile(request: Request, user_id: uuid.UUID) -> Response:
+    """Another account's public profile, used by applicant lists and reports."""
+    if user_id == request.user.id:
+        return errorResponse(
+            message="Use the profile endpoint for your own account",
+            status_code=status.HTTP_404_NOT_FOUND,
+        )
+
+    user = User.objects.filter(id=user_id).first()
+    if user is None:
+        return errorResponse(
+            message="User not found",
+            status_code=status.HTTP_404_NOT_FOUND,
+        )
+
     return successResponse(
-        message="Users retrieved successfully",
-        data=serializer.data,
+        message="Profile retrieved successfully",
+        data=PublicProfileSerializer(user).data,
     )
 
 
