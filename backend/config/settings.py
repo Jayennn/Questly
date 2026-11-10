@@ -43,6 +43,7 @@ INSTALLED_APPS = [
     "rest_framework",
     # Local apps
     "apps.users",
+    "apps.quests",
 ]
 
 MIDDLEWARE = [
