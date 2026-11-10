@@ -20,7 +20,7 @@ file:
 bunx @usebruno/cli@latest run -r --env questly --env-var baseUrl=http://127.0.0.1:8012
 ```
 
-All 9 requests and 27 assertions pass against a clean database.
+All 10 requests and 31 assertions pass against a clean database.
 
 | Request | Endpoint | Auth | Success |
 |---|---|---|---|
@@ -32,6 +32,7 @@ All 9 requests and 27 assertions pass against a clean database.
 | `users/Update My Profile` | `PATCH /api/users/me/` | bearer | 200 own profile |
 | `users/Register Second Account` | `POST /api/auth/register/` | none | 201 second user |
 | `users/Read Public Profile` | `GET /api/users/{id}/` | bearer | 200 public profile |
+| `users/List Users` | `GET /api/users/` | bearer | 200 paginated accounts |
 | `session/Logout` | `POST /api/auth/logout/` | bearer + refresh token in body | 200 |
 
 ## Run order
@@ -47,7 +48,8 @@ The collection is stateful: tokens and ids are captured as it runs. The folder
 6. `users/Update My Profile`
 7. `users/Register Second Account` — captures `otherUserId`
 8. `users/Read Public Profile`
-9. `session/Logout` — **last**: it revokes both tokens
+9. `users/List Users` — the paginated account list
+10. `session/Logout` — **last**: it revokes both tokens
 
 Logout lives in its own `session/` folder for exactly this reason. Inside `auth/`
 it would have run before the `users/` folder and revoked the token those requests

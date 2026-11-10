@@ -1,0 +1,92 @@
+info:
+  name: List Users
+  type: http
+  seq: 5
+
+http:
+  method: GET
+  url: "{{baseUrl}}/api/users/"
+  params:
+    - name: page
+      value: "1"
+      type: query
+      description: 1-based page number. A page past the end answers 404.
+    - name: page_size
+      value: "20"
+      type: query
+      description: Rows per page. Default 20, capped at 100.
+    - name: verification_status
+      value: ""
+      type: query
+      description: >-
+        verified | pending | unverified | rejected. Empty means no filter; an
+        unrecognised value answers 400 rather than an empty list.
+    - name: account_status
+      value: ""
+      type: query
+      description: active | suspended | banned. Empty means no filter.
+    - name: search
+      value: ""
+      type: query
+      description: Case-insensitive match on username or email.
+  auth:
+    type: bearer
+    token: "{{accessToken}}"
+
+runtime:
+  scripts:
+    - type: tests
+      code: |-
+        test("returns 200", function () {
+          expect(res.getStatus()).to.equal(200);
+        });
+        test("the envelope reports the page and the total, not just rows", function () {
+          const data = res.getBody().data;
+          expect(data.count).to.be.a("number");
+          expect(data.page).to.equal(1);
+          expect(data.page_size).to.equal(20);
+          expect(data.results).to.be.an("array");
+        });
+        test("the caller and the second account are both present", function () {
+          const ids = res.getBody().data.results.map((row) => row.id);
+          expect(ids).to.include(bru.getVar("userId"));
+          expect(ids).to.include(bru.getVar("otherUserId"));
+        });
+        test("no password hash is ever returned", function () {
+          for (const row of res.getBody().data.results) {
+            expect(row).to.not.have.property("password");
+          }
+        });
+
+docs: |-
+  List every account (`GET /api/users/`). Authenticated.
+
+  THIS ENDPOINT IS NOT ADMIN-GATED. It returns each account's `email` and
+  `phone_number` to any authenticated caller, because this build has no admin
+  principal — `User` carries no role or staff field. Treat it as a development
+  and inspection tool until roles exist. See `TODO.md` at the repository root.
+
+  | Param | Meaning |
+  |---|---|
+  | `page` | 1-based page number, default 1 |
+  | `page_size` | Rows per page, default 20, capped at 100 |
+  | `verification_status` | `verified` \| `pending` \| `unverified` \| `rejected` |
+  | `account_status` | `active` \| `suspended` \| `banned` |
+  | `search` | Case-insensitive match on username or email |
+
+  Ordering is `created_at`, then `id`, so pagination is stable across calls.
+
+  An unknown `verification_status` or `account_status` answers 400 naming the
+  accepted values, rather than filtering to an empty list that would read as
+  "no such account".
+
+  Expected: 200 with `count`, `page`, `page_size`, `results`.
+  Errors: 400 for an unknown status filter; 401 when unauthenticated; 404 for a
+  page number past the end.
+
+settings:
+  encodeUrl: true
+  timeout: 0
+  followRedirects: true
+  maxRedirects: 5
+  forwardAuthorizationHeader: false
