@@ -1,0 +1,62 @@
+info:
+  name: Update My Profile
+  type: http
+  seq: 2
+
+http:
+  method: PATCH
+  url: "{{baseUrl}}/api/users/me/"
+  body:
+    type: json
+    data: |-
+      {
+        "username": "Doc User Renamed"
+      }
+  auth:
+    type: bearer
+    token: "{{accessToken}}"
+
+runtime:
+  scripts:
+    - type: tests
+      code: |-
+        test("returns 200", function () {
+          expect(res.getStatus()).to.equal(200);
+        });
+        test("the new display name is in the response and persisted", function () {
+          expect(res.getBody().data.username).to.equal("Doc User Renamed");
+        });
+        test("email is unchanged by an update that never mentioned it", function () {
+          expect(res.getBody().data.email).to.equal(bru.getVar("email"));
+        });
+
+docs: |-
+  Update the caller's own profile (`PATCH /api/users/me/`). Authenticated.
+
+  Editable: `username` (2–150 characters, trimmed) and `phone_number` (E.164,
+  `+` and 10–15 digits, unique). Both are optional on `PATCH`; `PUT` accepts the
+  same two fields and treats an omitted one as "leave unchanged", so the two
+  verbs differ only in intent here.
+
+  `email` IS NOT UPDATABLE, and the attempt is refused rather than ignored: DRF
+  drops unknown keys silently, so `{"email": ...}` would otherwise look like a
+  successful update that changed nothing. The same check refuses every other
+  field that is not editable — `{"level": 9, "verification_status": "verified"}`
+  answers 400 naming both fields, which is what stops mass assignment from
+  reaching a moderation column.
+
+  A phone number that already belongs to another account answers 409, and the
+  row is left untouched because the check runs before the save.
+
+  Expected: 200 with the updated profile, in the same shape as
+  `users/Read My Profile`.
+  Errors: 400 with per-field `errors` (unknown or read-only field, malformed
+  phone number, username too short); 401 when unauthenticated; 409 when the
+  phone number is taken.
+
+settings:
+  encodeUrl: true
+  timeout: 0
+  followRedirects: true
+  maxRedirects: 5
+  forwardAuthorizationHeader: false

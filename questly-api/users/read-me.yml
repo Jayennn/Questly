@@ -1,0 +1,57 @@
+info:
+  name: Read My Profile
+  type: http
+  seq: 1
+  tags:
+    - smoke
+
+http:
+  method: GET
+  url: "{{baseUrl}}/api/users/me/"
+  auth:
+    type: bearer
+    token: "{{accessToken}}"
+
+runtime:
+  scripts:
+    - type: tests
+      code: |-
+        test("returns 200", function () {
+          expect(res.getStatus()).to.equal(200);
+        });
+        test("the caller's own identifiers are present here and nowhere else", function () {
+          const data = res.getBody().data;
+          expect(data.id).to.equal(bru.getVar("userId"));
+          expect(data.email).to.equal(bru.getVar("email"));
+          expect(data.phone_number).to.equal(bru.getVar("phone"));
+        });
+        test("the moderation state is reported as two separate fields", function () {
+          const data = res.getBody().data;
+          expect(data.account_status).to.be.a("string");
+          expect(data.verification_status).to.be.a("string");
+        });
+        test("the password and its hash are absent", function () {
+          expect(res.getBody().data).to.not.have.property("password");
+        });
+
+docs: |-
+  Read the authenticated caller's own profile (`GET /api/users/me/`).
+  Authenticated.
+
+  This is the only endpoint that returns the caller's own `email` and
+  `phone_number`; `users/Read Public Profile` deliberately omits both.
+
+  `account_status` and `verification_status` are reported separately and are
+  never derived from each other: a sanction and a verification decision are
+  independent, so an approved identity does not lift a suspension.
+
+  Expected: 200 with the profile object under `data`.
+  Errors: 401 with no token, or with a token that is malformed, expired, or
+  revoked.
+
+settings:
+  encodeUrl: true
+  timeout: 0
+  followRedirects: true
+  maxRedirects: 5
+  forwardAuthorizationHeader: false

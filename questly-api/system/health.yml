@@ -1,0 +1,41 @@
+info:
+  name: Health Check
+  type: http
+  seq: 1
+  tags:
+    - smoke
+
+http:
+  method: GET
+  url: "{{baseUrl}}/api/health/"
+
+runtime:
+  scripts:
+    - type: tests
+      code: |-
+        test("returns 200 with status ok", function () {
+          expect(res.getStatus()).to.equal(200);
+        });
+        test("the body is the plain probe object, not the success envelope", function () {
+          expect(res.getBody()).to.eql({ status: "ok" });
+        });
+
+docs: |-
+  Liveness probe (`GET /api/health/`). Public, no database query.
+
+  The one route that does not use the `{success, message, data}` envelope: it
+  returns `{"status": "ok"}` verbatim, so an uptime monitor needs no knowledge
+  of this API's response contract.
+
+  Run it first. If it answers, the server is up and every other request in the
+  collection has something to talk to; if it does not, the problem is the
+  server, not the request.
+
+  Expected: 200 `{"status": "ok"}`.
+
+settings:
+  encodeUrl: true
+  timeout: 0
+  followRedirects: true
+  maxRedirects: 5
+  forwardAuthorizationHeader: false

@@ -1,0 +1,32 @@
+name: questly
+variables:
+  - name: baseUrl
+    value: http://127.0.0.1:8000
+    description: Django development server. Run `manage.py runserver` from backend/. Every route lives under /api/ and ends with a trailing slash.
+  - name: accessToken
+    value: ""
+    description: Set by auth/Login or auth/Refresh. Do not fill by hand.
+  - name: refreshToken
+    value: ""
+    description: Set by auth/Login. Consumed by auth/Refresh and auth/Logout.
+  - name: userId
+    value: ""
+    description: Set by auth/Register. The caller's own id.
+  - name: otherUserId
+    value: "00000000-0000-4000-8000-000000000000"
+    description: Set by users/Register Peer Account. An all-zero UUID matches the route and produces the documented 404, so users/Read Public Profile is runnable before the peer exists.
+  - name: email
+    value: ""
+    description: Set by auth/Register, generated per run because email is a unique account identifier.
+  - name: phone
+    value: ""
+    description: Set by auth/Register, generated per run because phone_number is a unique account identifier.
+  - name: password
+    value: Password123!
+    description: Set by auth/Register. Used by auth/Login.
+  - name: peerEmail
+    value: ""
+    description: Set by users/Register Peer Account.
+  - name: peerPhone
+    value: ""
+    description: Set by users/Register Peer Account.
