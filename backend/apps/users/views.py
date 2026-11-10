@@ -26,7 +26,6 @@ from .serializers import (
     ProfileUpdateSerializer,
     PublicProfileSerializer,
     RegisterSerializer,
-    UserSerializer,
 )
 
 
@@ -113,7 +112,7 @@ def register(request: Request) -> Response:
 
     return successResponse(
         message="User registered successfully",
-        data=UserSerializer(user).data,
+        data=ProfileSerializer(user).data,
         status_code=status.HTTP_201_CREATED,
     )
 
@@ -156,7 +155,7 @@ def login(request: Request) -> Response:
     return successResponse(
         message="Login successful",
         data={
-            "user": UserSerializer(user).data,
+            "user": ProfileSerializer(user).data,
             "tokens": issue_tokens(user),
         },
     )

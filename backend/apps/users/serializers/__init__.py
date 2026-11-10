@@ -1,0 +1,21 @@
+"""Serializers for the users app, grouped by the surface they serve.
+
+`auth` holds what register and login accept; `profile` holds what the profile
+endpoints read and write. Both are re-exported here so a caller can import from
+`apps.users.serializers` without knowing the grouping.
+"""
+
+from .auth import LoginSerializer, RegisterSerializer
+from .profile import (
+    ProfileSerializer,
+    ProfileUpdateSerializer,
+    PublicProfileSerializer,
+)
+
+__all__ = [
+    "LoginSerializer",
+    "ProfileSerializer",
+    "ProfileUpdateSerializer",
+    "PublicProfileSerializer",
+    "RegisterSerializer",
+]
