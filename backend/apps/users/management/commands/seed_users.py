@@ -1,9 +1,10 @@
 from typing import Any
 
-from django.contrib.auth.hashers import make_password
 from django.core.management.base import BaseCommand, CommandParser
 
 from apps.users.models import User
+
+from ._seeding import seed_accounts
 
 DEFAULT_USERS = [
     {
@@ -51,29 +52,10 @@ class Command(BaseCommand):
 
     def handle(self, *args: Any, **options: Any) -> None:
         if options["clear"]:
+            # Deletes every account, including the verified roster and any
+            # account registered through the API, because this command resets
+            # the demo population rather than one roster.
             deleted_count, _ = User.objects.all().delete()
             self.stdout.write(f"Cleared {deleted_count} existing users.")
 
-        created_count = 0
-        updated_count = 0
-
-        for user_data in DEFAULT_USERS:
-            hashed_password = make_password(user_data["password"])
-            user, created = User.objects.update_or_create(
-                email=user_data["email"],
-                defaults={
-                    "username": user_data["username"],
-                    "phone_number": user_data["phone_number"],
-                    "password": hashed_password,
-                },
-            )
-            if created:
-                created_count += 1
-                self.stdout.write(f"Created user: {user.username} ({user.email})")
-            else:
-                updated_count += 1
-                self.stdout.write(f"Updated user: {user.username} ({user.email})")
-
-        self.stdout.write(
-            f"Seeding completed. {created_count} created, {updated_count} updated."
-        )
+        seed_accounts(self, DEFAULT_USERS)
