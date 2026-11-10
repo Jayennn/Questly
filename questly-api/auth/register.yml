@@ -1,0 +1,88 @@
+info:
+  name: Register
+  type: http
+  seq: 1
+  tags:
+    - smoke
+
+http:
+  method: POST
+  url: "{{baseUrl}}/api/auth/register/"
+  body:
+    type: json
+    data: |-
+      {
+        "username": "Doc User",
+        "email": "{{email}}",
+        "phone_number": "{{phone}}",
+        "password": "{{password}}"
+      }
+
+runtime:
+  scripts:
+    - type: before-request
+      code: |-
+        // email and phone_number are unique account identifiers, so a fixed
+        // literal would let this request pass exactly once. Generating them per
+        // run keeps the collection re-runnable instead of leaving a 400 behind.
+        // phone_number is capped at 15 characters by the model, so the tail is
+        // sized to stay inside it: "+6281" + 10 digits = 15.
+        const tail = String(Date.now()).slice(-8) + String(Math.floor(Math.random() * 90) + 10);
+        bru.setVar("email", "doc." + tail + "@example.com");
+        bru.setVar("phone", "+6281" + tail);
+        bru.setVar("password", "Password123!");
+    - type: after-response
+      code: |-
+        const body = res.getBody();
+        if (body && body.success && body.data && body.data.id) {
+          bru.setVar("userId", body.data.id);
+        }
+    - type: tests
+      code: |-
+        test("returns 201", function () {
+          expect(res.getStatus()).to.equal(201);
+        });
+        test("the account starts active, unverified, level 1", function () {
+          const user = res.getBody().data;
+          expect(user.account_status).to.equal("active");
+          expect(user.verification_status).to.equal("unverified");
+          expect(user.level).to.equal(1);
+          expect(user.experience).to.equal(0);
+        });
+        test("the password is never echoed back", function () {
+          expect(res.getBody().data).to.not.have.property("password");
+        });
+        test("the new id was captured for the requests that need it", function () {
+          expect(bru.getVar("userId")).to.be.a("string");
+          expect(bru.getVar("userId").length).to.be.above(20);
+        });
+
+docs: |-
+  Create an account (`POST /api/auth/register/`). Public.
+
+  | Field | Rules |
+  |---|---|
+  | `username` | 2–150 characters, trimmed; the display name |
+  | `email` | valid address, unique (case-insensitive) |
+  | `phone_number` | `+` and 10–15 digits, unique, at most 15 characters |
+  | `password` | at least 8 characters, hashed before storage |
+
+  Generates `email`, `phone`, and `password` per run because both identifiers are
+  unique; run this before anything authenticated, since `auth/Login` signs in
+  with the generated password — which also proves registration stored the hash
+  correctly.
+
+  REGISTRATION DOES NOT ISSUE TOKENS. Unlike the design contract, the response
+  carries only the created user, so a client must call `auth/Login` next. That is
+  a deliberate difference in this build, recorded in README.md.
+
+  Expected: 201 with the user object under `data`.
+  Errors: 400 `VALIDATION_ERROR` with per-field `errors` (a duplicate email
+  arrives as a 400 on `email`, not as a 409).
+
+settings:
+  encodeUrl: true
+  timeout: 0
+  followRedirects: true
+  maxRedirects: 5
+  forwardAuthorizationHeader: false

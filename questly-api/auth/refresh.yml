@@ -1,0 +1,63 @@
+info:
+  name: Refresh Access Token
+  type: http
+  seq: 3
+
+http:
+  method: POST
+  url: "{{baseUrl}}/api/auth/refresh/"
+  body:
+    type: json
+    data: |-
+      {
+        "refresh": "{{refreshToken}}"
+      }
+
+runtime:
+  scripts:
+    - type: after-response
+      code: |-
+        const body = res.getBody();
+        if (body && body.success && body.data && body.data.access) {
+          bru.setVar("accessToken", body.data.access);
+        }
+    - type: tests
+      code: |-
+        test("returns 200", function () {
+          expect(res.getStatus()).to.equal(200);
+        });
+        test("a new access token came back, and it replaced the captured one", function () {
+          const access = res.getBody().data.access;
+          expect(access).to.be.a("string");
+          expect(access).to.equal(bru.getVar("accessToken"));
+        });
+        test("the refresh token is not returned, because it is not rotated", function () {
+          expect(res.getBody().data).to.not.have.property("refresh");
+        });
+
+docs: |-
+  Exchange a refresh token for a fresh access token (`POST /api/auth/refresh/`).
+  Public endpoint, authenticated by the refresh token in the request body.
+
+  This body field is the single exception to keeping credentials out of request
+  bodies. It is not widened: `auth/Logout` is the only other endpoint that
+  accepts a token in a body, and it also requires the `Authorization` header.
+
+  THE REFRESH TOKEN IS NOT ROTATED. The response carries `access` only, and the
+  refresh token stays valid until it expires (7 days) or is revoked by
+  `auth/Logout`. The design contract specifies rotation with replay detection;
+  this build does not implement it — see README.md.
+
+  A refresh token is rejected with 401 once its `jti` is revoked by logout, and
+  with 401 as well when the account behind it is no longer active.
+
+  Expected: 200 with `data.access`.
+  Errors: 400 when `refresh` is missing; 401 when it is invalid, expired, or
+  revoked.
+
+settings:
+  encodeUrl: true
+  timeout: 0
+  followRedirects: true
+  maxRedirects: 5
+  forwardAuthorizationHeader: false

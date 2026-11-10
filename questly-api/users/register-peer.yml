@@ -1,0 +1,64 @@
+info:
+  name: Register Peer Account
+  type: http
+  seq: 3
+
+http:
+  method: POST
+  url: "{{baseUrl}}/api/auth/register/"
+  body:
+    type: json
+    data: |-
+      {
+        "username": "Peer User",
+        "email": "{{peerEmail}}",
+        "phone_number": "{{peerPhone}}",
+        "password": "Password123!"
+      }
+
+runtime:
+  scripts:
+    - type: before-request
+      code: |-
+        // A second account exists only so that users/Read Public Profile has
+        // somebody to read: the public endpoint answers 404 for the caller's own
+        // id by design. Fresh identifiers keep it re-runnable.
+        const tail = String(Date.now()).slice(-8) + String(Math.floor(Math.random() * 90) + 10);
+        bru.setVar("peerEmail", "peer." + tail + "@example.com");
+        bru.setVar("peerPhone", "+6282" + tail);
+    - type: after-response
+      code: |-
+        const body = res.getBody();
+        if (body && body.success && body.data && body.data.id) {
+          bru.setVar("otherUserId", body.data.id);
+        }
+    - type: tests
+      code: |-
+        test("returns 201", function () {
+          expect(res.getStatus()).to.equal(201);
+        });
+        test("the peer id was captured, and it is not the caller's", function () {
+          expect(bru.getVar("otherUserId")).to.be.a("string");
+          expect(bru.getVar("otherUserId")).to.not.equal(bru.getVar("userId"));
+        });
+
+docs: |-
+  Create a SECOND account (`POST /api/auth/register/`), so that
+  `users/Read Public Profile` has another user to read.
+
+  This is the same endpoint as `auth/Register`, run with a different purpose: it
+  does not touch `accessToken`, so the caller stays logged in, and it stores the
+  new id in `otherUserId`.
+
+  Run it after `auth/Login` and before `users/Read Public Profile`. Without it,
+  `otherUserId` keeps its all-zero default and the public-profile request
+  demonstrates the documented 404 instead of a 200.
+
+  Expected: 201 with the peer user object under `data`.
+
+settings:
+  encodeUrl: true
+  timeout: 0
+  followRedirects: true
+  maxRedirects: 5
+  forwardAuthorizationHeader: false

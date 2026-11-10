@@ -1,0 +1,130 @@
+# Questly API — Bruno collection
+
+An [OpenCollection](https://docs.usebruno.com/opencollection-yaml/overview) YAML
+collection (`opencollection.yml` + `<folder>/folder.yml` + one `.yml` per request).
+Open it with **Bruno → Open Collection**, or run it headlessly:
+
+```bash
+# terminal 1 — the API
+cd backend && direnv exec . .venv/bin/python manage.py runserver
+
+# terminal 2 — the collection, from its own root
+cd questly-api && bunx @usebruno/cli@latest run -r --env questly
+```
+
+`bru run` must be invoked from the collection root, and `-r` is required to walk
+into the folders. Point it at a different server without editing the environment
+file:
+
+```bash
+bunx @usebruno/cli@latest run -r --env questly --env-var baseUrl=http://127.0.0.1:8012
+```
+
+All 9 requests and 27 assertions pass against a clean database.
+
+| Request | Endpoint | Auth | Success |
+|---|---|---|---|
+| `system/Health Check` | `GET /api/health/` | none | 200 `{"status": "ok"}` |
+| `auth/Register` | `POST /api/auth/register/` | none | 201 user |
+| `auth/Login` | `POST /api/auth/login/` | none | 200 user + token pair |
+| `auth/Refresh Access Token` | `POST /api/auth/refresh/` | refresh token in body | 200 access token |
+| `users/Read My Profile` | `GET /api/users/me/` | bearer | 200 own profile |
+| `users/Update My Profile` | `PATCH /api/users/me/` | bearer | 200 own profile |
+| `users/Register Peer Account` | `POST /api/auth/register/` | none | 201 peer user |
+| `users/Read Public Profile` | `GET /api/users/{id}/` | bearer | 200 public profile |
+| `session/Logout` | `POST /api/auth/logout/` | bearer + refresh token in body | 200 |
+
+## Run order
+
+The collection is stateful: tokens and ids are captured as it runs. The folder
+`seq` values encode this order, so a plain `-r` run does the right thing.
+
+1. `system/Health Check` — is the server up?
+2. `auth/Register` — creates the caller, generates `email`/`phone`/`password`, captures `userId`
+3. `auth/Login` — captures `accessToken` and `refreshToken`
+4. `auth/Refresh Access Token` — replaces `accessToken`
+5. `users/Read My Profile`
+6. `users/Update My Profile`
+7. `users/Register Peer Account` — captures `otherUserId`
+8. `users/Read Public Profile`
+9. `session/Logout` — **last**: it revokes both tokens
+
+Logout lives in its own `session/` folder for exactly this reason. Inside `auth/`
+it would have run before the `users/` folder and revoked the token those requests
+need, which is a failure of the collection's ordering, not of the API.
+
+Running `session/Logout` before the authenticated requests makes them answer 401
+until `auth/Login` runs again. That is the endpoint working, not a broken request.
+
+## Base path and the trailing slash
+
+Every route is mounted under `/api/` and **ends with a slash**. The slash is not
+cosmetic: `APPEND_SLASH` can only redirect a `GET`, so a `POST` to
+`/api/auth/login` (no slash) answers **500**, not a redirect. All requests here
+include it.
+
+## Response envelope
+
+Success:
+
+```json
+{ "success": true, "message": "Login successful", "data": { } }
+```
+
+Validation or business failure:
+
+```json
+{ "success": false, "message": "Profile update failed", "errors": { "email": ["is read-only"] } }
+```
+
+`errors` is omitted when there is nothing field-specific to report, for example
+`{"success": false, "message": "Invalid credentials"}`.
+
+Authentication failures are the exception: they are raised by DRF's
+authentication layer before any view runs, so they come back in DRF's own shape
+and **not** in the envelope above.
+
+```json
+{ "detail": "Authentication credentials were not provided." }
+```
+
+That inconsistency is known and deliberate for now — a client must read `success`
+on responses that have it and fall back to `detail` on 401s. Unifying them is a
+cross-cutting change, tracked in `docs/` of the design set as the `{error: {code,
+...}}` envelope.
+
+## Environment variables
+
+| Variable | Set by | Meaning |
+|---|---|---|
+| `baseUrl` | you | Server root, e.g. `http://127.0.0.1:8000` |
+| `email`, `phone`, `password` | `auth/Register` | Generated per run; both identifiers are unique in the database |
+| `userId` | `auth/Register`, `auth/Login` | The caller's own id |
+| `accessToken`, `refreshToken` | `auth/Login`, `auth/Refresh` | Do not fill by hand |
+| `otherUserId` | `users/Register Peer Account` | A second account, for the public profile |
+| `peerEmail`, `peerPhone` | `users/Register Peer Account` | Generated per run |
+
+## Where this differs from the design contract
+
+The design set (`QUESTLY-API-CONTRACT-2026-001` v1.11, kept outside this
+repository) is the authority for the intended product. This collection documents
+what this build actually does, so the differences are listed rather than hidden:
+
+| Area | Design contract | This build |
+|---|---|---|
+| Register response | 201 with user, wallet, and both tokens | 201 with the user only; call login next |
+| Display name | `full_name` | `username` |
+| Refresh | Rotates the pair; replay revokes the session | Returns `access` only; the refresh token is not rotated |
+| Logout | `204`, no body, optional `all_devices` | `200`, requires the refresh token in the body |
+| Session record | `Session` row + `sid` claim | No session table; revoked `jti`s in `RevokedToken` |
+| Suspended account | Can log in and read, cannot write | Rejected at authentication |
+| Error shape | `{"error": {code, message, details, request_id}}` with a closed code catalogue | `{success, message, errors}`; DRF `{detail}` on 401 |
+| Password policy | 8–72 UTF-8 bytes, letter and digit, bcrypt 12 rounds | Minimum 8 characters, Django's default hasher |
+| Profile photo | `photo` upload to S3, signed `photo_url` | Not implemented |
+| Paths | No trailing slash | Trailing slash required |
+
+## Not implemented, therefore not documented here
+
+Rate limiting, identity verification (`E-05`…`E-10`), wallet and ledger, quests,
+applications, work execution, chat, ratings, reports, notifications, gamification,
+and every Admin endpoint. A request for any of them would answer 404.

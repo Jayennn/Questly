@@ -1,0 +1,62 @@
+info:
+  name: Logout
+  type: http
+  seq: 1
+
+http:
+  method: POST
+  url: "{{baseUrl}}/api/auth/logout/"
+  body:
+    type: json
+    data: |-
+      {
+        "refresh": "{{refreshToken}}"
+      }
+  auth:
+    type: bearer
+    token: "{{accessToken}}"
+
+runtime:
+  scripts:
+    - type: tests
+      code: |-
+        test("returns 200", function () {
+          expect(res.getStatus()).to.equal(200);
+        });
+        test("the envelope confirms the logout and carries no data", function () {
+          const body = res.getBody();
+          expect(body.success).to.equal(true);
+          expect(body.data).to.equal(null);
+        });
+
+docs: |-
+  End the session (`POST /api/auth/logout/`). Authenticated by the access token.
+
+  REQUIRES BOTH CREDENTIALS: the `Authorization: Bearer` header names the caller,
+  and the body carries the refresh token. Sending only the header answers 400,
+  because revoking the access token alone would leave the refresh token able to
+  mint new ones — a half-finished logout.
+
+  What is revoked: the `jti` of the presented access token AND the `jti` of the
+  presented refresh token. Both are recorded in `RevokedToken` and checked on
+  every later use, so the access token stops working immediately rather than at
+  its 60-minute expiry.
+
+  The refresh token must belong to the caller: another account's refresh token
+  answers 403 and revokes nothing.
+
+  Run this LAST among the auth requests — it revokes the credentials every
+  authenticated request uses. After it, `auth/Refresh` and `users/*` answer 401
+  until `auth/Login` is run again.
+
+  Expected: 200 with `data: null`.
+  Errors: 400 when `refresh` is missing; 401 when the refresh token is invalid or
+  expired, or when the access token is already revoked; 403 when the refresh
+  token belongs to another account.
+
+settings:
+  encodeUrl: true
+  timeout: 0
+  followRedirects: true
+  maxRedirects: 5
+  forwardAuthorizationHeader: false
