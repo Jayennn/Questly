@@ -1,0 +1,58 @@
+info:
+  name: Login Second Account
+  type: http
+  seq: 5
+  tags:
+    - setup
+
+http:
+  method: POST
+  url: "{{baseUrl}}/api/auth/login/"
+  body:
+    type: json
+    data: |-
+      {
+        "email": "{{secondEmail}}",
+        "password": "Password123!"
+      }
+
+runtime:
+  scripts:
+    - type: after-response
+      code: |-
+        const body = res.getBody();
+        if (body && body.success && body.data && body.data.tokens) {
+          bru.setVar("secondAccessToken", body.data.tokens.access);
+        }
+    - type: tests
+      code: |-
+        test("returns 200", function () {
+          expect(res.getStatus()).to.equal(200);
+        });
+        test("the second account's token is separate from the caller's", function () {
+          expect(bru.getVar("secondAccessToken")).to.be.a("string");
+          expect(bru.getVar("secondAccessToken")).to.not.equal(
+            bru.getVar("accessToken")
+          );
+        });
+
+docs: |-
+  SETUP FIXTURE, not a product endpoint. Signs in as the account created by
+  `users/Register Second Account` and captures its token as
+  `secondAccessToken`.
+
+  It exists because `GET /api/quests/` excludes the caller's own quests: with a
+  single account the Guild is always empty, so `quests/Browse Guild` would only
+  ever prove that an empty list is empty. Reading the Guild as somebody else is
+  what makes that request mean anything.
+
+  Does not touch `accessToken`, so the caller stays signed in.
+
+  Expected: 200 with a token pair for the second account.
+
+settings:
+  encodeUrl: true
+  timeout: 0
+  followRedirects: true
+  maxRedirects: 5
+  forwardAuthorizationHeader: false

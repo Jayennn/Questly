@@ -45,6 +45,13 @@ runtime:
           expect(bru.getVar("refreshToken").length).to.be.above(20);
         });
 
+settings:
+  encodeUrl: true
+  timeout: 0
+  followRedirects: true
+  maxRedirects: 5
+  forwardAuthorizationHeader: false
+
 docs: |-
   Authenticate with email and password (`POST /api/auth/login/`). Public.
 
@@ -60,10 +67,3 @@ docs: |-
   Expected: 200 with `data.user` and `data.tokens.{access, refresh}`.
   Errors: 400 with per-field `errors` when a field is missing or malformed;
   401 for bad credentials; 403 when the account is suspended or banned.
-
-settings:
-  encodeUrl: true
-  timeout: 0
-  followRedirects: true
-  maxRedirects: 5
-  forwardAuthorizationHeader: false

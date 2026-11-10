@@ -16,10 +16,10 @@ variables:
     value: 00000000-0000-4000-8000-000000000000
     description: Set by users/Register Second Account. An all-zero UUID matches the route and produces the documented 404, so users/Read Public Profile is runnable before the second account exists.
   - name: email
-    value: fajri@questly.app
+    value: ""
     description: Set by auth/Register, generated per run because email is a unique account identifier.
   - name: phone
-    value: "+62123456789"
+    value: ""
     description: Set by auth/Register, generated per run because phone_number is a unique account identifier.
   - name: password
     value: Password123!
@@ -30,3 +30,15 @@ variables:
   - name: secondPhone
     value: ""
     description: Set by users/Register Second Account.
+  - name: secondAccessToken
+    value: ""
+    description: Set by users/Login Second Account. Used by quests/Browse Guild, because the Guild excludes the caller's own quests.
+  - name: questId
+    value: "00000000-0000-4000-8000-000000000000"
+    description: Set by quests/Publish Quest. The all-zero default matches the route and answers the documented 404 until that request runs.
+  - name: questStartBy
+    value: ""
+    description: Set by quests/Publish Quest, 6 hours ahead. start_by is validated against the current time.
+  - name: questExpiresAt
+    value: ""
+    description: Set by quests/Publish Quest, 24 hours ahead.

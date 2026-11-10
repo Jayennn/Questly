@@ -1,0 +1,177 @@
+from datetime import timedelta
+from decimal import Decimal
+
+from django.utils import timezone
+from rest_framework import serializers
+
+from apps.quests.enums import QuestCategory
+from apps.quests.geo import FUZZY_DECIMAL_PLACES, FUZZY_RADIUS_M, fuzzy_center
+from apps.quests.models import (
+    MAX_LEVEL,
+    MAX_PAYMENT_AMOUNT,
+    MIN_LEVEL,
+    MIN_PAYMENT_AMOUNT,
+    Quest,
+)
+
+MIN_TITLE_LENGTH = 5
+MAX_TITLE_LENGTH = 100
+MIN_DESCRIPTION_LENGTH = 20
+MAX_DESCRIPTION_LENGTH = 2000
+MIN_LEAD_TIME = timedelta(hours=1)
+MAX_WINDOW = timedelta(days=14)
+
+
+class QuestLocationInputSerializer(serializers.Serializer):
+    latitude = serializers.DecimalField(
+        max_digits=9,
+        decimal_places=6,
+        min_value=Decimal("-90"),
+        max_value=Decimal("90"),
+    )
+    longitude = serializers.DecimalField(
+        max_digits=9,
+        decimal_places=6,
+        min_value=Decimal("-180"),
+        max_value=Decimal("180"),
+    )
+
+
+class QuestCreateSerializer(serializers.Serializer):
+    """Validates a publish request.
+
+    The same rules exist as database constraints; this layer exists to return
+    them as per-field errors instead of an IntegrityError. Where the two differ,
+    the database is the authority.
+    """
+
+    title = serializers.CharField(
+        min_length=MIN_TITLE_LENGTH,
+        max_length=MAX_TITLE_LENGTH,
+        trim_whitespace=True,
+    )
+    description = serializers.CharField(
+        min_length=MIN_DESCRIPTION_LENGTH,
+        max_length=MAX_DESCRIPTION_LENGTH,
+        trim_whitespace=True,
+    )
+    category = serializers.ChoiceField(choices=QuestCategory.choices)
+    location = QuestLocationInputSerializer()
+    payment_amount = serializers.IntegerField(
+        min_value=MIN_PAYMENT_AMOUNT,
+        max_value=MAX_PAYMENT_AMOUNT,
+    )
+    minimum_level = serializers.IntegerField(
+        min_value=MIN_LEVEL,
+        max_value=MAX_LEVEL,
+        default=MIN_LEVEL,
+    )
+    start_by = serializers.DateTimeField()
+    expires_at = serializers.DateTimeField()
+
+    def validate(self, attrs):
+        now = timezone.now()
+        start_by = attrs["start_by"]
+        expires_at = attrs["expires_at"]
+
+        if start_by <= now:
+            raise serializers.ValidationError(
+                {"start_by": ["must be in the future"]}
+            )
+        if start_by >= expires_at:
+            raise serializers.ValidationError(
+                {"start_by": ["must be before expires_at"]}
+            )
+        if expires_at < now + MIN_LEAD_TIME:
+            raise serializers.ValidationError(
+                {"expires_at": ["must be at least 1 hour from now"]}
+            )
+        if expires_at > now + MAX_WINDOW:
+            raise serializers.ValidationError(
+                {"expires_at": ["must be at most 14 days from now"]}
+            )
+        return attrs
+
+    def create(self, validated_data):
+        location = validated_data.pop("location")
+        return Quest.objects.create(
+            latitude=location["latitude"],
+            longitude=location["longitude"],
+            **validated_data,
+        )
+
+
+def quest_payload(
+    quest: Quest,
+    viewer_id,
+    distance_km: float | None = None,
+) -> dict:
+    """The quest object as one viewer sees it.
+
+    Built in one place on purpose: a second builder is how a list endpoint
+    leaks the precise point that the detail endpoint carefully hides.
+    """
+    # Compared through the related object: django-stubs does not expose the
+    # `<fk>_id` attribute to pyright, and every caller select_relateds it.
+    is_giver = quest.quest_giver.id == viewer_id
+
+    if is_giver:
+        location = {
+            "precision": "precise",
+            "point": {
+                "latitude": str(quest.latitude),
+                "longitude": str(quest.longitude),
+            },
+            "label": None,
+        }
+    else:
+        center_lat, center_lng = fuzzy_center(quest.latitude, quest.longitude)
+        location = {
+            "precision": "fuzzy",
+            "center": {
+                "latitude": str(center_lat),
+                "longitude": str(center_lng),
+            },
+            "radius_m": FUZZY_RADIUS_M,
+            "label": None,
+        }
+
+    payload = {
+        "id": str(quest.id),
+        "title": quest.title,
+        "description": quest.description,
+        "category": quest.category,
+        "payment_amount": quest.payment_amount,
+        "currency": "IDR",
+        "minimum_level": quest.minimum_level,
+        "status": quest.status,
+        "location": location,
+        "quest_giver": {
+            "id": str(quest.quest_giver.id),
+            "username": quest.quest_giver.username,
+            "level": quest.quest_giver.level,
+            "trust_score": str(quest.quest_giver.trust_score),
+        },
+        # Only the owner learns how many people are competing for the quest.
+        "application_count": 0 if is_giver else None,
+        "start_by": quest.start_by.isoformat(),
+        "expires_at": quest.expires_at.isoformat(),
+        "created_at": quest.created_at.isoformat(),
+        "my_application": None,
+        "my_role": "quest_giver" if is_giver else "viewer",
+    }
+
+    # Present only when the request supplied a position, so a caller can tell
+    # "0 km away" from "distance unknown".
+    if distance_km is not None:
+        payload["distance_km"] = round(distance_km, 2)
+
+    return payload
+
+
+__all__ = [
+    "FUZZY_DECIMAL_PLACES",
+    "QuestCreateSerializer",
+    "QuestLocationInputSerializer",
+    "quest_payload",
+]

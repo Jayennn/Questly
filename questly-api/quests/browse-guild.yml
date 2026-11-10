@@ -1,0 +1,83 @@
+info:
+  name: Browse Guild
+  type: http
+  seq: 5
+  tags:
+    - smoke
+
+http:
+  method: GET
+  url: "{{baseUrl}}/api/quests/?latitude=-7.771234&longitude=110.377890&radius_km=2&page_size=20"
+  auth:
+    type: bearer
+    token: "{{secondAccessToken}}"
+
+runtime:
+  scripts:
+    - type: tests
+      code: |-
+        test("returns 200", function () {
+          expect(res.getStatus()).to.equal(200);
+        });
+        test("the quest published in this run is visible to another account", function () {
+          const ids = res.getBody().data.results.map((row) => row.id);
+          expect(ids).to.include(bru.getVar("questId"));
+        });
+        test("a non-owner sees the fuzzy area, never the precise point", function () {
+          const quest = res.getBody().data.results.find(
+            (row) => row.id === bru.getVar("questId")
+          );
+          expect(quest.location.precision).to.equal("fuzzy");
+          expect(quest.location).to.not.have.property("point");
+          expect(quest.location.radius_m).to.be.a("number");
+        });
+        test("every row is open, because nothing else belongs in the Guild", function () {
+          for (const row of res.getBody().data.results) {
+            expect(row.status).to.equal("open");
+          }
+        });
+        test("the applied radius is echoed so a client can display it", function () {
+          expect(res.getBody().data.applied_filters.radius_km).to.equal(2);
+        });
+
+docs: |-
+  Browse the Guild (`GET /api/quests/`). Authenticated — there is no guest
+  browsing.
+
+  THE GUILD EXCLUDES THE CALLER'S OWN QUESTS, so this request runs as the second
+  account rather than the caller: with a single account the list is always
+  empty, and the request would only prove that an empty list is empty. The token
+  comes from `users/Login Second Account`.
+
+  Also excluded: anything not `open`, and anything past its deadline even if a
+  worker has not expired it yet — a quest nobody can apply for should not be
+  listed.
+
+  | Param | Meaning |
+  |---|---|
+  | `latitude`, `longitude` | Required for `scope=guild`; the radius is measured from here |
+  | `radius_km` | Must equal 2 |
+  | `distance_max_km` | 0–2; a narrower ceiling than the radius |
+  | `category` | one or more categories, comma-separated |
+  | `payment_min`, `payment_max` | Inclusive rupiah bounds |
+  | `minimum_level_max` | Only quests at or below this level |
+  | `sort` | `distance` (default), `-distance`, `payment_amount`, `-payment_amount`, `expires_at`, `-expires_at`, `created_at`, `-created_at` |
+  | `page`, `page_size` | Page-number pagination |
+
+  `scope=mine` lists the caller's own quests in every status; `scope=assigned`
+  answers 400 because assignments do not exist yet.
+
+  Every non-owner row carries `location.precision = fuzzy` with a rounded centre
+  and a 150 m radius, never the precise point. The rounding is deterministic per
+  quest, so repeated reads cannot be averaged back to the point.
+
+  Expected: 200 with `count`, `page`, `page_size`, `applied_filters`, `results`.
+  Errors: 400 for a missing position, `radius_km ≠ 2`, an unknown sort key, or
+  an unknown category; 401 unauthenticated.
+
+settings:
+  encodeUrl: true
+  timeout: 0
+  followRedirects: true
+  maxRedirects: 5
+  forwardAuthorizationHeader: false

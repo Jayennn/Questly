@@ -1,0 +1,104 @@
+info:
+  name: Publish Quest
+  type: http
+  seq: 2
+  tags:
+    - smoke
+
+http:
+  method: POST
+  url: "{{baseUrl}}/api/quests/"
+  body:
+    type: json
+    data: |-
+      {
+        "title": "Buy medicine at the pharmacy",
+        "description": "Please buy two boxes of metformin at the pharmacy on Jalan Kaliurang.",
+        "category": "buy_on_behalf",
+        "location": {
+          "latitude": "-7.771234",
+          "longitude": "110.377890"
+        },
+        "payment_amount": 50000,
+        "minimum_level": 2,
+        "start_by": "{{questStartBy}}",
+        "expires_at": "{{questExpiresAt}}"
+      }
+  auth:
+    type: bearer
+    token: "{{verifiedAccessToken}}"
+
+runtime:
+  scripts:
+    - type: before-request
+      code: |-
+        // start_by and expires_at are validated against the current time, so a
+        // literal would make this request pass only on the day it was written.
+        const now = Date.now();
+        bru.setVar("questStartBy", new Date(now + 6 * 3600 * 1000).toISOString());
+        bru.setVar("questExpiresAt", new Date(now + 24 * 3600 * 1000).toISOString());
+    - type: after-response
+      code: |-
+        const body = res.getBody();
+        if (body && body.success && body.data && body.data.id) {
+          bru.setVar("questId", body.data.id);
+        }
+    - type: tests
+      code: |-
+        test("returns 201", function () {
+          expect(res.getStatus()).to.equal(201);
+        });
+        test("the quest is open and owned by the caller", function () {
+          const data = res.getBody().data;
+          expect(data.status).to.equal("open");
+          expect(data.my_role).to.equal("quest_giver");
+          expect(data.quest_giver.id).to.equal(bru.getVar("verifiedUserId"));
+        });
+        test("the owner sees the precise point, not a fuzzy area", function () {
+          const location = res.getBody().data.location;
+          expect(location.precision).to.equal("precise");
+          expect(location.point.latitude).to.equal("-7.771234");
+          expect(location).to.not.have.property("radius_m");
+        });
+        test("the quest id was captured for the requests that need it", function () {
+          expect(bru.getVar("questId")).to.be.a("string");
+        });
+
+docs: |-
+  Publish a quest (`POST /api/quests/`). Authenticated, and the account must be
+  `verification_status = verified`.
+
+  | Field | Rules |
+  |---|---|
+  | `title` | 5–100 characters, trimmed |
+  | `description` | 20–2000 characters, trimmed |
+  | `category` | one of the seven permitted categories |
+  | `location.latitude` / `location.longitude` | decimal degrees, 6 places, within ±90 / ±180 |
+  | `payment_amount` | whole rupiah, 10 000–5 000 000 |
+  | `minimum_level` | 1–50, default 1 |
+  | `start_by` | in the future, before `expires_at` |
+  | `expires_at` | 1 hour to 14 days from now, after `start_by` |
+
+  Generates `start_by` and `expires_at` per run, because both are validated
+  against the current time.
+
+  THE VERIFICATION GATE APPLIES EVEN THOUGH NO MONEY MOVES YET. Publishing is a
+  money-moving capability in the product; the gate is the rule, not an artefact
+  of the payment implementation, so an unverified account answers 403 here
+  already. Run `auth/Login` with a verified account — the seeded
+  `*.verified@questly.app` roster — or this request fails.
+
+  THERE IS NO ESCROW YET. The quest is created with status `open` and no funds
+  are held, so the response has no `escrow` or `wallet` block and there is no
+  402 INSUFFICIENT_BALANCE path. The design contract holds escrow in the same
+  transaction as the insert; that arrives with the ledger.
+
+  Expected: 201 with the quest object, `location.precision` = `precise`.
+  Errors: 400 per-field `errors`; 401 unauthenticated; 403 not verified.
+
+settings:
+  encodeUrl: true
+  timeout: 0
+  followRedirects: true
+  maxRedirects: 5
+  forwardAuthorizationHeader: false
