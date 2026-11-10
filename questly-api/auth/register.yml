@@ -12,7 +12,7 @@ http:
     type: json
     data: |-
       {
-        "username": "Doc User",
+        "username": "fajri",
         "email": "{{email}}",
         "phone_number": "{{phone}}",
         "password": "{{password}}"
@@ -57,6 +57,13 @@ runtime:
           expect(bru.getVar("userId").length).to.be.above(20);
         });
 
+settings:
+  encodeUrl: true
+  timeout: 0
+  followRedirects: true
+  maxRedirects: 5
+  forwardAuthorizationHeader: false
+
 docs: |-
   Create an account (`POST /api/auth/register/`). Public.
 
@@ -79,10 +86,3 @@ docs: |-
   Expected: 201 with the user object under `data`.
   Errors: 400 `VALIDATION_ERROR` with per-field `errors` (a duplicate email
   arrives as a 400 on `email`, not as a 409).
-
-settings:
-  encodeUrl: true
-  timeout: 0
-  followRedirects: true
-  maxRedirects: 5
-  forwardAuthorizationHeader: false

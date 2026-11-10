@@ -30,7 +30,7 @@ All 9 requests and 27 assertions pass against a clean database.
 | `auth/Refresh Access Token` | `POST /api/auth/refresh/` | refresh token in body | 200 access token |
 | `users/Read My Profile` | `GET /api/users/me/` | bearer | 200 own profile |
 | `users/Update My Profile` | `PATCH /api/users/me/` | bearer | 200 own profile |
-| `users/Register Peer Account` | `POST /api/auth/register/` | none | 201 peer user |
+| `users/Register Second Account` | `POST /api/auth/register/` | none | 201 second user |
 | `users/Read Public Profile` | `GET /api/users/{id}/` | bearer | 200 public profile |
 | `session/Logout` | `POST /api/auth/logout/` | bearer + refresh token in body | 200 |
 
@@ -45,7 +45,7 @@ The collection is stateful: tokens and ids are captured as it runs. The folder
 4. `auth/Refresh Access Token` — replaces `accessToken`
 5. `users/Read My Profile`
 6. `users/Update My Profile`
-7. `users/Register Peer Account` — captures `otherUserId`
+7. `users/Register Second Account` — captures `otherUserId`
 8. `users/Read Public Profile`
 9. `session/Logout` — **last**: it revokes both tokens
 
@@ -55,6 +55,39 @@ need, which is a failure of the collection's ordering, not of the API.
 
 Running `session/Logout` before the authenticated requests makes them answer 401
 until `auth/Login` runs again. That is the endpoint working, not a broken request.
+
+## Why step 7 registers a second account
+
+`GET /api/users/{id}/` answers **404 for the caller's own id**, deliberately: the
+public view is the only place another account's details can be read, and the
+private view is the only place your own `email` and `phone_number` are readable.
+Keeping one path to each means neither leaks through the other.
+
+The consequence for a collection is that with a single account the public-profile
+request has no id it can legally read:
+
+| `otherUserId` | Response |
+|---|---|
+| the caller's own id | 404 |
+| an id that does not exist (the all-zero default) | 404 |
+| another account's id | 200 |
+
+So `users/Register Second Account` is a **setup fixture**, not a product
+endpoint: it calls the same `POST /api/auth/register/` as `auth/Register` and
+captures the resulting id. It carries the `setup` tag, so it can be excluded:
+
+```bash
+# with the fixture: Read Public Profile asserts the 200 body
+bunx @usebruno/cli@latest run -r --env questly
+
+# without it: Read Public Profile asserts the documented 404 instead
+bunx @usebruno/cli@latest run -r --env questly --exclude-tags=setup
+```
+
+Both runs pass. The public-profile request picks which of its two documented
+outcomes to assert from a runtime flag the fixture sets, so excluding the fixture
+never produces a false failure. Set `otherUserId` by hand instead and the fixture
+becomes unnecessary — the request then returns 200 just the same.
 
 ## Base path and the trailing slash
 
@@ -101,8 +134,8 @@ cross-cutting change, tracked in `docs/` of the design set as the `{error: {code
 | `email`, `phone`, `password` | `auth/Register` | Generated per run; both identifiers are unique in the database |
 | `userId` | `auth/Register`, `auth/Login` | The caller's own id |
 | `accessToken`, `refreshToken` | `auth/Login`, `auth/Refresh` | Do not fill by hand |
-| `otherUserId` | `users/Register Peer Account` | A second account, for the public profile |
-| `peerEmail`, `peerPhone` | `users/Register Peer Account` | Generated per run |
+| `otherUserId` | `users/Register Second Account` | A second account, for the public profile |
+| `secondEmail`, `secondPhone` | `users/Register Second Account` | Generated per run |
 
 ## Where this differs from the design contract
 

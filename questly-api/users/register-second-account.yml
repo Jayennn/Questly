@@ -1,0 +1,75 @@
+info:
+  name: Register Second Account
+  type: http
+  seq: 3
+  tags:
+    - setup
+
+http:
+  method: POST
+  url: "{{baseUrl}}/api/auth/register/"
+  body:
+    type: json
+    data: |-
+      {
+        "username": "Second User",
+        "email": "{{secondEmail}}",
+        "phone_number": "{{secondPhone}}",
+        "password": "Password123!"
+      }
+
+runtime:
+  scripts:
+    - type: before-request
+      code: |-
+        // A second account exists only so that users/Read Public Profile has
+        // somebody to read: the public endpoint answers 404 for the caller's own
+        // id by design. Fresh identifiers keep it re-runnable.
+        const tail = String(Date.now()).slice(-8) + String(Math.floor(Math.random() * 90) + 10);
+        bru.setVar("secondEmail", "second." + tail + "@example.com");
+        bru.setVar("secondPhone", "+6282" + tail);
+    - type: after-response
+      code: |-
+        const body = res.getBody();
+        if (body && body.success && body.data && body.data.id) {
+          bru.setVar("otherUserId", body.data.id);
+          // Read by users/Read Public Profile to tell "a second account exists"
+          // from "otherUserId is still the placeholder". A runtime flag is used
+          // rather than comparing the variable itself, because bru.getVar does
+          // not expose environment variables here.
+          bru.setVar("hasSecondAccount", true);
+        }
+    - type: tests
+      code: |-
+        test("returns 201", function () {
+          expect(res.getStatus()).to.equal(201);
+        });
+        test("a second id was captured, and it is not the caller's", function () {
+          expect(bru.getVar("otherUserId")).to.be.a("string");
+          expect(bru.getVar("otherUserId")).to.not.equal(bru.getVar("userId"));
+        });
+
+docs: |-
+  SETUP FIXTURE, not a product endpoint. Creates a second account so that
+  `users/Read Public Profile` has somebody else to read.
+
+  The public profile endpoint answers 404 for the caller's own id by design, so
+  with a single account that request could only ever demonstrate the 404. This
+  request provides the one thing missing: an id that is not the caller's.
+
+  It calls the same `POST /api/auth/register/` as `auth/Register`, with two
+  deliberate differences: it does not touch `accessToken`, so the caller stays
+  logged in, and it stores the new id in `otherUserId`.
+
+  Run it after `auth/Login` and before `users/Read Public Profile`. Skip it if
+  you would rather paste a real account id into `otherUserId` yourself; the
+  public-profile request then demonstrates the documented 404 until you do.
+
+  Expected: 201 with the second user object under `data`.
+
+settings:
+  encodeUrl: true
+  timeout: 0
+  followRedirects: true
+  maxRedirects: 5
+  forwardAuthorizationHeader: false

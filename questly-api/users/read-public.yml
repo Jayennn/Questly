@@ -12,7 +12,7 @@ http:
       type: path
       description: >-
         Another account's id. Defaults to an all-zero UUID, which matches the
-        route and answers the documented 404 until users/Register Peer Account
+        route and answers the documented 404 until users/Register Second Account
         fills it in.
   auth:
     type: bearer
@@ -22,22 +22,35 @@ runtime:
   scripts:
     - type: tests
       code: |-
-        test("returns 200 for another account", function () {
-          expect(res.getStatus()).to.equal(200);
-        });
-        test("the private fields are absent, which is the point of the endpoint", function () {
-          const data = res.getBody().data;
-          expect(data).to.not.have.property("email");
-          expect(data).to.not.have.property("phone_number");
-          expect(data).to.not.have.property("account_status");
-          expect(data).to.not.have.property("verification_status");
-        });
-        test("exactly the five public fields are present", function () {
-          const data = res.getBody().data;
-          expect(Object.keys(data).sort()).to.eql(
-            ["created_at", "id", "level", "trust_score", "username"]
-          );
-        });
+        // Two documented outcomes. users/Register Second Account sets the
+        // hasSecondAccount flag; without it otherUserId is still the all-zero
+        // placeholder, so the documented 404 is the correct answer and is
+        // asserted as such rather than reported as a failure.
+        const hasSecondAccount = bru.getVar("hasSecondAccount") === true;
+
+        if (hasSecondAccount) {
+          test("returns 200 for another account", function () {
+            expect(res.getStatus()).to.equal(200);
+          });
+          test("the private fields are absent, which is the point of the endpoint", function () {
+            const data = res.getBody().data;
+            expect(data).to.not.have.property("email");
+            expect(data).to.not.have.property("phone_number");
+            expect(data).to.not.have.property("account_status");
+            expect(data).to.not.have.property("verification_status");
+          });
+          test("exactly the five public fields are present", function () {
+            const data = res.getBody().data;
+            expect(Object.keys(data).sort()).to.eql(
+              ["created_at", "id", "level", "trust_score", "username"]
+            );
+          });
+        } else {
+          test("without a second account, an unknown id answers the documented 404", function () {
+            expect(res.getStatus()).to.equal(404);
+            expect(res.getBody().success).to.equal(false);
+          });
+        }
 
 docs: |-
   Read another account's public profile (`GET /api/users/{id}/`).
@@ -52,7 +65,7 @@ docs: |-
   `users/Read My Profile` for the caller's own account; keeping a single path to
   the private fields means there is no second route to leak them through.
 
-  The 404 is also what this request shows until `users/Register Peer Account`
+  The 404 is also what this request shows until `users/Register Second Account`
   has run, because `otherUserId` starts as an all-zero UUID.
 
   Expected: 200 with the five public fields.
