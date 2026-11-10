@@ -14,6 +14,8 @@ import os
 from datetime import timedelta
 from pathlib import Path
 
+from django.core.exceptions import ImproperlyConfigured
+
 # Build paths inside the project like this: BASE_DIR / 'subdir'.
 BASE_DIR = Path(__file__).resolve().parent.parent
 
@@ -22,7 +24,21 @@ BASE_DIR = Path(__file__).resolve().parent.parent
 # See https://docs.djangoproject.com/en/6.1/howto/deployment/checklist/
 
 # SECURITY WARNING: keep the secret key used in production secret!
-SECRET_KEY = "django-insecure-s=w6dx-hsfc7cef$^(w(%h=pk8(l()nr4*s#o&4hbbme*$6bf&"
+#
+# Read from the environment, never committed. This value signs every JWT
+# (SIMPLE_JWT defaults SIGNING_KEY to SECRET_KEY), so anyone holding it can mint
+# a token for any account: a leaked key is not a weak key, it is an
+# authentication bypass. .env holds the development value and is gitignored;
+# .env.example documents the variable.
+SECRET_KEY = os.environ.get("DJANGO_SECRET_KEY")
+
+if not SECRET_KEY:
+    raise ImproperlyConfigured(
+        "DJANGO_SECRET_KEY is not set. Copy .env.example to .env and generate a "
+        "value with:\n"
+        "  python -c \"from django.core.management.utils import "
+        'get_random_secret_key as g; print(g())"'
+    )
 
 # SECURITY WARNING: don't run with debug turned on in production!
 DEBUG = True
