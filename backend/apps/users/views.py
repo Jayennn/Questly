@@ -3,19 +3,21 @@ from typing import Any, cast
 
 from django.contrib.auth.hashers import check_password
 from django.db import transaction
+from django.db.models import Q
 from rest_framework import status
 from rest_framework.decorators import (
     api_view,
     authentication_classes,
     permission_classes,
 )
+from rest_framework.pagination import PageNumberPagination
 from rest_framework.permissions import IsAuthenticated
 from rest_framework.request import Request
 from rest_framework.response import Response
 from rest_framework_simplejwt.exceptions import TokenError
 from rest_framework_simplejwt.tokens import RefreshToken, Token
 
-from apps.users.enums import AccountStatus
+from apps.users.enums import AccountStatus, VerificationStatus
 from apps.users.tokens import is_token_revoked, issue_tokens, revoke_token
 from config.responses import errorResponse, successResponse
 
@@ -70,6 +72,76 @@ def me(request: Request) -> Response:
     return successResponse(
         message="Profile updated successfully",
         data=ProfileSerializer(request.user).data,
+    )
+
+
+class UserPagination(PageNumberPagination):
+    """Page-number pagination with a bounded page size.
+
+    A default is required: without ``page_size`` DRF returns ``None`` from
+    ``paginate_queryset`` and every request would silently be unpaginated.
+    """
+
+    page_size = 20
+    page_size_query_param = "page_size"
+    max_page_size = 100
+
+
+@api_view(["GET"])
+@permission_classes([IsAuthenticated])
+def index(request: Request) -> Response:
+    """List accounts, paginated, with optional filters.
+
+    Exposes contact details, so it is authenticated-only and paginated. Filters
+    exist because the useful questions ("which accounts are verified?", "which
+    are banned?") are otherwise answered by paging through everything.
+    """
+    queryset = User.objects.all().order_by("created_at", "id")
+
+    filters = cast(Any, request.query_params)
+    verification_status = filters.get("verification_status")
+    account_status = filters.get("account_status")
+    search = filters.get("search")
+
+    # An unrecognised value would otherwise filter to nothing and look like
+    # "no such account" rather than "no such status".
+    if verification_status and verification_status not in VerificationStatus.values:
+        return errorResponse(
+            message="Unknown verification_status",
+            errors={
+                "verification_status": [f"must be one of {VerificationStatus.values}"]
+            },
+            status_code=status.HTTP_400_BAD_REQUEST,
+        )
+    if account_status and account_status not in AccountStatus.values:
+        return errorResponse(
+            message="Unknown account_status",
+            errors={"account_status": [f"must be one of {AccountStatus.values}"]},
+            status_code=status.HTTP_400_BAD_REQUEST,
+        )
+
+    if verification_status:
+        queryset = queryset.filter(verification_status=verification_status)
+    if account_status:
+        queryset = queryset.filter(account_status=account_status)
+    if search:
+        queryset = queryset.filter(
+            Q(username__icontains=search) | Q(email__icontains=search)
+        )
+
+    paginator = UserPagination()
+    page = paginator.paginate_queryset(queryset, request)
+
+    return successResponse(
+        message="Users retrieved successfully",
+        data={
+            "count": paginator.page.paginator.count,
+            "page": paginator.page.number,
+            # The effective size, not the configured default: a request may
+            # have overridden it, and the two must not disagree with the rows.
+            "page_size": paginator.page.paginator.per_page,
+            "results": ProfileSerializer(page, many=True).data,
+        },
     )
 
 
