@@ -1,0 +1,61 @@
+name: backend
+
+on:
+  push:
+    branches: [main]
+  pull_request:
+
+jobs:
+  test:
+    runs-on: ubuntu-latest
+    defaults:
+      run:
+        working-directory: backend
+
+    services:
+      postgres:
+        image: postgres:17-alpine
+        env:
+          POSTGRES_DB: questly
+          POSTGRES_USER: questly
+          POSTGRES_PASSWORD: questly
+        ports:
+          - 5432:5432
+        options: >-
+          --health-cmd "pg_isready -U questly -d questly"
+          --health-interval 5s
+          --health-timeout 5s
+          --health-retries 10
+
+    env:
+      # Not a credential: CI generates nothing worth stealing, and settings.py
+      # refuses to start without the variable.
+      DJANGO_SECRET_KEY: ci-only-not-a-real-secret
+      POSTGRES_DB: questly
+      POSTGRES_USER: questly
+      POSTGRES_PASSWORD: questly
+      POSTGRES_HOST: 127.0.0.1
+      POSTGRES_PORT: 5432
+
+    steps:
+      - uses: actions/checkout@v4
+
+      - uses: astral-sh/setup-uv@v5
+        with:
+          enable-cache: true
+          cache-dependency-glob: backend/uv.lock
+
+      - name: Install dependencies
+        run: uv sync --frozen
+
+      - name: Django system checks
+        run: uv run python manage.py check
+
+      - name: No unapplied model changes
+        run: uv run python manage.py makemigrations --check --dry-run
+
+      - name: Tests
+        run: uv run python manage.py test apps
+
+      - name: Type check
+        run: uvx pyright apps config
