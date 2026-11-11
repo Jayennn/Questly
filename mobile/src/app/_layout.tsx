@@ -1,21 +1,92 @@
-import { Stack } from "expo-router";
+import { QueryClient, QueryClientProvider } from "@tanstack/react-query";
+import { Stack, useRouter, useSegments } from "expo-router";
 import * as SplashScreen from "expo-splash-screen";
+import { useEffect } from "react";
 
 import { AnimatedSplashOverlay } from "@/components/animated-icon";
+import { ApiError } from "@/lib/api";
+import { SessionProvider, useSession } from "@/lib/session-provider";
 
 SplashScreen.preventAutoHideAsync();
 
+/**
+ * One client for the whole app.
+ *
+ * Retry is limited to one attempt: a phone on a flaky network should retry once,
+ * but a 4xx will never succeed and retrying it three times only delays the error
+ * the user needs to see.
+ */
+const queryClient = new QueryClient({
+  defaultOptions: {
+    queries: {
+      retry: (failureCount, error) => {
+        if (error instanceof ApiError && error.status < 500) {
+          return false;
+        }
+        return failureCount < 1;
+      },
+      staleTime: 30_000,
+    },
+  },
+});
+
+/**
+ * Routes that exist outside the signed-in app.
+ *
+ * `(tabs)` is the signed-in area and `/` belongs to it — `app/(tabs)/index.tsx`
+ * and a root `app/index.tsx` would both resolve to `/`, and the group would
+ * shadow the file. The landing screen therefore lives at `/welcome`, so there is
+ * exactly one route per path.
+ */
+const PUBLIC_ROUTES: Record<string, true> = {
+  welcome: true,
+  login: true,
+};
+
 export default function RootLayout() {
   return (
-    <>
-      <AnimatedSplashOverlay />
-      <Stack screenOptions={{ headerShown: false }}>
-        <Stack.Screen name="index" />
-        <Stack.Screen name="login" />
-        <Stack.Screen name="(tabs)" />
-        <Stack.Screen name="top-up" />
-        <Stack.Screen name="qris" />
-      </Stack>
-    </>
+    <QueryClientProvider client={queryClient}>
+      <SessionProvider>
+        <AnimatedSplashOverlay />
+        <AuthGate />
+        <Stack screenOptions={{ headerShown: false }}>
+          <Stack.Screen name="(tabs)" />
+          <Stack.Screen name="welcome" />
+          <Stack.Screen name="login" />
+          <Stack.Screen name="top-up" />
+          <Stack.Screen name="qris" />
+        </Stack>
+      </SessionProvider>
+    </QueryClientProvider>
   );
+}
+
+/**
+ * Sends the user to the right stack once the stored session has been read.
+ *
+ * This lives in the layout rather than in each screen because a redirect decided
+ * per screen is a redirect some screen will forget — and the one that forgets
+ * shows a signed-out user a screen built for a signed-in one.
+ */
+function AuthGate() {
+  const { status } = useSession();
+  const segments = useSegments();
+  const router = useRouter();
+
+  useEffect(() => {
+    if (status === "loading") {
+      return;
+    }
+
+    const current = segments[0] ?? "";
+    const isPublic = PUBLIC_ROUTES[current] === true;
+
+    if (status === "signedOut" && !isPublic) {
+      router.replace("/welcome");
+    } else if (status === "signedIn" && isPublic) {
+      router.replace("/(tabs)");
+    }
+  }, [status, segments, router]);
+
+  return null;
 }
