@@ -90,17 +90,13 @@ def apply_to_quest(
         # there, and further Adventurers must still be able to apply or the
         # Quest Giver would never have a choice.
         if quest.status not in {QuestStatus.OPEN, QuestStatus.APPLIED}:
-            raise ServiceError(
-                "This quest is no longer accepting applications", 409
-            )
+            raise ServiceError("This quest is no longer accepting applications", 409)
 
         if quest.expires_at <= timezone.now():
             raise ServiceError("This quest has expired", 409)
 
         if adventurer.level < quest.minimum_level:
-            raise ServiceError(
-                f"This quest requires level {quest.minimum_level}", 403
-            )
+            raise ServiceError(f"This quest requires level {quest.minimum_level}", 403)
 
         already_applied = QuestApplication.objects.filter(
             quest=quest,
@@ -137,9 +133,7 @@ def list_applicants(
         # this is a permission refusal rather than a concealment.
         raise ServiceError("Only the quest giver can read the applicant list", 403)
 
-    queryset = QuestApplication.objects.filter(quest=quest).select_related(
-        "adventurer"
-    )
+    queryset = QuestApplication.objects.filter(quest=quest).select_related("adventurer")
 
     statuses = [s for s in (params.get("status") or "").split(",") if s]
     if statuses:

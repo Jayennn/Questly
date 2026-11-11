@@ -36,17 +36,17 @@ class User(models.Model):
     created_at = models.DateTimeField(auto_now_add=True)
     updated_at = models.DateTimeField(auto_now=True)
 
+    def __str__(self) -> str:
+        return str(self.username)
+
+    # DRF's permission classes read these; a plain model has neither.
     @property
     def is_authenticated(self) -> bool:
-        """DRF permission classes require this attribute."""
         return True
 
     @property
     def is_anonymous(self) -> bool:
         return False
-
-    def __str__(self) -> str:
-        return str(self.username)
 
 
 class RevokedToken(models.Model):

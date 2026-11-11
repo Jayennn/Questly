@@ -127,9 +127,7 @@ def parse_quest_filters(params: Mapping[str, Any]) -> QuestFilters:
         params.get("longitude"), "longitude", errors, minimum=-180, maximum=180
     )
     radius_km = _float(params.get("radius_km"), "radius_km", errors)
-    distance_max_km = _float(
-        params.get("distance_max_km"), "distance_max_km", errors
-    )
+    distance_max_km = _float(params.get("distance_max_km"), "distance_max_km", errors)
     payment_min = _int(params.get("payment_min"), "payment_min", errors)
     payment_max = _int(params.get("payment_max"), "payment_max", errors)
     minimum_level_max = _int(
@@ -174,14 +172,10 @@ def parse_quest_filters(params: Mapping[str, Any]) -> QuestFilters:
     if unknown_statuses:
         errors["status"] = [f"unknown: {', '.join(sorted(unknown_statuses))}"]
 
-    sort = params.get("sort") or (
-        "distance" if scope == "guild" else "-created_at"
-    )
+    sort = params.get("sort") or ("distance" if scope == "guild" else "-created_at")
     if sort not in SORT_KEYS:
         errors["sort"] = [f"must be one of {sorted(SORT_KEYS)}"]
-    if sort in {"distance", "-distance"} and (
-        latitude is None or longitude is None
-    ):
+    if sort in {"distance", "-distance"} and (latitude is None or longitude is None):
         errors["sort"] = ["distance sorting requires latitude and longitude"]
 
     if errors:

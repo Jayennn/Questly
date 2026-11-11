@@ -175,9 +175,7 @@ class ProfileTests(ApiTestMixin):
 
         second = self.body(self.get("/api/users/?page_size=1&page=2"))["data"]
         self.assertEqual(second["page"], 2)
-        self.assertNotEqual(
-            second["results"][0]["id"], data["results"][0]["id"]
-        )
+        self.assertNotEqual(second["results"][0]["id"], data["results"][0]["id"])
 
     def test_list_rejects_an_unknown_status_filter(self) -> None:
         response = self.get("/api/users/?verification_status=bogus")

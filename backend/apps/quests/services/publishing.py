@@ -50,9 +50,7 @@ def publish_quest(user: User, data: Mapping[str, Any]) -> Quest:
 
     serializer = QuestCreateSerializer(data=data)
     if not serializer.is_valid():
-        raise ServiceError(
-            "Quest validation failed", 400, cast(Any, serializer.errors)
-        )
+        raise ServiceError("Quest validation failed", 400, cast(Any, serializer.errors))
 
     return cast(Quest, serializer.save(quest_giver=user))
 

@@ -109,9 +109,7 @@ class QuestConstraintTests(TestCase):
 
     def test_payment_at_each_bound_is_accepted(self) -> None:
         self.assertEqual(make_quest(payment_amount=10_000).payment_amount, 10_000)
-        self.assertEqual(
-            make_quest(payment_amount=5_000_000).payment_amount, 5_000_000
-        )
+        self.assertEqual(make_quest(payment_amount=5_000_000).payment_amount, 5_000_000)
 
     def test_minimum_level_outside_one_to_fifty_is_rejected(self) -> None:
         self.assert_rejected(minimum_level=0)
@@ -126,9 +124,9 @@ class QuestConstraintTests(TestCase):
         self.assert_rejected(longitude=Decimal("-180.000001"))
 
     def test_coordinates_at_the_extremes_are_accepted(self) -> None:
-        quest = make_quest(latitude=Decimal("90"), longitude=Decimal("-180"))
+        quest = make_quest(latitude=Decimal(90), longitude=Decimal(-180))
 
-        self.assertEqual(quest.latitude, Decimal("90"))
+        self.assertEqual(quest.latitude, Decimal(90))
 
 
 class QuestOwnershipTests(TestCase):
