@@ -1,0 +1,47 @@
+info:
+  name: Confirm Completion
+  type: http
+  seq: 15
+
+http:
+  method: POST
+  url: "{{baseUrl}}/api/quests/{{questId}}/confirm/"
+  auth:
+    type: bearer
+    token: "{{verifiedAccessToken}}"
+
+runtime:
+  scripts:
+    - type: tests
+      code: |-
+        test("returns 200", function () {
+          expect(res.getStatus()).to.equal(200);
+        });
+        test("the quest is paid and the release time is recorded", function () {
+          const quest = res.getBody().data.quest;
+          expect(quest.status).to.equal("paid");
+          expect(quest.paid_at).to.be.a("string");
+        });
+
+docs: |-
+  Accept the completed work (`POST /api/quests/{id}/confirm/`). Quest Giver only.
+
+  THIS IS THE TRANSITION ESCROW WILL ATTACH TO. No money moves today: `paid`
+  means "the Quest Giver accepted the work", not "funds were released". The
+  ledger, the 10 percent commission and the Adventurer's credit all arrive with
+  the wallet, and they change this transition rather than replacing it.
+
+  The Adventurer cannot confirm their own work — they receive 404, because they
+  have no authority over the quest.
+
+  Errors: 401 unauthenticated; 404 not the Quest Giver; 409 the quest is not
+  `completed` (including a second call).
+
+  Expected: 200 with the quest at `paid`.
+
+settings:
+  encodeUrl: true
+  timeout: 0
+  followRedirects: true
+  maxRedirects: 5
+  forwardAuthorizationHeader: false

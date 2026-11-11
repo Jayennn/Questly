@@ -1,0 +1,58 @@
+info:
+  name: Cancel Quest
+  type: http
+  seq: 17
+
+http:
+  method: POST
+  url: "{{baseUrl}}/api/quests/{{cancelQuestId}}/cancel/"
+  body:
+    type: json
+    data: |-
+      {
+        "reason": "No longer needed"
+      }
+  auth:
+    type: bearer
+    token: "{{verifiedAccessToken}}"
+
+runtime:
+  scripts:
+    - type: tests
+      code: |-
+        test("returns 200", function () {
+          expect(res.getStatus()).to.equal(200);
+        });
+        test("the quest is cancelled and the reason is stored", function () {
+          const data = res.getBody().data;
+          expect(data.quest.status).to.equal("cancelled");
+          expect(data.quest.cancelled_at).to.be.a("string");
+        });
+
+docs: |-
+  Cancel a quest (`POST /api/quests/{id}/cancel/`). Quest Giver only, and only
+  while nobody has been accepted.
+
+  A quest with an accepted Adventurer answers **409**, and that is deliberate:
+  work may already have been done, and deciding what it is worth is the dispute
+  the product excludes. The Quest Giver's alternative is to withhold
+  confirmation, which leaves the quest `completed`.
+
+  Cancelling an `applied` quest closes every pending application as
+  `cancelled_by_giver`, so no applicant is left waiting on a dead quest.
+
+  Uses `cancelQuestId`, captured by `quests/Publish Quest to Cancel`: the quest
+  published earlier in the run is `paid` by now, so cancellation needs a fresh
+  one with no accepted Adventurer.
+
+  Errors: 401 unauthenticated; 404 not the Quest Giver, or no such quest; 409
+  an Adventurer has been accepted; 400 the reason exceeds 300 characters.
+
+  Expected: 200 with the quest at `cancelled` and `closed_applications`.
+
+settings:
+  encodeUrl: true
+  timeout: 0
+  followRedirects: true
+  maxRedirects: 5
+  forwardAuthorizationHeader: false

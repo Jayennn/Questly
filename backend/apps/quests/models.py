@@ -62,6 +62,16 @@ class Quest(models.Model):
     start_by = models.DateTimeField()
     expires_at = models.DateTimeField()
 
+    # Lifecycle timestamps. Each is written by the transition that reaches the
+    # status it names, so the history of a quest is readable without replaying
+    # the audit log. All nullable: a quest that never got that far has no time.
+    accepted_at = models.DateTimeField(null=True, blank=True)
+    started_at = models.DateTimeField(null=True, blank=True)
+    completed_at = models.DateTimeField(null=True, blank=True)
+    paid_at = models.DateTimeField(null=True, blank=True)
+    cancelled_at = models.DateTimeField(null=True, blank=True)
+    cancellation_reason = models.CharField(max_length=300, blank=True)
+
     created_at = models.DateTimeField(auto_now_add=True)
     updated_at = models.DateTimeField(auto_now=True)
 

@@ -20,7 +20,7 @@ file:
 bunx @usebruno/cli@latest run -r --env questly --env-var baseUrl=http://127.0.0.1:8012
 ```
 
-All 23 requests and 70 assertions pass against a clean database.
+All 28 requests and 80 assertions pass against a clean database.
 
 | Request | Endpoint | Auth | Success |
 |---|---|---|---|
@@ -46,6 +46,11 @@ All 23 requests and 70 assertions pass against a clean database.
 | `quests/List Applicants` | `GET /api/quests/{id}/applicants/` | bearer, quest giver | 200 applicants |
 | `quests/Reject Applicant` | `POST /api/quests/{id}/reject/` | bearer, quest giver | 200 |
 | `quests/Approve Applicant` | `POST /api/quests/{id}/approve/` | bearer, quest giver | 200 |
+| `quests/Start Work` | `POST /api/quests/{id}/start/` | bearer, accepted adventurer | 200 |
+| `quests/Complete Work` | `POST /api/quests/{id}/complete/` | bearer, accepted adventurer | 200 |
+| `quests/Confirm Completion` | `POST /api/quests/{id}/confirm/` | bearer, quest giver | 200 |
+| `quests/Publish Quest to Cancel` | `POST /api/quests/` | bearer, verified | 201 quest |
+| `quests/Cancel Quest` | `POST /api/quests/{id}/cancel/` | bearer, quest giver | 200 |
 | `session/Logout` | `POST /api/auth/logout/` | bearer + refresh token in body | 200 |
 
 ## Run order
@@ -75,7 +80,12 @@ The collection is stateful: tokens and ids are captured as it runs. The folder
 20. `quests/List Applicants` — captures the two application ids
 21. `quests/Reject Applicant` — leaves the quest `applied`
 22. `quests/Approve Applicant` — accepts the remaining candidate
-23. `session/Logout` — **last**: it revokes both tokens
+23. `quests/Start Work` — `accepted` → `in_progress`
+24. `quests/Complete Work` — `in_progress` → `completed`
+25. `quests/Confirm Completion` — `completed` → `paid`
+26. `quests/Publish Quest to Cancel` — a fresh quest, since the first is paid
+27. `quests/Cancel Quest` — `open` → `cancelled`
+28. `session/Logout` — **last**: it revokes both tokens
 
 Logout lives in its own `session/` folder for exactly this reason. Inside `auth/`
 it would have run before the `users/` folder and revoked the token those requests

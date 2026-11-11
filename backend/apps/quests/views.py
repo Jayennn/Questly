@@ -245,3 +245,97 @@ def _decision_target(request: Request) -> tuple[uuid.UUID | None, Response | Non
 
 def _isoformat(value: Any) -> str | None:
     return value.isoformat() if value is not None else None
+
+
+@api_view(["POST"])
+@permission_classes([IsAuthenticated])
+def start(request: Request, quest_id: uuid.UUID) -> Response:
+    """Start work on an accepted quest."""
+    try:
+        result = services.start_work(request.user, quest_id)
+    except ServiceError as exc:
+        return serviceErrorResponse(exc)
+
+    return successResponse(
+        message="Work started",
+        data={
+            "quest": {
+                "id": str(result.quest.id),
+                "status": result.quest.status,
+                "started_at": _isoformat(result.quest.started_at),
+            }
+        },
+    )
+
+
+@api_view(["POST"])
+@permission_classes([IsAuthenticated])
+def complete(request: Request, quest_id: uuid.UUID) -> Response:
+    """Mark the work done.
+
+    There is no evidence upload in this build: the contract reaches `completed`
+    through a moderated photo, and neither private storage nor image moderation
+    exists yet. The Adventurer states the work is done instead.
+    """
+    try:
+        result = services.complete_work(request.user, quest_id)
+    except ServiceError as exc:
+        return serviceErrorResponse(exc)
+
+    return successResponse(
+        message="Work marked complete",
+        data={
+            "quest": {
+                "id": str(result.quest.id),
+                "status": result.quest.status,
+                "completed_at": _isoformat(result.quest.completed_at),
+            }
+        },
+    )
+
+
+@api_view(["POST"])
+@permission_classes([IsAuthenticated])
+def confirm(request: Request, quest_id: uuid.UUID) -> Response:
+    """Accept the completed work and close the quest."""
+    try:
+        result = services.confirm_completion(request.user, quest_id)
+    except ServiceError as exc:
+        return serviceErrorResponse(exc)
+
+    return successResponse(
+        message="Quest confirmed",
+        data={
+            "quest": {
+                "id": str(result.quest.id),
+                "status": result.quest.status,
+                "paid_at": _isoformat(result.quest.paid_at),
+            }
+        },
+    )
+
+
+@api_view(["POST"])
+@permission_classes([IsAuthenticated])
+def cancel(request: Request, quest_id: uuid.UUID) -> Response:
+    """Cancel a quest nobody has been accepted for."""
+    payload = cast(dict[str, Any], request.data)
+
+    try:
+        result = services.cancel_quest(
+            request.user, quest_id, payload.get("reason", "")
+        )
+    except ServiceError as exc:
+        return serviceErrorResponse(exc)
+
+    return successResponse(
+        message="Quest cancelled",
+        data={
+            "quest": {
+                "id": str(result.quest.id),
+                "status": result.quest.status,
+                "cancelled_at": _isoformat(result.quest.cancelled_at),
+            },
+            "closed_applications": result.closed_applications,
+        },
+    )

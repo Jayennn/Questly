@@ -1,0 +1,46 @@
+info:
+  name: Complete Work
+  type: http
+  seq: 14
+
+http:
+  method: POST
+  url: "{{baseUrl}}/api/quests/{{questId}}/complete/"
+  auth:
+    type: bearer
+    token: "{{applicantTwoToken}}"
+
+runtime:
+  scripts:
+    - type: tests
+      code: |-
+        test("returns 200", function () {
+          expect(res.getStatus()).to.equal(200);
+        });
+        test("the quest is completed and the completion time is recorded", function () {
+          const quest = res.getBody().data.quest;
+          expect(quest.status).to.equal("completed");
+          expect(quest.completed_at).to.be.a("string");
+        });
+
+docs: |-
+  Mark the work done (`POST /api/quests/{id}/complete/`). Only the accepted
+  Adventurer, and only while the quest is `in_progress`.
+
+  THERE IS NO EVIDENCE UPLOAD IN THIS BUILD. The design contract reaches
+  `completed` through `POST /api/quests/{id}/proof`, a moderated photo held in
+  private storage. Neither object storage nor image moderation exists here, so
+  the Adventurer states the work is done instead — and the Quest Giver is asked
+  to confirm on that statement alone. Recorded in README.md.
+
+  Errors: 401 unauthenticated; 404 not the assigned Adventurer; 409 the quest is
+  not `in_progress` (including a second call).
+
+  Expected: 200 with the quest at `completed`.
+
+settings:
+  encodeUrl: true
+  timeout: 0
+  followRedirects: true
+  maxRedirects: 5
+  forwardAuthorizationHeader: false

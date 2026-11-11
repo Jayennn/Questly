@@ -21,6 +21,13 @@ from .filters import (
     QuestFilters,
     parse_quest_filters,
 )
+from .lifecycle import (
+    LifecycleResult,
+    cancel_quest,
+    complete_work,
+    confirm_completion,
+    start_work,
+)
 from .publishing import (
     QuestPage,
     browse_quests,
@@ -36,15 +43,20 @@ __all__ = [
     "ApplicantList",
     "ApplyResult",
     "DecisionResult",
+    "LifecycleResult",
     "QuestFilters",
     "QuestPage",
     "apply_to_quest",
     "approve_application",
     "browse_quests",
+    "cancel_quest",
+    "complete_work",
+    "confirm_completion",
     "list_applicants",
     "parse_quest_filters",
     "pending_application_count",
     "publish_quest",
     "read_quest",
     "reject_application",
+    "start_work",
 ]
