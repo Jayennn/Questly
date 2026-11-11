@@ -3,6 +3,8 @@ from typing import Any
 from rest_framework import status
 from rest_framework.response import Response
 
+from config.errors import ServiceError
+
 
 def successResponse(
     message: str,
@@ -31,3 +33,16 @@ def errorResponse(
     if errors is not None:
         payload["errors"] = errors
     return Response(payload, status=status_code)
+
+
+def serviceErrorResponse(exc: ServiceError) -> Response:
+    """Translate a refusal from the service layer into the error envelope.
+
+    One translator, so every endpoint reports a domain refusal the same way and
+    none of them can forget to carry the field errors.
+    """
+    return errorResponse(
+        message=exc.message,
+        errors=exc.errors,
+        status_code=exc.status_code,
+    )

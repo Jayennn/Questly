@@ -1,0 +1,108 @@
+"""Registration, login, token refresh, and logout.
+
+The rules that decide whether a caller may authenticate belong here rather than
+in the view: a login attempt is a domain question ("is this account allowed to
+operate?"), not an HTTP one.
+"""
+
+from collections.abc import Mapping
+from typing import Any, cast
+
+from django.contrib.auth.hashers import check_password
+from django.db import transaction
+from rest_framework_simplejwt.exceptions import TokenError
+from rest_framework_simplejwt.tokens import RefreshToken, Token
+
+from apps.users.enums import AccountStatus
+from apps.users.models import User
+from apps.users.serializers import LoginSerializer, RegisterSerializer
+from apps.users.tokens import is_token_revoked, issue_tokens, revoke_token
+from config.errors import ServiceError
+
+
+def register_user(data: Mapping[str, Any]) -> User:
+    """Create an account.
+
+    Registration deliberately issues no tokens: the client logs in afterwards,
+    which keeps one code path responsible for creating a session.
+    """
+    serializer = RegisterSerializer(data=data)
+    if not serializer.is_valid():
+        raise ServiceError(
+            "User registration failed", 400, cast(Any, serializer.errors)
+        )
+
+    with transaction.atomic():
+        return cast(User, serializer.save())
+
+
+def login(data: Mapping[str, Any]) -> tuple[User, dict[str, str]]:
+    """Authenticate and issue a token pair."""
+    serializer = LoginSerializer(data=data)
+    if not serializer.is_valid():
+        raise ServiceError(
+            "Invalid request body", 400, cast(Any, serializer.errors)
+        )
+
+    validated = cast(dict[str, Any], serializer.validated_data)
+    user = _authenticate(
+        str(validated["email"]).strip(),
+        str(validated["password"]),
+    )
+    return user, issue_tokens(user)
+
+
+def refresh_access_token(raw: Any) -> str:
+    """Exchange a refresh token for a fresh access token."""
+    token = _read_refresh_token(raw)
+
+    if is_token_revoked(token):
+        raise ServiceError("Refresh token has been revoked", 401)
+
+    user = User.objects.filter(id=token.get("user_id")).first()
+    if user is None or user.account_status != AccountStatus.ACTIVE:
+        raise ServiceError("Refresh token is invalid or expired", 401)
+
+    return str(token.access_token)
+
+
+def logout(user: User, access_token: Any, raw_refresh: Any) -> None:
+    """Revoke the presented access and refresh tokens.
+
+    Both are required: revoking the access token alone would leave the refresh
+    token able to mint new ones, which is a half-finished logout.
+    """
+    token = _read_refresh_token(raw_refresh)
+
+    if token.get("user_id") != str(user.id):
+        raise ServiceError("Refresh token does not belong to this user", 403)
+
+    revoke_token(cast(Token, access_token))
+    revoke_token(token)
+
+
+def _authenticate(email: str, password: str) -> User:
+    user = User.objects.filter(email__iexact=email).first()
+
+    if user is None or not check_password(password, user.password):
+        # One message for both cases, so the endpoint cannot be used to discover
+        # which email addresses are registered.
+        raise ServiceError("Invalid credentials", 401)
+
+    if user.account_status == AccountStatus.SUSPENDED:
+        raise ServiceError("Account is suspended. Please contact support.", 403)
+
+    if user.account_status == AccountStatus.BANNED:
+        raise ServiceError("Account has been banned.", 403)
+
+    return user
+
+
+def _read_refresh_token(raw: Any) -> RefreshToken:
+    if not isinstance(raw, str) or not raw:
+        raise ServiceError("Refresh token is required", 400)
+
+    try:
+        return RefreshToken(cast(Any, raw))
+    except TokenError:
+        raise ServiceError("Refresh token is invalid or expired", 401) from None
