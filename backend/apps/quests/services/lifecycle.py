@@ -11,10 +11,11 @@ this transition without changing it.
 
 import uuid
 from dataclasses import dataclass
-from datetime import timedelta
+from datetime import datetime, timedelta
 
 from django.conf import settings
 from django.db import transaction
+from django.db.models import QuerySet
 from django.utils import timezone
 
 from apps.quests.enums import ApplicationStatus, QuestStatus
@@ -180,3 +181,73 @@ def _assignment(quest: Quest, adventurer: User) -> QuestApplication | None:
         adventurer=adventurer,
         status=ApplicationStatus.ACCEPTED,
     ).first()
+
+
+# The statuses that a deadline closes. `completed` is absent on purpose: the work
+# is done and the Quest Giver owes a confirmation, so the deadline no longer
+# decides anything. `paid` and `cancelled` are already terminal.
+EXPIRABLE_STATUSES = (
+    QuestStatus.OPEN,
+    QuestStatus.APPLIED,
+    QuestStatus.ACCEPTED,
+    QuestStatus.IN_PROGRESS,
+)
+
+
+def due_for_expiry(moment: datetime | None = None) -> QuerySet[Quest]:
+    """Quests whose deadline has passed and whose status still allows expiry."""
+    return Quest.objects.filter(
+        status__in=EXPIRABLE_STATUSES,
+        expires_at__lt=moment or timezone.now(),
+    )
+
+
+def expire_quests(now: datetime | None = None) -> list[Quest]:
+    """Expire every quest whose deadline has passed without completion.
+
+    Which statuses expire:
+
+    - `open` and `applied` — nobody was ever accepted, so the deadline is the
+      end of the attempt.
+    - `accepted` and `in_progress` — the Adventurer held the assignment and did
+      not finish. Leaving these alone is what would strand a quest, and later
+      its escrow, forever.
+
+    `completed` does not expire: the work is done and the Quest Giver owes a
+    confirmation. `paid` and `cancelled` are already terminal.
+
+    Each quest is expired in its own transaction, so one failure cannot strand a
+    batch. A quest that is already terminal is skipped rather than re-transitioned,
+    which makes re-running the sweep a no-op.
+    """
+    moment = now or timezone.now()
+    due = list(due_for_expiry(moment).values_list("id", flat=True))
+
+    expired: list[Quest] = []
+    for quest_id in due:
+        with transaction.atomic():
+            quest = Quest.objects.select_for_update().filter(id=quest_id).first()
+            # Re-read under the lock: another sweep, or the owner's own
+            # cancellation, may have moved it since the id list was taken.
+            if quest is None or quest.status not in EXPIRABLE_STATUSES:
+                continue
+            if quest.expires_at >= moment:
+                continue
+
+            # Undecided applications are closed rather than left pending, so no
+            # applicant waits on a quest that can no longer be decided.
+            QuestApplication.objects.filter(
+                quest=quest, status=ApplicationStatus.APPLIED
+            ).update(status=ApplicationStatus.EXPIRED, decided_at=moment)
+
+            # An accepted assignment is closed the same way: the Adventurer did
+            # not deliver, and the application records that outcome.
+            QuestApplication.objects.filter(
+                quest=quest, status=ApplicationStatus.ACCEPTED
+            ).update(status=ApplicationStatus.EXPIRED, decided_at=moment)
+
+            quest.status = QuestStatus.EXPIRED
+            quest.save(update_fields=["status", "updated_at"])
+            expired.append(quest)
+
+    return expired

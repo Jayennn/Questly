@@ -127,6 +127,24 @@ outcomes to assert from a runtime flag the fixture sets, so excluding the fixtur
 never produces a false failure. Set `otherUserId` by hand instead and the fixture
 becomes unnecessary — the request then returns 200 just the same.
 
+## Expiry is a command, not an endpoint
+
+A quest whose `expires_at` passes is closed by a management command, not by an
+HTTP call:
+
+```bash
+cd backend
+direnv exec . .venv/bin/python manage.py expire_quests --dry-run   # preview
+direnv exec . .venv/bin/python manage.py expire_quests            # sweep
+```
+
+`open`, `applied`, `accepted` and `in_progress` quests expire; `completed` does
+not, because the work is done and the Quest Giver still owes a confirmation.
+
+Nothing schedules it. Until a cron entry or a worker exists, an overdue quest
+stays visible in `scope=mine` at its old status and stays hidden from the Guild,
+which is why the collection has no request for it.
+
 ## Base path and the trailing slash
 
 Every route is mounted under `/api/` and **ends with a slash**. The slash is not
