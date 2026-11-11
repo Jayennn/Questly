@@ -160,6 +160,14 @@ export interface TopUp {
    */
   qr_string: string | null;
   qr_image: string | null;
+  /**
+   * Whether the code is a real QRIS payload.
+   *
+   * False in sandbox, where Xendit returns the placeholder
+   * `some-random-qr-string`: it draws into a valid QR symbol that no bank app
+   * will accept, so the screen must not instruct anyone to scan it.
+   */
+  scannable: boolean;
   expires_at: string | null;
   paid_amount: string | null;
   paid_at: string | null;

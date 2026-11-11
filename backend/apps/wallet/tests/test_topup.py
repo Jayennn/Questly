@@ -432,6 +432,13 @@ class TopUpEndpointTests(TestCase):
         self.assertTrue(data["qr_image"].startswith("data:image/png;base64,"))
         self.assertEqual(data["amount"], "50000.00")
 
+    def test_sandbox_codes_are_marked_unscannable(self) -> None:
+        """The payload is a placeholder there, so the client must not say "scan it"."""
+        top_up = create(self.user, 50000)
+        response = cast(HttpResponse, self.api.get(f"/api/wallet/top-ups/{top_up.id}/"))
+
+        self.assertFalse(self.body(response)["data"]["scannable"])
+
     def test_the_rendered_image_is_a_real_png(self) -> None:
         """A data URI that does not decode is an image the app cannot draw."""
         top_up = create(self.user, 50000)
@@ -477,6 +484,22 @@ class TopUpEndpointTests(TestCase):
         response = cast(HttpResponse, self.api.get(f"/api/wallet/top-ups/{top_up.id}/"))
 
         self.assertEqual(response.status_code, 404)
+
+    @override_settings(XENDIT_MODE="live")
+    def test_a_live_code_is_marked_scannable(self) -> None:
+        top_up = create(self.user, 50000)
+        response = cast(HttpResponse, self.api.get(f"/api/wallet/top-ups/{top_up.id}/"))
+
+        self.assertTrue(self.body(response)["data"]["scannable"])
+
+    def test_a_settled_code_is_not_marked_scannable(self) -> None:
+        """Withheld beats scannable: there is no code left to scan."""
+        top_up = create(self.user, 50000)
+        topup_service.settle(top_up.id, paid_amount=50000)
+
+        response = cast(HttpResponse, self.api.get(f"/api/wallet/top-ups/{top_up.id}/"))
+
+        self.assertFalse(self.body(response)["data"]["scannable"])
 
 
 @override_settings(XENDIT_WEBHOOK_TOKEN="secret-token")
@@ -647,18 +670,56 @@ class SimulateEndpointTests(TestCase):
             self.api.post(f"/api/wallet/top-ups/{top_up.id}/simulate/"),
         )
 
-    def test_test_mode_simulates_and_leaves_the_row_pending(self) -> None:
-        """The gateway settles asynchronously, so this must not claim `paid`."""
+    def test_simulating_settles_the_top_up_and_credits_it(self) -> None:
+        """One tap must finish the transaction: a demo cannot need a CLI run."""
         top_up = create(self.user, 50000)
 
-        with patch.object(
-            xendit, "simulate_payment", return_value={"status": "PENDING"}
+        with (
+            patch.object(
+                xendit, "simulate_payment", return_value={"status": "PENDING"}
+            ),
+            patch.object(
+                xendit,
+                "fetch_payment_request",
+                return_value={
+                    "status": "SUCCEEDED",
+                    "request_amount": 50000,
+                    "captures": [{"capture_amount": 50000, "capture_timestamp": None}],
+                    "type": "PAY",
+                    "channel_code": "QRIS",
+                },
+            ),
+        ):
+            response = self.simulate(top_up)
+
+        self.assertEqual(response.status_code, 200)
+        top_up.refresh_from_db()
+        self.assertEqual(top_up.status, TopUpStatus.PAID)
+        self.assertEqual(
+            balance_for(account_for(self.user)).available,
+            Decimal("50000.00"),
+        )
+
+    def test_a_simulation_that_has_not_settled_stays_pending(self) -> None:
+        """Bounded waiting: the sweep finishes anything the gateway is slow on."""
+        top_up = create(self.user, 50000)
+
+        with (
+            patch.object(
+                xendit, "simulate_payment", return_value={"status": "PENDING"}
+            ),
+            patch.object(
+                xendit,
+                "fetch_payment_request",
+                return_value={"status": "PENDING"},
+            ),
         ):
             response = self.simulate(top_up)
 
         self.assertEqual(response.status_code, 200)
         top_up.refresh_from_db()
         self.assertEqual(top_up.status, TopUpStatus.PENDING)
+        self.assertEqual(balance_for(account_for(self.user)).available, Decimal("0.00"))
 
     def test_live_mode_does_not_expose_the_endpoint(self) -> None:
         """A money-creating route should not be discoverable by probing."""

@@ -74,10 +74,10 @@ docs: |-
   Errors: 400 an amount out of bounds or not whole rupiah; 401 unauthenticated;
   502 the gateway refused; 503 the gateway is unreachable or unconfigured.
 
-  The sandbox returns a placeholder QR string that no scanner can read, so to
-  reach `paid` in development call
-  `POST /api/wallet/top-ups/{id}/simulate/` (test mode only) and then run
-  `manage.py reconcile_top_ups`.
+  The sandbox returns a placeholder QR string that no scanner can read — `scannable`
+  is `false` there, and a client must not tell the user to scan it. To reach
+  `paid` in development call `POST /api/wallet/top-ups/{id}/simulate/` (test mode
+  only), which settles the top-up and credits the wallet in one request.
 
 settings:
   encodeUrl: true

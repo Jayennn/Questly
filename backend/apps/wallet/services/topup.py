@@ -16,6 +16,7 @@ API that is.
 """
 
 import logging
+import time
 import uuid
 from collections.abc import Mapping
 from datetime import datetime, timedelta
@@ -39,6 +40,12 @@ logger = logging.getLogger(__name__)
 # exists. The gateway has its own limits; these are the product's.
 MIN_AMOUNT = settings.TOP_UP_MIN_AMOUNT
 MAX_AMOUNT = settings.TOP_UP_MAX_AMOUNT
+
+# How long a simulated payment is given to settle before the caller is told it is
+# still pending. The gateway settled in about a second in practice; this is slack,
+# not an expectation.
+SIMULATE_POLL_ATTEMPTS = 6
+SIMULATE_POLL_SECONDS = 0.5
 
 
 def _validated_amount(raw: Any) -> Decimal:
@@ -317,7 +324,32 @@ def simulate_payment(user: User, top_up_id: uuid.UUID) -> TopUp:
 
     xendit.simulate_payment(top_up.provider_ref, top_up.amount)
 
-    # The gateway answers `PENDING` and settles asynchronously, so this reports
-    # what is true now rather than pretending the money arrived: the app keeps
-    # polling and the balance changes when the settlement does.
+    # The gateway accepts the simulation and settles it a moment later, so ask
+    # until it answers. Without this the demo needs someone to run
+    # `reconcile_top_ups` between the tap and the balance, which is not a
+    # transaction a person can make.
+    #
+    # Bounded rather than indefinite: a simulation that has not settled within a
+    # few seconds is one the sweep will catch, and holding the request open
+    # longer only makes the button feel broken.
+    for attempt in range(SIMULATE_POLL_ATTEMPTS):
+        if attempt:
+            time.sleep(SIMULATE_POLL_SECONDS)
+        request = xendit.fetch_payment_request(top_up.provider_ref)
+        if str(request.get("status", "")).upper() == xendit.SUCCEEDED:
+            captures = request.get("captures") or []
+            capture = captures[0] if captures else {}
+            return settle(
+                top_up.id,
+                paid_amount=(
+                    capture.get("capture_amount")
+                    or request.get("request_amount")
+                    or top_up.amount
+                ),
+                paid_at=capture.get("capture_timestamp") or request.get("updated"),
+                payment_method=str(request.get("type", "")),
+                payment_channel=str(request.get("channel_code", "")),
+            )
+
+    # Still settling. The row stays pending and the sweep finishes the job.
     return top_up

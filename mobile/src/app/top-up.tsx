@@ -55,10 +55,13 @@ export default function TopUpScreen() {
     created && created.status === "pending" ? created.id : null,
   );
 
-  // The polled row wins once it exists. Copied into state it would need an effect
-  // to sync — and an effect that writes state on every poll result is a render
-  // loop waiting to happen, because the value it writes is the value it reads.
-  const topUp = polled ?? created;
+  // The freshest row wins. Polled first, because it is the only source that can
+  // observe the gateway settling on its own — but a terminal row the caller
+  // already holds beats a stale poll result, which is why `paid` short-circuits.
+  // Copied into state this would need an effect to sync, and an effect that
+  // writes the value it reads is a render loop waiting to happen.
+  const topUp =
+    created && created.status !== "pending" ? created : (polled ?? created);
 
   const handlePay = () => {
     if (!isInRange || createTopUp.isPending) {
@@ -128,10 +131,24 @@ export default function TopUpScreen() {
                   )}
                 </View>
                 <Text style={styles.channel}>QRIS · {topUp.channel_code}</Text>
-                <Text style={styles.qrHint}>
-                  Buka aplikasi bank atau e-wallet, pilih Scan QR, lalu arahkan ke
-                  kode di atas. Halaman ini diperbarui otomatis.
-                </Text>
+                {topUp.scannable ? (
+                  <Text style={styles.qrHint}>
+                    Buka aplikasi bank atau e-wallet, pilih Scan QR, lalu arahkan
+                    ke kode di atas. Halaman ini diperbarui otomatis.
+                  </Text>
+                ) : (
+                  <View style={styles.sandboxNote}>
+                    <Ionicons
+                      name="information-circle-outline"
+                      size={16}
+                      color="#b26a00"
+                    />
+                    <Text style={styles.sandboxText}>
+                      Mode sandbox: kode ini tidak bisa discan. Pakai
+                      “Simulasikan pembayaran” di bawah untuk menguji alurnya.
+                    </Text>
+                  </View>
+                )}
                 <View style={styles.waiting}>
                   <ActivityIndicator size="small" color="#056DFF" />
                   <Text style={styles.waitingText}>Menunggu pembayaran</Text>
@@ -142,7 +159,9 @@ export default function TopUpScreen() {
 
           {topUp.status === "pending" ? (
             <Pressable
-              onPress={() => simulate.mutate(topUp.id)}
+              onPress={() =>
+                simulate.mutate(topUp.id, { onSuccess: setCreated })
+              }
               disabled={simulate.isPending}
               style={styles.devButton}
             >
@@ -395,6 +414,23 @@ const styles = StyleSheet.create({
     lineHeight: 19,
     paddingHorizontal: 12,
     marginTop: 4,
+  },
+  sandboxNote: {
+    flexDirection: "row",
+    alignItems: "flex-start",
+    gap: 6,
+    backgroundColor: "#fff7e6",
+    borderRadius: 12,
+    paddingVertical: 10,
+    paddingHorizontal: 12,
+    marginTop: 4,
+  },
+  sandboxText: {
+    flex: 1,
+    fontFamily: Fonts.sans,
+    fontSize: 12,
+    lineHeight: 17,
+    color: "#8a5300",
   },
   waiting: {
     flexDirection: "row",
