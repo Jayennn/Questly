@@ -201,7 +201,34 @@ MAILERS = {
     },
 }
 
+
 # Django REST Framework
+def _throttle_rate(scope: str, default: str) -> str:
+    """The rate for one throttle scope, overridable per environment.
+
+    The format is DRF's: `"20/hour"`, `"240/min"`. Validated here rather than at
+    the first request that trips, because a typo in an environment variable
+    should fail at startup with a sentence, not as a 500 during a payment.
+    """
+    raw = os.environ.get(f"DJANGO_THROTTLE_{scope}", default).strip()
+    # Checked against DRF's own format — `<count>/<period>`, where only the first
+    # letter of the period matters, so `min`, `minute` and `m` are all a minute.
+    # Validated here rather than at the first request that trips: a typo in an
+    # environment variable should fail at startup with a sentence, not as a 500
+    # during a payment.
+    try:
+        count, period = raw.split("/", 1)
+        valid = int(count) >= 1 and period[:1].lower() in {"s", "m", "h", "d"}
+    except ValueError:
+        valid = False
+    if not valid:
+        raise ImproperlyConfigured(
+            f"DJANGO_THROTTLE_{scope}={raw!r} is not a rate. "
+            "Use a count and a period, for example '20/hour' or '240/min'."
+        )
+    return raw
+
+
 REST_FRAMEWORK = {
     "DEFAULT_PERMISSION_CLASSES": [
         "rest_framework.permissions.AllowAny",
@@ -223,25 +250,33 @@ REST_FRAMEWORK = {
     "DEFAULT_THROTTLE_CLASSES": [
         "rest_framework.throttling.ScopedRateThrottle",
     ],
-    # The numbers are product decisions, not gateway limits. They are set to
-    # survive a developer running the API collection repeatedly, which logs in
-    # about six times per run; a limit that trips on ordinary work is one people
-    # disable, and a disabled limit protects nothing.
+    # The numbers are product decisions, not gateway limits. Each is read from
+    # the environment with the product default below, because the right ceiling
+    # for production is the wrong one for a developer running the API collection
+    # ten times in an afternoon — and a limit that trips on ordinary work is one
+    # people disable, and a disabled limit protects nothing.
+    #
+    # `DJANGO_THROTTLE_<SCOPE>` overrides one rate. `.env.example` documents
+    # them; CI and production use the defaults.
     "DEFAULT_THROTTLE_RATES": {
         # Each call creates a real invoice at the payment gateway. A loop here
         # burns the gateway's rate limit and pollutes the merchant dashboard,
         # and in live mode it is a way to probe the account.
-        "top-up": "30/hour",
+        "top-up": _throttle_rate("TOP_UP", "30/hour"),
         # Xendit retries a callback six times, and a burst is legitimate; the
         # ceiling exists so an unauthenticated endpoint cannot be flooded.
-        "webhook": "240/min",
+        "webhook": _throttle_rate("WEBHOOK", "240/min"),
         # Login is the credential-guessing surface. Keyed by IP for an
         # unauthenticated caller, which is why it cannot be tighter: a shared
         # address (office, carrier NAT) would lock out everyone at once. A
         # per-account lockout is the right complement and does not exist yet.
-        "login": "20/min",
+        "login": _throttle_rate("LOGIN", "20/min"),
         # Registration writes a row per call.
-        "register": "5/hour",
+        "register": _throttle_rate("REGISTER", "20/hour"),
+        # A submission writes a row and queues an identity review. Bounded so a
+        # loop cannot bury the reviewer, and generous enough that a rejection
+        # followed by a corrected resubmission is not punished.
+        "verification": _throttle_rate("VERIFICATION", "10/hour"),
     },
 }
 

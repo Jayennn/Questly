@@ -1,0 +1,48 @@
+info:
+  name: Approve Verification
+  type: http
+  seq: 12
+  tags:
+    - verification
+
+http:
+  method: POST
+  url: "{{baseUrl}}/api/admin/verifications/{{submissionId}}/approve/"
+  auth:
+    type: bearer
+    token: "{{adminAccessToken}}"
+
+runtime:
+  scripts:
+    - type: tests
+      code: |-
+        test("returns 200", function () {
+          expect(res.getStatus()).to.equal(200);
+        });
+        test("the submission is approved", function () {
+          expect(res.getBody().data.status).to.equal("approved");
+        });
+        test("the account is now verified", function () {
+          // The account's standing follows the decision; that is the whole
+          // reason the submission exists.
+          expect(res.getBody().data.current_verification_status).to.equal("verified");
+        });
+        test("it records who decided and when", function () {
+          expect(res.getBody().data.reviewed_at).to.be.a("string");
+        });
+
+docs: |-
+  Approve a submission (`POST /api/admin/verifications/{id}/approve/`). **Admin only.**
+
+  Sets the submission to `approved` and the account's `verification_status` to
+  `verified`, in one transaction. Two rows describing the same decision is how
+  they disagree, and the one that disagrees in the permissive direction is the
+  one that lets an unverified account publish.
+
+  Approving an already-approved submission returns 200 with the same row rather
+  than an error: a double-click is not a mistake worth a failure. A **rejected**
+  submission cannot be approved afterwards — that is 409, because reversing a
+  decision is a different action with a different audit trail.
+
+  Expected: 200 with the decided submission.
+  Errors: 403 not an admin; 404 unknown submission; 409 already rejected.

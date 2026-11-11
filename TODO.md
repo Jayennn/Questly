@@ -2,9 +2,19 @@
 
 Open decisions, not commitments. Nothing here is implemented.
 
-## Admin — to discuss
+## Admin — partly built
 
-Nothing in this list exists yet. Today the only way to change `account_status`
+**Verification review exists.** `POST /api/users/me/verification/` opens a
+request, `GET /api/admin/verifications/` is the queue, and
+`POST /api/admin/verifications/{id}/approve|reject/` decides it. The `admin` role
+is a field on `User`, read from the row on every request, so a demotion takes
+effect immediately rather than when the token expires.
+
+The first admin comes from `manage.py seed_admin`; every later one from
+`manage.py set_role <email>`. There is no HTTP path to becoming an admin, and
+there should not be.
+
+Still missing below. Today the only way to change `account_status`
 or `verification_status` is the database or Django admin, and `/admin/` logs in
 against Django's own `auth.User`, not this project's `User` — so the accounts
 the API creates cannot reach it.
@@ -23,7 +33,9 @@ the API creates cannot reach it.
 
 ### Decisions to settle first
 
-0. **Verification has no way in.** `POST /api/quests/` and
+0. ~~**Verification has no way in.**~~ **Done.** The paragraph below is kept
+   because it names the edge that made this the first thing worth building.
+   `POST /api/quests/` and
    `POST /api/quests/{id}/apply/` both require `verification_status = verified`,
    and no HTTP path sets it — so every account registered through the API is
    permanently unable to publish or apply. The workaround is
@@ -33,11 +45,10 @@ the API creates cannot reach it.
    Admin verification decision could change that. It is the first thing admin
    work should unblock.
 
-1. **Who is an admin?**
-   - (a) a `role` field on `User` — one table, one login, `role: "admin"` in the token
-   - (b) Django's `is_staff` on `auth.User` — free `/admin/`, but a second account table
-   - (c) a separate `Admin` model — clean separation, another login path
-   Deciding this settles 2, 4 and 5 below.
+1. ~~**Who is an admin?**~~ Settled: **(a) a `role` field on `User`** — one table,
+   one login, no second principal to get authorization wrong in. The role is
+   read from the row per request, not from the token, so a demotion cannot
+   outlive its token.
 
 2. **How does an admin authenticate?** Same `POST /api/auth/login/` with a role in
    the token, or a separate path? The design contract uses the same endpoint and

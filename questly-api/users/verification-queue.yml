@@ -1,0 +1,62 @@
+info:
+  name: Verification Queue
+  type: http
+  seq: 11
+  tags:
+    - verification
+
+http:
+  method: GET
+  url: "{{baseUrl}}/api/admin/verifications/?status=pending"
+  auth:
+    type: bearer
+    token: "{{adminAccessToken}}"
+
+runtime:
+  scripts:
+    - type: tests
+      code: |-
+        test("returns 200", function () {
+          expect(res.getStatus()).to.equal(200);
+        });
+        test("the submission from this run is queued", function () {
+          const ids = res.getBody().data.results.map((row) => row.id);
+          expect(ids).to.include(bru.getVar("submissionId"));
+        });
+        test("the reviewer sees the full identity number", function () {
+          // Masked here would be useless: the point is to compare it against a
+          // document.
+          const row = res.getBody().data.results.find(
+            (entry) => entry.id === bru.getVar("submissionId"),
+          );
+          expect(row.id_number).to.equal("3201234567890123");
+        });
+        test("the reviewer sees who is asking", function () {
+          const row = res.getBody().data.results.find(
+            (entry) => entry.id === bru.getVar("submissionId"),
+          );
+          expect(row.username).to.be.a("string");
+          expect(row.email).to.be.a("string");
+          expect(row.current_verification_status).to.equal("pending");
+        });
+
+docs: |-
+  The review queue (`GET /api/admin/verifications/`). **Admin only.**
+
+  Ordered **oldest first**, the opposite of every other listing here. A queue
+  sorted newest-first is one where a steady stream of new submissions means the
+  oldest is never seen.
+
+  | Param | Meaning |
+  |---|---|
+  | `status` | `pending` (default) \| `approved` \| `rejected` |
+  | `page` | 1-based, default 1 |
+  | `page_size` | default 20, capped at 100 |
+
+  Each row carries the account (`username`, `email`, `phone_number`,
+  `account_status`, `current_verification_status`) and the submission
+  (`legal_name`, full `id_number`, `submitted_at`). This is the only response in
+  the project that contains a full identity number.
+
+  Expected: 200 with `count`, `page`, `page_size`, `results`.
+  Errors: 400 an unknown status; 403 not an admin.

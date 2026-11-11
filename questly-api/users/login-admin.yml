@@ -1,0 +1,51 @@
+info:
+  name: Login Admin
+  type: http
+  seq: 10
+  tags:
+    - verification
+
+http:
+  method: POST
+  url: "{{baseUrl}}/api/auth/login/"
+  body:
+    type: json
+    data: |-
+      {
+        "email": "admin@questly.app",
+        "password": "Password123!"
+      }
+
+runtime:
+  scripts:
+    - type: tests
+      code: |-
+        test("returns 200", function () {
+          expect(res.getStatus()).to.equal(200);
+        });
+        test("the profile reports the admin role", function () {
+          expect(res.getBody().data.user.role).to.equal("admin");
+        });
+    - type: after-response
+      code: |-
+        bru.setVar("adminAccessToken", res.getBody().data.tokens.access);
+
+docs: |-
+  Sign in as the administrator (`POST /api/auth/login/`).
+
+  The account comes from `manage.py seed_admin`, which creates
+  `admin@questly.app` with the `admin` role. There is no HTTP path to becoming an
+  admin: the first one has to come from shell access to the database, and every
+  later one is `manage.py set_role <email>`.
+
+  `role` appears in the caller's own profile so a client can decide whether to
+  offer the review screens. It is deliberately absent from
+  `GET /api/users/{id}/` and from the account list — who is an admin is not
+  something a stranger needs to learn.
+
+settings:
+  encodeUrl: true
+  timeout: 0
+  followRedirects: true
+  maxRedirects: 5
+  forwardAuthorizationHeader: false

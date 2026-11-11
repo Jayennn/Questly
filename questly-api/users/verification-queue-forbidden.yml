@@ -1,0 +1,45 @@
+info:
+  name: Verification Queue (forbidden)
+  type: http
+  seq: 9
+  tags:
+    - verification
+
+http:
+  method: GET
+  url: "{{baseUrl}}/api/admin/verifications/"
+  auth:
+    type: bearer
+    token: "{{accessToken}}"
+
+runtime:
+  scripts:
+    - type: tests
+      code: |-
+        test("an ordinary account is refused", function () {
+          // The queue carries full identity numbers, so this is the check that
+          // keeps them out of everyone else's hands.
+          expect(res.getStatus()).to.equal(403);
+        });
+        test("the refusal is the standard envelope", function () {
+          expect(res.getBody().success).to.equal(false);
+        });
+
+docs: |-
+  The review queue, refused (`GET /api/admin/verifications/`).
+
+  Run as the freshly registered account, which is not an admin. **403 is the
+  expected answer** — this request exists to prove the queue is not merely
+  undocumented but closed.
+
+  The queue is the one listing in the project that returns a full identity
+  number, because a reviewer has to compare it against a document. Everything
+  else about that number — the owner's own view, every other endpoint — shows it
+  masked or not at all.
+
+settings:
+  encodeUrl: true
+  timeout: 0
+  followRedirects: true
+  maxRedirects: 5
+  forwardAuthorizationHeader: false

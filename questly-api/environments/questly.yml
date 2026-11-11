@@ -69,3 +69,9 @@ variables:
   - name: cancelExpiresAt
     value: ""
     description: Set by quests/Publish Quest to Cancel.
+  - name: submissionId
+    value: "00000000-0000-4000-8000-000000000000"
+    description: Set by users/Submit Verification. The all-zero default answers the documented 404 until that request runs.
+  - name: adminAccessToken
+    value: ""
+    description: Set by users/Login Admin (admin@questly.app, seeded by `manage.py seed_admin`).
