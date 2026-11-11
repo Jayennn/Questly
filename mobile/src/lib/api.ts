@@ -58,10 +58,13 @@ export async function loadTokens(): Promise<TokenPair | null> {
 }
 
 function withTrailingSlash(path: string): string {
-  if (path.endsWith("/")) {
-    return path;
-  }
-  return `${path}/`;
+  // The slash belongs to the path, not to the query: appending it blindly turns
+  // `?scope=mine` into `?scope=mine/`, which the server reads as a value.
+  const queryStart = path.indexOf("?");
+  const base = queryStart === -1 ? path : path.slice(0, queryStart);
+  const query = queryStart === -1 ? "" : path.slice(queryStart);
+
+  return `${base.endsWith("/") ? base : `${base}/`}${query}`;
 }
 
 interface RequestOptions {

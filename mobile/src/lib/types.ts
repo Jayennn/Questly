@@ -50,3 +50,94 @@ export interface ApiErrorEnvelope {
   /** A machine-readable code where the backend supplies one. */
   code?: string;
 }
+
+export type QuestStatus =
+  | "open"
+  | "applied"
+  | "accepted"
+  | "in_progress"
+  | "completed"
+  | "paid"
+  | "cancelled"
+  | "expired";
+
+export type QuestCategory =
+  | "deliver_or_collect"
+  | "buy_on_behalf"
+  | "light_physical_assistance"
+  | "queue_or_wait"
+  | "tutoring"
+  | "cleaning"
+  | "light_technical_assistance";
+
+export interface Coordinate {
+  latitude: string;
+  longitude: string;
+}
+
+/**
+ * A quest's location, as the server is willing to describe it to this viewer.
+ *
+ * `precise` carries a `point` and is returned only to the Quest Giver and to the
+ * accepted Adventurer. Everyone else gets `fuzzy`: a rounded centre and a radius,
+ * never the true coordinate. The client must not assume `point` exists.
+ */
+export type QuestLocation =
+  | { precision: "precise"; point: Coordinate; label: string | null }
+  | {
+      precision: "fuzzy";
+      center: Coordinate;
+      radius_m: number;
+      label: string | null;
+    };
+
+export type QuestRole =
+  | "quest_giver"
+  | "accepted_adventurer"
+  | "applicant"
+  | "viewer";
+
+export interface Quest {
+  id: string;
+  title: string;
+  description: string;
+  category: QuestCategory;
+  /** Whole rupiah. */
+  payment_amount: number;
+  currency: string;
+  minimum_level: number;
+  status: QuestStatus;
+  location: QuestLocation;
+  quest_giver: {
+    id: string;
+    username: string;
+    level: number;
+    trust_score: string;
+  };
+  /** Present only to the Quest Giver; null for everyone else. */
+  application_count: number | null;
+  start_by: string;
+  expires_at: string;
+  created_at: string;
+  my_application: {
+    id: string;
+    status: string;
+    applied_at: string;
+  } | null;
+  my_role: QuestRole;
+  /** Present only when the request supplied a position. */
+  distance_km?: number;
+}
+
+export interface QuestPage {
+  count: number;
+  page: number;
+  page_size: number;
+  applied_filters: {
+    scope: string;
+    radius_km: number;
+    category: string[];
+    sort: string;
+  };
+  results: Quest[];
+}

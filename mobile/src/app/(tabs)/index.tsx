@@ -2,13 +2,70 @@ import { QuestCard } from "@/components/quest-card";
 import { RunningMissionCard } from "@/components/running-mission-card";
 import { WalletBalance } from "@/components/wallet-balance";
 import { Fonts } from "@/constants/theme";
+import { describeError } from "@/lib/api";
+import {
+  CATEGORY_LABELS,
+  formatRelative,
+  formatRemaining,
+  formatRupiah,
+  formatSchedule,
+} from "@/lib/format";
+import { currentPosition } from "@/lib/location";
+import { useGuild, useMe, useMyQuests } from "@/lib/queries";
 import { Ionicons } from "@expo/vector-icons";
-import { Image } from "expo-image";
 import { router } from "expo-router";
-import { Pressable, ScrollView, StyleSheet, Text, View } from "react-native";
+import { useEffect, useState } from "react";
+import {
+  ActivityIndicator,
+  Pressable,
+  ScrollView,
+  StyleSheet,
+  Text,
+  View,
+} from "react-native";
 import { SafeAreaView } from "react-native-safe-area-context";
 
+/**
+ * Home: who you are, what you are running, and what is nearby.
+ *
+ * Every value here comes from the API. The two sections that cannot are the
+ * wallet card (no wallet exists in the backend yet) and the chat/notification
+ * affordances (no endpoints), so those stay inert rather than showing invented
+ * numbers.
+ */
 export default function HomeScreen() {
+  const { data: me } = useMe();
+  const { data: mine } = useMyQuests();
+
+  const [position, setPosition] = useState<{
+    latitude: number;
+    longitude: number;
+    source: "device" | "fallback";
+  } | null>(null);
+
+  // The Guild answers 400 without coordinates, so the query waits for a position
+  // rather than firing and failing once.
+  useEffect(() => {
+    let cancelled = false;
+    void currentPosition().then((next) => {
+      if (!cancelled) {
+        setPosition(next);
+      }
+    });
+    return () => {
+      cancelled = true;
+    };
+  }, []);
+
+  const guild = useGuild(position);
+
+  // A quest is "running" while somebody is on it: accepted but not yet paid.
+  const running = mine?.results.find(
+    (quest) => quest.status === "accepted" || quest.status === "in_progress",
+  );
+
+  const nearby = guild.data?.results ?? [];
+
   return (
     <SafeAreaView style={styles.safeArea} edges={["top"]}>
       <ScrollView
@@ -16,40 +73,46 @@ export default function HomeScreen() {
         contentContainerStyle={styles.contentContainer}
         showsVerticalScrollIndicator={false}
       >
-        {/* Top Header */}
         <View style={styles.header}>
           <View style={styles.userInfo}>
             <View style={styles.avatarWrapper}>
-              <Image
-                source={require("@/assets/images/avatar.png")}
-                style={styles.avatar}
-                contentFit="cover"
-              />
-              <View style={styles.levelBadge}>
-                <Text style={styles.levelBadgeText}>Lv.4</Text>
+              <View style={styles.avatar}>
+                <Text style={styles.avatarText}>
+                  {(me?.username ?? "?").slice(0, 1).toUpperCase()}
+                </Text>
               </View>
+              {me ? (
+                <View style={styles.levelBadge}>
+                  <Text style={styles.levelBadgeText}>Lv.{me.level}</Text>
+                </View>
+              ) : null}
             </View>
 
             <View style={styles.userMeta}>
               <Text style={styles.userName} numberOfLines={1}>
-                Gian Al Haritz Ueldy S.
+                {me?.username ?? "Loading…"}
               </Text>
-              <View style={styles.roleTag}>
-                <Text style={styles.roleText}>Quest Giver</Text>
-              </View>
+              {me ? (
+                <View style={styles.roleTag}>
+                  <Text style={styles.roleText}>
+                    {me.verification_status === "verified"
+                      ? "Verified"
+                      : "Not verified"}
+                  </Text>
+                </View>
+              ) : null}
             </View>
           </View>
 
           <Pressable style={styles.notificationBtn} hitSlop={8}>
             <Ionicons name="notifications-outline" size={20} color="#1e1e1e" />
-            <View style={styles.notificationDot} />
           </Pressable>
         </View>
 
-        {/* Wallet Balance */}
-        <WalletBalance onTopUp={() => router.push("/top-up")} />
+        {/* No wallet exists in the backend yet, so this shows a zero balance
+            rather than a made-up figure. */}
+        <WalletBalance balance={formatRupiah(0)} onTopUp={() => router.push("/top-up")} />
 
-        {/* Running Mission Section */}
         <View style={styles.section}>
           <View style={styles.sectionHeader}>
             <Text style={styles.sectionTitle}>Running Mission</Text>
@@ -58,64 +121,123 @@ export default function HomeScreen() {
             </Pressable>
           </View>
 
-          <RunningMissionCard />
+          {running ? (
+            <RunningMissionCard
+              mission={{
+                title: running.title,
+                bounty: formatRupiah(running.payment_amount),
+                adventurer: running.quest_giver.username,
+                remainingTime: formatRemaining(running.expires_at),
+              }}
+            />
+          ) : (
+            <EmptyCard text="Nothing running right now." />
+          )}
         </View>
 
-        {/* Quest Nearby Section */}
         <View style={styles.section}>
           <View style={styles.sectionHeader}>
             <Text style={styles.sectionTitle}>Quest Nearby</Text>
             <Pressable onPress={() => router.push("/explore")}>
-              <Text style={styles.sectionAction}>Maps</Text>
+              <Text style={styles.sectionAction}>See all</Text>
             </Pressable>
           </View>
 
-          <QuestCard />
+          {guild.isPending ? (
+            <ActivityIndicator color="#056DFF" style={styles.spinner} />
+          ) : null}
+
+          {guild.error ? (
+            <EmptyCard text={describeError(guild.error)} />
+          ) : null}
+
+          {!guild.isPending && !guild.error && nearby.length === 0 ? (
+            <EmptyCard
+              text={
+                position?.source === "fallback"
+                  ? "No open quests within 2 km of campus."
+                  : "No open quests within 2 km of you."
+              }
+            />
+          ) : null}
+
+          {nearby.map((quest) => (
+            <QuestCard
+              key={quest.id}
+              quest={{
+                id: quest.id,
+                title: quest.title,
+                status: CATEGORY_LABELS[quest.category],
+                postedAt: formatRelative(quest.created_at),
+                creator: {
+                  name: quest.quest_giver.username,
+                  role: quest.my_role === "quest_giver" ? "Your quest" : "Quest Giver",
+                  level: `Lv.${quest.quest_giver.level}`,
+                },
+                // "0.0 km away" reads as a precise fix, but on the campus
+                // fallback it only means "same point as the seed data". Below
+                // 100 m the number is noise, so say so in words.
+                location:
+                  quest.distance_km === undefined
+                    ? "Nearby"
+                    : quest.distance_km < 0.1
+                      ? "Under 100 m"
+                      : `${quest.distance_km.toFixed(1)} km away`,
+                scheduledTime: formatSchedule(quest.start_by),
+                applicantsCount:
+                  quest.application_count !== null
+                    ? `${quest.application_count} applicants`
+                    : "Open",
+                bounty: formatRupiah(quest.payment_amount),
+              }}
+            />
+          ))}
         </View>
       </ScrollView>
     </SafeAreaView>
   );
 }
 
+function EmptyCard({ text }: { text: string }) {
+  return (
+    <View style={styles.emptyCard}>
+      <Text style={styles.emptyText}>{text}</Text>
+    </View>
+  );
+}
+
 const styles = StyleSheet.create({
-  safeArea: {
-    flex: 1,
-    backgroundColor: "#ffffff",
-  },
-  container: {
-    flex: 1,
-    backgroundColor: "#ffffff",
-  },
+  safeArea: { flex: 1, backgroundColor: "#ffffff" },
+  container: { flex: 1, backgroundColor: "#ffffff" },
   contentContainer: {
     paddingHorizontal: 20,
     paddingTop: 8,
     paddingBottom: 32,
     gap: 20,
   },
-  // Top Header
   header: {
     flexDirection: "row",
     alignItems: "center",
     justifyContent: "space-between",
     paddingVertical: 4,
   },
-  userInfo: {
-    flexDirection: "row",
-    alignItems: "center",
-    gap: 12,
-    flex: 1,
-  },
-  avatarWrapper: {
-    position: "relative",
-    width: 52,
-    height: 52,
-  },
+  userInfo: { flexDirection: "row", alignItems: "center", gap: 12, flex: 1 },
+  avatarWrapper: { position: "relative", width: 52, height: 52 },
   avatar: {
     width: 52,
     height: 52,
     borderRadius: 26,
     borderWidth: 2,
     borderColor: "#056DFF",
+    backgroundColor: "#056DFF",
+    alignItems: "center",
+    justifyContent: "center",
+  },
+  avatarText: {
+    color: "#ffffff",
+    fontSize: 20,
+    fontWeight: "700",
+    fontFamily: Fonts?.sans,
   },
   levelBadge: {
     position: "absolute",
@@ -136,19 +258,14 @@ const styles = StyleSheet.create({
     fontWeight: "700",
     fontFamily: Fonts?.sans,
   },
-  userMeta: {
-    flex: 1,
-    gap: 2,
-  },
+  userMeta: { flex: 1, gap: 2 },
   userName: {
     fontSize: 14,
     fontWeight: "600",
     color: "#1e1e1e",
     fontFamily: Fonts?.sans,
   },
-  roleTag: {
-    alignSelf: "flex-start",
-  },
+  roleTag: { alignSelf: "flex-start" },
   roleText: {
     fontSize: 11,
     fontWeight: "600",
@@ -162,21 +279,8 @@ const styles = StyleSheet.create({
     backgroundColor: "#f5f5f7",
     alignItems: "center",
     justifyContent: "center",
-    position: "relative",
   },
-  notificationDot: {
-    position: "absolute",
-    top: 9,
-    right: 10,
-    width: 7,
-    height: 7,
-    borderRadius: 4,
-    backgroundColor: "#056DFF",
-  },
-  // Section common
-  section: {
-    gap: 12,
-  },
+  section: { gap: 12 },
   sectionHeader: {
     flexDirection: "row",
     alignItems: "center",
@@ -194,5 +298,19 @@ const styles = StyleSheet.create({
     fontWeight: "600",
     color: "#056DFF",
     fontFamily: Fonts?.sans,
+  },
+  spinner: { marginVertical: 12 },
+  emptyCard: {
+    borderRadius: 18,
+    borderWidth: 1,
+    borderColor: "#ededed",
+    padding: 20,
+    backgroundColor: "#fafafa",
+  },
+  emptyText: {
+    fontSize: 13,
+    color: "#8e8e93",
+    fontFamily: Fonts?.sans,
+    textAlign: "center",
   },
 });
