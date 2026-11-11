@@ -4,7 +4,7 @@ from decimal import Decimal
 from django.utils import timezone
 from rest_framework import serializers
 
-from apps.quests.enums import QuestCategory
+from apps.quests.enums import ApplicationStatus, QuestCategory, QuestStatus
 from apps.quests.geo import FUZZY_DECIMAL_PLACES, FUZZY_RADIUS_M, fuzzy_center
 from apps.quests.models import (
     MAX_LEVEL,
@@ -12,6 +12,7 @@ from apps.quests.models import (
     MIN_LEVEL,
     MIN_PAYMENT_AMOUNT,
     Quest,
+    QuestApplication,
 )
 
 MIN_TITLE_LENGTH = 5
@@ -105,6 +106,8 @@ def quest_payload(
     quest: Quest,
     viewer_id,
     distance_km: float | None = None,
+    my_application: QuestApplication | None = None,
+    application_count: int | None = None,
 ) -> dict:
     """The quest object as one viewer sees it.
 
@@ -115,7 +118,16 @@ def quest_payload(
     # `<fk>_id` attribute to pyright, and every caller select_relateds it.
     is_giver = quest.quest_giver.id == viewer_id
 
-    if is_giver:
+    is_accepted_adventurer = (
+        my_application is not None
+        and my_application.status == ApplicationStatus.ACCEPTED
+        and quest.status in {QuestStatus.ACCEPTED, QuestStatus.IN_PROGRESS}
+    )
+
+    # The precise point goes to the owner always, and to the accepted Adventurer
+    # only while the work is live. After that it is history, and the owner is the
+    # only one who keeps it.
+    if is_giver or is_accepted_adventurer:
         location = {
             "precision": "precise",
             "point": {
@@ -136,6 +148,15 @@ def quest_payload(
             "label": None,
         }
 
+    if is_giver:
+        my_role = "quest_giver"
+    elif is_accepted_adventurer:
+        my_role = "accepted_adventurer"
+    elif my_application is not None:
+        my_role = "applicant"
+    else:
+        my_role = "viewer"
+
     payload = {
         "id": str(quest.id),
         "title": quest.title,
@@ -153,12 +174,20 @@ def quest_payload(
             "trust_score": str(quest.quest_giver.trust_score),
         },
         # Only the owner learns how many people are competing for the quest.
-        "application_count": 0 if is_giver else None,
+        "application_count": (application_count or 0) if is_giver else None,
         "start_by": quest.start_by.isoformat(),
         "expires_at": quest.expires_at.isoformat(),
         "created_at": quest.created_at.isoformat(),
-        "my_application": None,
-        "my_role": "quest_giver" if is_giver else "viewer",
+        "my_application": (
+            {
+                "id": str(my_application.id),
+                "status": my_application.status,
+                "applied_at": my_application.applied_at.isoformat(),
+            }
+            if my_application is not None
+            else None
+        ),
+        "my_role": my_role,
     }
 
     # Present only when the request supplied a position, so a caller can tell
@@ -173,5 +202,53 @@ __all__ = [
     "FUZZY_DECIMAL_PLACES",
     "QuestCreateSerializer",
     "QuestLocationInputSerializer",
+    "quest_payload",
+]
+
+
+def application_payload(
+    application: QuestApplication,
+    *,
+    include_moderation_state: bool = False,
+) -> dict:
+    """One application as a Quest Giver sees it.
+
+    `account_status` and `verification_status` are included because a candidate
+    may have been sanctioned after applying, and the Quest Giver needs to see
+    that before choosing. They are moderation state, so they appear only on the
+    owner-facing applicant list, never on the applicant's own view.
+    """
+    adventurer = application.adventurer
+    payload = {
+        "id": str(application.id),
+        "quest_id": str(application.quest.id),
+        "adventurer": {
+            "id": str(adventurer.id),
+            "username": adventurer.username,
+            "level": adventurer.level,
+            "trust_score": str(adventurer.trust_score),
+        },
+        "status": application.status,
+        "message": application.message,
+        "applied_at": application.applied_at.isoformat(),
+        "decided_at": (
+            application.decided_at.isoformat() if application.decided_at else None
+        ),
+    }
+
+    if include_moderation_state:
+        payload["adventurer"]["account_status"] = adventurer.account_status
+        payload["adventurer"]["verification_status"] = (
+            adventurer.verification_status
+        )
+
+    return payload
+
+
+__all__ = [
+    "FUZZY_DECIMAL_PLACES",
+    "QuestCreateSerializer",
+    "QuestLocationInputSerializer",
+    "application_payload",
     "quest_payload",
 ]

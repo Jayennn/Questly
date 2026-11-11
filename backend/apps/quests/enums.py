@@ -35,3 +35,31 @@ class QuestCategory(models.TextChoices):
     TUTORING = "tutoring"
     CLEANING = "cleaning"
     LIGHT_TECHNICAL_ASSISTANCE = "light_technical_assistance"
+
+
+class ApplicationStatus(models.TextChoices):
+    """Lifecycle state of one Adventurer's application to one quest.
+
+    The full vocabulary is declared now for the same reason as `QuestStatus`:
+    clients branch on these strings. Only `applied`, `accepted` and `rejected`
+    are reachable in this build; `withdrawn`, `timed_out`, `expired`,
+    `cancelled_by_giver` and `cancelled_by_admin` arrive with cancellation and
+    the scheduled workers.
+    """
+
+    APPLIED = "applied"
+    ACCEPTED = "accepted"
+    REJECTED = "rejected"
+    WITHDRAWN = "withdrawn"
+    TIMED_OUT = "timed_out"
+    EXPIRED = "expired"
+    CANCELLED_BY_GIVER = "cancelled_by_giver"
+    CANCELLED_BY_ADMIN = "cancelled_by_admin"
+
+
+# Statuses that count as a live application: a partial unique index keeps one
+# per (quest, adventurer), and only these two occupy that slot.
+LIVE_APPLICATION_STATUSES = (
+    ApplicationStatus.APPLIED,
+    ApplicationStatus.ACCEPTED,
+)

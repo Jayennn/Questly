@@ -3,7 +3,12 @@ import uuid
 from django.db import models
 from django.db.models import F, Q
 
-from apps.quests.enums import QuestCategory, QuestStatus
+from apps.quests.enums import (
+    LIVE_APPLICATION_STATUSES,
+    ApplicationStatus,
+    QuestCategory,
+    QuestStatus,
+)
 from apps.users.models import User
 
 # Bounds that the database enforces. They mirror the API contract's rules for
@@ -89,3 +94,62 @@ class Quest(models.Model):
 
     def __str__(self) -> str:
         return f"{self.title} ({self.status})"
+
+
+class QuestApplication(models.Model):
+    """One Adventurer's application to one quest.
+
+    Two invariants are enforced by partial unique indexes rather than by view
+    code, because both are races that a check-then-insert cannot win:
+
+    - one live application per (quest, adventurer): a second tap on Apply must
+      not create a second row, while a *rejected* application must not block
+      reapplying if the quest returns to open;
+    - one accepted application per quest: the one-Adventurer rule.
+    """
+
+    objects = models.Manager()
+
+    id = models.UUIDField(
+        primary_key=True,
+        default=uuid.uuid4,
+        editable=False,
+    )
+    quest = models.ForeignKey(
+        Quest,
+        on_delete=models.CASCADE,
+        related_name="applications",
+    )
+    adventurer = models.ForeignKey(
+        User,
+        on_delete=models.PROTECT,
+        related_name="quest_applications",
+    )
+
+    status = models.CharField(
+        max_length=20,
+        choices=ApplicationStatus.choices,
+        default=ApplicationStatus.APPLIED,
+    )
+    message = models.CharField(max_length=300, blank=True)
+
+    applied_at = models.DateTimeField(auto_now_add=True)
+    decided_at = models.DateTimeField(null=True, blank=True)
+
+    class Meta:
+        ordering = ("-applied_at", "id")
+        constraints = [
+            models.UniqueConstraint(
+                fields=["quest", "adventurer"],
+                condition=Q(status__in=LIVE_APPLICATION_STATUSES),
+                name="one_live_application_per_adventurer",
+            ),
+            models.UniqueConstraint(
+                fields=["quest"],
+                condition=Q(status=ApplicationStatus.ACCEPTED),
+                name="one_accepted_application_per_quest",
+            ),
+        ]
+
+    def __str__(self) -> str:
+        return f"{self.adventurer} -> {self.quest} ({self.status})"
