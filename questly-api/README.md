@@ -20,7 +20,7 @@ file:
 bunx @usebruno/cli@latest run -r --env questly --env-var baseUrl=http://127.0.0.1:8012
 ```
 
-All 15 requests and 45 assertions pass against a clean database.
+All 23 requests and 70 assertions pass against a clean database.
 
 | Request | Endpoint | Auth | Success |
 |---|---|---|---|
@@ -31,15 +31,22 @@ All 15 requests and 45 assertions pass against a clean database.
 | `users/Read My Profile` | `GET /api/users/me/` | bearer | 200 own profile |
 | `users/Update My Profile` | `PATCH /api/users/me/` | bearer | 200 own profile |
 | `users/Register Second Account` | `POST /api/auth/register/` | none | 201 second user |
+| `users/Login Second Account` | `POST /api/auth/login/` | none | 200 second token |
 | `users/Read Public Profile` | `GET /api/users/{id}/` | bearer | 200 public profile |
 | `users/List Users` | `GET /api/users/` | bearer | 200 paginated accounts |
-| `session/Logout` | `POST /api/auth/logout/` | bearer + refresh token in body | 200 |
-| `users/Login Second Account` | `POST /api/auth/login/` | none | 200 second token |
 | `quests/Login Verified Account` | `POST /api/auth/login/` | none | 200 verified token |
+| `quests/Login Applicant One` | `POST /api/auth/login/` | none | 200 applicant token |
+| `quests/Login Applicant Two` | `POST /api/auth/login/` | none | 200 applicant token |
 | `quests/Publish Quest` | `POST /api/quests/` | bearer, verified | 201 quest |
 | `quests/Read My Quests` | `GET /api/quests/?scope=mine` | bearer | 200 own quests |
 | `quests/Read One Quest` | `GET /api/quests/{id}/` | bearer | 200 quest |
 | `quests/Browse Guild` | `GET /api/quests/` | bearer | 200 nearby quests |
+| `quests/Apply to Quest` | `POST /api/quests/{id}/apply/` | bearer, verified | 201 application |
+| `quests/Apply as Second Applicant` | `POST /api/quests/{id}/apply/` | bearer, verified | 201 second application |
+| `quests/List Applicants` | `GET /api/quests/{id}/applicants/` | bearer, quest giver | 200 applicants |
+| `quests/Reject Applicant` | `POST /api/quests/{id}/reject/` | bearer, quest giver | 200 |
+| `quests/Approve Applicant` | `POST /api/quests/{id}/approve/` | bearer, quest giver | 200 |
+| `session/Logout` | `POST /api/auth/logout/` | bearer + refresh token in body | 200 |
 
 ## Run order
 
@@ -61,7 +68,14 @@ The collection is stateful: tokens and ids are captured as it runs. The folder
 13. `quests/Read My Quests`
 14. `quests/Read One Quest`
 15. `quests/Browse Guild` — runs as the second account, since the Guild excludes your own quests
-16. `session/Logout` — **last**: it revokes both tokens
+16. `quests/Login Applicant One` — captures `applicantOneToken` (needs `seed_verified_users`)
+17. `quests/Login Applicant Two` — captures `applicantTwoToken`
+18. `quests/Apply to Quest` — moves the quest out of the Guild
+19. `quests/Apply as Second Applicant` — so both decisions are exercisable
+20. `quests/List Applicants` — captures the two application ids
+21. `quests/Reject Applicant` — leaves the quest `applied`
+22. `quests/Approve Applicant` — accepts the remaining candidate
+23. `session/Logout` — **last**: it revokes both tokens
 
 Logout lives in its own `session/` folder for exactly this reason. Inside `auth/`
 it would have run before the `users/` folder and revoked the token those requests

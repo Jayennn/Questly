@@ -1,7 +1,7 @@
 import uuid
 from typing import Any, cast
 
-from django.db.models import QuerySet
+from django.db.models import Count, QuerySet
 from django.utils import timezone
 from rest_framework import status
 from rest_framework.decorators import api_view, permission_classes
@@ -9,10 +9,15 @@ from rest_framework.permissions import IsAuthenticated
 from rest_framework.request import Request
 from rest_framework.response import Response
 
-from apps.quests.enums import QuestCategory, QuestStatus
+from apps.quests import services
+from apps.quests.enums import ApplicationStatus, QuestCategory, QuestStatus
 from apps.quests.geo import haversine_km
-from apps.quests.models import Quest
-from apps.quests.serializers import QuestCreateSerializer, quest_payload
+from apps.quests.models import Quest, QuestApplication
+from apps.quests.serializers import (
+    QuestCreateSerializer,
+    application_payload,
+    quest_payload,
+)
 from apps.users.enums import VerificationStatus
 from config.responses import errorResponse, successResponse
 
@@ -20,6 +25,8 @@ from config.responses import errorResponse, successResponse
 GUILD_RADIUS_KM = 2.0
 DEFAULT_PAGE_SIZE = 20
 MAX_PAGE_SIZE = 100
+
+MAX_APPLICATION_MESSAGE = 300
 
 SORT_KEYS = {
     "payment_amount",
@@ -259,6 +266,21 @@ def _browse(request: Request) -> Response:
     start = (page - 1) * page_size
     window = rows[start : start + page_size]
 
+    window_ids = [quest.id for quest in window]
+    counts = dict(
+        QuestApplication.objects.filter(
+            quest_id__in=window_ids, status=ApplicationStatus.APPLIED
+        )
+        .values_list("quest_id")
+        .annotate(total=Count("id"))
+    )
+    mine = {
+        application.quest_id: application
+        for application in QuestApplication.objects.filter(
+            adventurer=request.user, quest_id__in=window_ids
+        )
+    }
+
     return successResponse(
         message="Quests retrieved successfully",
         data={
@@ -272,7 +294,13 @@ def _browse(request: Request) -> Response:
                 "sort": sort,
             },
             "results": [
-                quest_payload(quest, request.user.id, distances.get(quest.id))
+                quest_payload(
+                    quest,
+                    request.user.id,
+                    distances.get(quest.id),
+                    my_application=mine.get(quest.id),
+                    application_count=counts.get(quest.id, 0),
+                )
                 for quest in window
             ],
         },
@@ -289,12 +317,24 @@ def detail(request: Request, quest_id: uuid.UUID) -> Response:
         .first()
     )
 
-    # A quest that is not open is visible only to its owner. Answering 404
-    # rather than 403 keeps the API from confirming that a private quest exists.
-    if quest is None or (
-        quest.status != QuestStatus.OPEN
-        and quest.quest_giver.id != request.user.id
-    ):
+    if quest is None:
+        return errorResponse(
+            message="Quest not found",
+            status_code=status.HTTP_404_NOT_FOUND,
+        )
+
+    my_application = QuestApplication.objects.filter(
+        quest=quest, adventurer=request.user
+    ).first()
+
+    # A quest that is no longer open is visible to its owner and to anyone who
+    # applied: an applicant must be able to read the quest they applied to, even
+    # after the first application moved it out of the Guild. Answering 404 for
+    # everyone else keeps the API from confirming that a private quest exists.
+    is_participant = (
+        quest.quest_giver.id == request.user.id or my_application is not None
+    )
+    if quest.status != QuestStatus.OPEN and not is_participant:
         return errorResponse(
             message="Quest not found",
             status_code=status.HTTP_404_NOT_FOUND,
@@ -302,5 +342,235 @@ def detail(request: Request, quest_id: uuid.UUID) -> Response:
 
     return successResponse(
         message="Quest retrieved successfully",
-        data=quest_payload(quest, request.user.id),
+        data=quest_payload(
+            quest,
+            request.user.id,
+            my_application=my_application,
+            application_count=QuestApplication.objects.filter(
+                quest=quest, status=ApplicationStatus.APPLIED
+            ).count(),
+        ),
     )
+
+
+@api_view(["POST"])
+@permission_classes([IsAuthenticated])
+def apply_to_quest(request: Request, quest_id: uuid.UUID) -> Response:
+    """Apply for a quest."""
+    payload = cast(dict[str, Any], request.data)
+    message = payload.get("message", "")
+
+    if not isinstance(message, str):
+        return errorResponse(
+            message="Application validation failed",
+            errors={"message": ["must be a string"]},
+            status_code=status.HTTP_400_BAD_REQUEST,
+        )
+    if len(message) > MAX_APPLICATION_MESSAGE:
+        return errorResponse(
+            message="Application validation failed",
+            errors={
+                "message": [f"must not exceed {MAX_APPLICATION_MESSAGE} characters"]
+            },
+            status_code=status.HTTP_400_BAD_REQUEST,
+        )
+
+    try:
+        result = services.apply_to_quest(request.user, quest_id, message)
+    except services.TransitionError as exc:
+        return errorResponse(message=exc.message, status_code=exc.status_code)
+
+    return successResponse(
+        message="Application submitted successfully",
+        data={
+            "application": {
+                "id": str(result.application.id),
+                "status": result.application.status,
+                "applied_at": result.application.applied_at.isoformat(),
+            },
+            "quest": {
+                "id": str(result.quest.id),
+                "status": result.quest.status,
+                "my_role": "applicant",
+                "application_count": QuestApplication.objects.filter(
+                    quest=result.quest, status=ApplicationStatus.APPLIED
+                ).count(),
+            },
+        },
+        status_code=status.HTTP_201_CREATED,
+    )
+
+
+@api_view(["GET"])
+@permission_classes([IsAuthenticated])
+def applicants(request: Request, quest_id: uuid.UUID) -> Response:
+    """List the applicants of a quest. Quest Giver only."""
+    quest = Quest.objects.filter(id=quest_id).first()
+
+    if quest is None:
+        return errorResponse(
+            message="Quest not found", status_code=status.HTTP_404_NOT_FOUND
+        )
+    if quest.quest_giver.id != request.user.id:
+        return errorResponse(
+            message="Only the quest giver can read the applicant list",
+            status_code=status.HTTP_403_FORBIDDEN,
+        )
+
+    params = cast(Any, request.query_params)
+    queryset = QuestApplication.objects.filter(quest=quest).select_related(
+        "adventurer"
+    )
+
+    statuses = [s for s in (params.get("status") or "").split(",") if s]
+    if statuses:
+        unknown = [s for s in statuses if s not in ApplicationStatus.values]
+        if unknown:
+            return errorResponse(
+                message="Invalid query parameters",
+                errors={"status": [f"unknown: {', '.join(sorted(unknown))}"]},
+                status_code=status.HTTP_400_BAD_REQUEST,
+            )
+        queryset = queryset.filter(status__in=statuses)
+    else:
+        # A rejected application is history, not a decision waiting to be made,
+        # so it is excluded unless explicitly asked for.
+        queryset = queryset.exclude(status=ApplicationStatus.REJECTED)
+
+    errors: dict[str, list[str]] = {}
+    trust_min = _parse_float(
+        params.get("trust_score_min"), "trust_score_min", errors, minimum=0, maximum=100
+    )
+    trust_max = _parse_float(
+        params.get("trust_score_max"), "trust_score_max", errors, minimum=0, maximum=100
+    )
+    if trust_min is not None:
+        queryset = queryset.filter(adventurer__trust_score__gte=trust_min)
+    if trust_max is not None:
+        queryset = queryset.filter(adventurer__trust_score__lte=trust_max)
+
+    sort = params.get("sort") or "applied_at"
+    sort_map = {
+        "applied_at": "applied_at",
+        "-applied_at": "-applied_at",
+        "-trust_score": "-adventurer__trust_score",
+        "-level": "-adventurer__level",
+    }
+    if sort not in sort_map:
+        errors["sort"] = [f"must be one of {sorted(sort_map)}"]
+    if errors:
+        return errorResponse(
+            message="Invalid query parameters",
+            errors=errors,
+            status_code=status.HTTP_400_BAD_REQUEST,
+        )
+
+    rows = list(queryset.order_by(sort_map[sort], "id"))
+
+    return successResponse(
+        message="Applicants retrieved successfully",
+        data={
+            "results": [
+                application_payload(row, include_moderation_state=True)
+                for row in rows
+            ],
+            "pending_decision": sum(
+                1 for row in rows if row.status == ApplicationStatus.APPLIED
+            ),
+        },
+    )
+
+
+@api_view(["POST"])
+@permission_classes([IsAuthenticated])
+def approve(request: Request, quest_id: uuid.UUID) -> Response:
+    """Accept one applicant and reject the rest."""
+    application_id, error = _decision_target(request)
+    if error is not None:
+        return error
+
+    try:
+        result = services.approve_application(
+            request.user, quest_id, cast(uuid.UUID, application_id)
+        )
+    except services.TransitionError as exc:
+        return errorResponse(message=exc.message, status_code=exc.status_code)
+
+    return successResponse(
+        message="Applicant approved successfully",
+        data={
+            "quest": {
+                "id": str(result.quest.id),
+                "status": result.quest.status,
+            },
+            "application": {
+                "id": str(result.application.id),
+                "status": result.application.status,
+                "decided_at": (
+                    result.application.decided_at.isoformat()
+                    if result.application.decided_at
+                    else None
+                ),
+            },
+            "rejected_application_count": result.decided_count,
+        },
+    )
+
+
+@api_view(["POST"])
+@permission_classes([IsAuthenticated])
+def reject(request: Request, quest_id: uuid.UUID) -> Response:
+    """Reject one applicant."""
+    application_id, error = _decision_target(request)
+    if error is not None:
+        return error
+
+    try:
+        result = services.reject_application(
+            request.user, quest_id, cast(uuid.UUID, application_id)
+        )
+    except services.TransitionError as exc:
+        return errorResponse(message=exc.message, status_code=exc.status_code)
+
+    return successResponse(
+        message="Applicant rejected successfully",
+        data={
+            "quest": {
+                "id": str(result.quest.id),
+                "status": result.quest.status,
+                "reopened": result.quest.status == QuestStatus.OPEN,
+            },
+            "application": {
+                "id": str(result.application.id),
+                "status": result.application.status,
+                "decided_at": (
+                    result.application.decided_at.isoformat()
+                    if result.application.decided_at
+                    else None
+                ),
+            },
+            "remaining_applications": result.decided_count,
+        },
+    )
+
+
+def _decision_target(request: Request) -> tuple[uuid.UUID | None, Response | None]:
+    """Read and validate `application_id` from an approve/reject body."""
+    payload = cast(dict[str, Any], request.data)
+    raw = payload.get("application_id")
+
+    if not isinstance(raw, str) or not raw:
+        return None, errorResponse(
+            message="application_id is required",
+            errors={"application_id": ["is required"]},
+            status_code=status.HTTP_400_BAD_REQUEST,
+        )
+
+    try:
+        return uuid.UUID(raw), None
+    except ValueError:
+        return None, errorResponse(
+            message="application_id is malformed",
+            errors={"application_id": ["must be a UUID"]},
+            status_code=status.HTTP_400_BAD_REQUEST,
+        )

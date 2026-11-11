@@ -1,0 +1,76 @@
+info:
+  name: List Applicants
+  type: http
+  seq: 10
+
+http:
+  method: GET
+  url: "{{baseUrl}}/api/quests/{{questId}}/applicants/"
+  auth:
+    type: bearer
+    token: "{{verifiedAccessToken}}"
+
+runtime:
+  scripts:
+    - type: after-response
+      code: |-
+        const body = res.getBody();
+        if (body && body.success && body.data && body.data.results.length >= 2) {
+          // Two applicants, two decisions: the first is rejected (which leaves
+          // the quest `applied`), the second is approved. Capture both here so
+          // the two decision requests do not depend on each other's response.
+          const ids = body.data.results.map((row) => row.id);
+          bru.setVar("applicationId", ids[0]);
+          bru.setVar("remainingApplicationId", ids[1]);
+        }
+    - type: tests
+      code: |-
+        test("returns 200", function () {
+          expect(res.getStatus()).to.equal(200);
+        });
+        test("both applicants from this run are listed", function () {
+          const ids = res.getBody().data.results.map((row) => row.id);
+          expect(ids).to.include(bru.getVar("applicationId"));
+          expect(ids).to.include(bru.getVar("remainingApplicationId"));
+        });
+        test("two decisions are waiting", function () {
+          expect(res.getBody().data.pending_decision).to.equal(2);
+        });
+        test("each candidate carries moderation state, so a sanction is visible", function () {
+          for (const row of res.getBody().data.results) {
+            expect(row.adventurer.account_status).to.be.a("string");
+            expect(row.adventurer.verification_status).to.be.a("string");
+          }
+        });
+
+docs: |-
+  List the applicants of a quest (`GET /api/quests/{id}/applicants/`).
+  **Quest Giver only** — a non-owner receives 403, not 404, because the quest's
+  existence is already public to them.
+
+  Each row carries `adventurer.account_status` and
+  `adventurer.verification_status` so the owner can see that a candidate has
+  since been sanctioned before choosing. Approval re-checks both anyway, so a
+  stale list cannot let a sanctioned account through.
+
+  `pending_decision` counts applications still in `applied`, so a client can
+  show "1 applicant waiting for your decision" without filtering client-side.
+
+  Rejected applications are excluded by default — they are history, not a
+  decision waiting to be made. Ask for them with `?status=rejected`.
+
+  | Param | Meaning |
+  |---|---|
+  | `status` | one or more statuses, comma-separated; default all except `rejected` |
+  | `trust_score_min`, `trust_score_max` | 0–100 inclusive |
+  | `sort` | `applied_at` (default), `-applied_at`, `-trust_score`, `-level` |
+
+  Expected: 200 with `results` and `pending_decision`.
+  Errors: 401 unauthenticated; 403 not the quest giver; 404 no such quest.
+
+settings:
+  encodeUrl: true
+  timeout: 0
+  followRedirects: true
+  maxRedirects: 5
+  forwardAuthorizationHeader: false

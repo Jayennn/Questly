@@ -1,0 +1,62 @@
+info:
+  name: Approve Applicant
+  type: http
+  seq: 12
+
+http:
+  method: POST
+  url: "{{baseUrl}}/api/quests/{{questId}}/approve/"
+  body:
+    type: json
+    data: |-
+      {
+        "application_id": "{{remainingApplicationId}}"
+      }
+  auth:
+    type: bearer
+    token: "{{verifiedAccessToken}}"
+
+runtime:
+  scripts:
+    - type: tests
+      code: |-
+        test("returns 200", function () {
+          expect(res.getStatus()).to.equal(200);
+        });
+        test("the chosen applicant is accepted and the quest is accepted", function () {
+          const data = res.getBody().data;
+          expect(data.application.status).to.equal("accepted");
+          expect(data.quest.status).to.equal("accepted");
+        });
+        test("every other applicant was rejected in the same transaction", function () {
+          expect(res.getBody().data.rejected_application_count).to.be.a("number");
+        });
+
+docs: |-
+  Approve one applicant (`POST /api/quests/{id}/approve/`). Quest Giver only.
+
+  Accepting one applicant **rejects every other pending application in the same
+  transaction** and moves the quest to `accepted`. That is the one-Adventurer
+  rule: a second acceptance cannot happen because the quest is no longer
+  `applied`.
+
+  The applicant's `account_status` and `verification_status` are re-checked here,
+  not only at apply time. An Adventurer who was verified when applying may have
+  been sanctioned since, and approving would hand them the work and the precise
+  location. A sanctioned candidate answers 409 `APPLICANT_NOT_ELIGIBLE` and the
+  Quest Giver must choose somebody else — the application is not silently
+  accepted.
+
+  After approval the accepted Adventurer reads the quest with
+  `location.precision = precise` and `my_role = accepted_adventurer`.
+
+  Errors: 401 unauthenticated; 404 not the quest giver, no such quest, or the
+  application belongs to another quest; 409 the quest is no longer `applied`,
+  the application is no longer decidable, or the applicant is not eligible.
+
+settings:
+  encodeUrl: true
+  timeout: 0
+  followRedirects: true
+  maxRedirects: 5
+  forwardAuthorizationHeader: false

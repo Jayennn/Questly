@@ -1,0 +1,62 @@
+info:
+  name: Login Applicant One
+  type: http
+  seq: 6
+  tags:
+    - setup
+
+http:
+  method: POST
+  url: "{{baseUrl}}/api/auth/login/"
+  body:
+    type: json
+    data: |-
+      {
+        "email": "budi.verified@questly.app",
+        "password": "Password123!"
+      }
+
+runtime:
+  scripts:
+    - type: after-response
+      code: |-
+        const body = res.getBody();
+        if (body && body.success && body.data && body.data.tokens) {
+          bru.setVar("applicantOneToken", body.data.tokens.access);
+          bru.setVar("applicantOneId", body.data.user.id);
+        }
+    - type: tests
+      code: |-
+        test("returns 200", function () {
+          expect(res.getStatus()).to.equal(200);
+        });
+        test("the applicant is verified, which applying requires", function () {
+          expect(res.getBody().data.user.verification_status).to.equal("verified");
+        });
+
+docs: |-
+  SETUP FIXTURE, not a product endpoint. Signs in as a second seeded verified
+  account and captures `applicantOneToken`.
+
+  WHY A SEEDED ACCOUNT RATHER THAN ONE REGISTERED BY THIS COLLECTION: applying
+  requires `verification_status = verified`, and `auth/Register` always creates
+  an unverified account. There is no HTTP path that verifies an account — that
+  is an Admin action this build does not have — so an applicant must come from
+  `manage.py seed_verified_users`.
+
+  ```bash
+  cd backend && direnv exec . .venv/bin/python manage.py seed_verified_users
+  ```
+
+  That seeds five verified accounts with password `Password123!`. This request
+  uses `budi.verified@questly.app`; `quests/Login Applicant Two` uses
+  `speedy.verified@questly.app`.
+
+  Expected: 200 with `verification_status: verified`.
+
+settings:
+  encodeUrl: true
+  timeout: 0
+  followRedirects: true
+  maxRedirects: 5
+  forwardAuthorizationHeader: false

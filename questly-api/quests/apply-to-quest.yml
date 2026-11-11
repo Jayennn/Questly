@@ -1,0 +1,71 @@
+info:
+  name: Apply to Quest
+  type: http
+  seq: 8
+  tags:
+    - smoke
+
+http:
+  method: POST
+  url: "{{baseUrl}}/api/quests/{{questId}}/apply/"
+  body:
+    type: json
+    data: |-
+      {
+        "message": "I live nearby and can do this in 20 minutes."
+      }
+  auth:
+    type: bearer
+    token: "{{applicantOneToken}}"
+
+runtime:
+  scripts:
+    - type: after-response
+      code: |-
+        const body = res.getBody();
+        if (body && body.success && body.data && body.data.application) {
+          bru.setVar("applicationId", body.data.application.id);
+        }
+    - type: tests
+      code: |-
+        test("returns 201", function () {
+          expect(res.getStatus()).to.equal(201);
+        });
+        test("the quest moves out of the Guild once somebody applies", function () {
+          const data = res.getBody().data;
+          expect(data.quest.status).to.equal("applied");
+          expect(data.quest.my_role).to.equal("applicant");
+        });
+        test("the application id was captured for the owner's decision", function () {
+          expect(bru.getVar("applicationId")).to.be.a("string");
+        });
+
+docs: |-
+  Apply for a quest (`POST /api/quests/{id}/apply/`). Authenticated, and the
+  account must be `verification_status = verified`.
+
+  Runs as `budi.verified@questly.app`, a seeded verified account: applying to
+  your own quest answers 403, and the quest published earlier belongs to
+  `alex.verified@questly.app`. The account must be verified, which is why the
+  applicant comes from the seeded roster rather than from `auth/Register`.
+
+  THE FIRST APPLICATION MOVES THE QUEST OUT OF THE GUILD. It becomes `applied`,
+  which is why `quests/Browse Guild` runs before this request — afterwards the
+  quest is no longer listed. It stays applicable: further Adventurers may still
+  apply, and the quest leaves `applied` only when the owner decides.
+
+  `message` is optional, up to 300 characters.
+
+  Errors, in the order they are checked: 401 unauthenticated; 403 suspended;
+  403 not verified; 404 no such quest; 403 applying to your own quest; 409 the
+  quest is no longer accepting applications; 409 expired; 403 below the level
+  requirement; 409 already applied.
+
+  Expected: 201 with the application and the quest's new status.
+
+settings:
+  encodeUrl: true
+  timeout: 0
+  followRedirects: true
+  maxRedirects: 5
+  forwardAuthorizationHeader: false

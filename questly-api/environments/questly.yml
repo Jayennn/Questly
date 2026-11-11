@@ -42,3 +42,21 @@ variables:
   - name: questExpiresAt
     value: ""
     description: Set by quests/Publish Quest, 24 hours ahead.
+  - name: applicantOneToken
+    value: ""
+    description: Set by quests/Login Applicant One (budi.verified@questly.app). Applying requires a verified account.
+  - name: applicantOneId
+    value: ""
+    description: Set by quests/Login Applicant One.
+  - name: applicantTwoToken
+    value: ""
+    description: Set by quests/Login Applicant Two (speedy.verified@questly.app).
+  - name: applicantTwoId
+    value: ""
+    description: Set by quests/Login Applicant Two.
+  - name: applicationId
+    value: "00000000-0000-4000-8000-000000000000"
+    description: Set by quests/Apply to Quest, then overwritten by quests/List Applicants with the applicant that Reject declines.
+  - name: remainingApplicationId
+    value: "00000000-0000-4000-8000-000000000000"
+    description: Set by quests/List Applicants. The applicant that Approve accepts.
