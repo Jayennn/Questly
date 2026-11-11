@@ -20,7 +20,7 @@ http:
           "longitude": "110.377890"
         },
         "payment_amount": 50000,
-        "minimum_level": 2,
+        "minimum_level": 1,
         "start_by": "{{questStartBy}}",
         "expires_at": "{{questExpiresAt}}"
       }
@@ -81,6 +81,10 @@ docs: |-
 
   Generates `start_by` and `expires_at` per run, because both are validated
   against the current time.
+
+  `minimum_level` is 1 so that the seeded Adventurer accounts, which start at
+  level 1, can apply. A quest requiring level 2 would answer 403 to every
+  applicant in this collection — the gate working, but nothing exercised.
 
   THE VERIFICATION GATE APPLIES EVEN THOUGH NO MONEY MOVES YET. Publishing is a
   money-moving capability in the product; the gate is the rule, not an artefact

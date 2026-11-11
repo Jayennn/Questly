@@ -1,0 +1,72 @@
+info:
+  name: Apply as Second Applicant
+  type: http
+  seq: 9
+  tags:
+    - smoke
+
+http:
+  method: POST
+  url: "{{baseUrl}}/api/quests/{{questId}}/apply/"
+  body:
+    type: json
+    data: |-
+      {
+        "message": "I have done three of these already this week."
+      }
+  auth:
+    type: bearer
+    token: "{{applicantTwoToken}}"
+
+runtime:
+  scripts:
+    - type: after-response
+      code: |-
+        const body = res.getBody();
+        if (body && body.success && body.data && body.data.application) {
+          bru.setVar("applicationId", body.data.application.id);
+        }
+    - type: tests
+      code: |-
+        test("returns 201", function () {
+          expect(res.getStatus()).to.equal(201);
+        });
+        test("a second application leaves the quest applied, not re-opened", function () {
+          expect(res.getBody().data.quest.status).to.equal("applied");
+        });
+        test("the quest now has two pending applications", function () {
+          expect(res.getBody().data.quest.application_count).to.equal(2);
+        });
+
+docs: |-
+  Apply for the SAME quest as a second verified account
+  (`POST /api/quests/{id}/apply/`).
+
+  Runs as `budi.verified@questly.app`, a seeded verified account: applying to
+  your own quest answers 403, and the quest published earlier belongs to
+  `alex.verified@questly.app`. The account must be verified, which is why the
+  applicant comes from the seeded roster rather than from `auth/Register`.
+
+  A SECOND APPLICATION DOES NOT REOPEN THE QUEST. It was already `applied` from
+  the first application, and further Adventurers may apply while it stays there.
+  Only the owner's decision moves it.
+
+  Exists so that `quests/Reject Applicant` and `quests/Approve Applicant` can
+  both be exercised: rejecting leaves the quest `applied` only while another
+  candidate is undecided, and approving needs one to accept.
+
+  `message` is optional, up to 300 characters.
+
+  Errors, in the order they are checked: 401 unauthenticated; 403 suspended;
+  403 not verified; 404 no such quest; 403 applying to your own quest; 409 the
+  quest is no longer accepting applications; 409 expired; 403 below the level
+  requirement; 409 already applied.
+
+  Expected: 201 with the application and the quest's new status.
+
+settings:
+  encodeUrl: true
+  timeout: 0
+  followRedirects: true
+  maxRedirects: 5
+  forwardAuthorizationHeader: false

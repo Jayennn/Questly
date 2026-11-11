@@ -1,0 +1,57 @@
+info:
+  name: Login Applicant Two
+  type: http
+  seq: 7
+  tags:
+    - setup
+
+http:
+  method: POST
+  url: "{{baseUrl}}/api/auth/login/"
+  body:
+    type: json
+    data: |-
+      {
+        "email": "speedy.verified@questly.app",
+        "password": "Password123!"
+      }
+
+runtime:
+  scripts:
+    - type: after-response
+      code: |-
+        const body = res.getBody();
+        if (body && body.success && body.data && body.data.tokens) {
+          bru.setVar("applicantTwoToken", body.data.tokens.access);
+          bru.setVar("applicantTwoId", body.data.user.id);
+        }
+    - type: tests
+      code: |-
+        test("returns 200", function () {
+          expect(res.getStatus()).to.equal(200);
+        });
+        test("the two applicants are different accounts", function () {
+          expect(bru.getVar("applicantTwoId")).to.not.equal(
+            bru.getVar("applicantOneId")
+          );
+        });
+
+docs: |-
+  SETUP FIXTURE, not a product endpoint. Signs in as a third seeded verified
+  account and captures `applicantTwoToken`.
+
+  Two applicants are needed because the two decisions contradict each other with
+  one: `quests/Reject Applicant` leaves the quest `applied` only while another
+  candidate is undecided, and `quests/Approve Applicant` then accepts that one.
+
+  Same prerequisite as `quests/Login Applicant One`: `manage.py
+  seed_verified_users` must have run.
+
+  Expected: 200 with `verification_status: verified`.
+
+settings:
+  encodeUrl: true
+  timeout: 0
+  followRedirects: true
+  maxRedirects: 5
+  forwardAuthorizationHeader: false

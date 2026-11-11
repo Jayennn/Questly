@@ -1,0 +1,61 @@
+info:
+  name: Reject Applicant
+  type: http
+  seq: 11
+
+http:
+  method: POST
+  url: "{{baseUrl}}/api/quests/{{questId}}/reject/"
+  body:
+    type: json
+    data: |-
+      {
+        "application_id": "{{applicationId}}"
+      }
+  auth:
+    type: bearer
+    token: "{{verifiedAccessToken}}"
+
+runtime:
+  scripts:
+    - type: tests
+      code: |-
+        test("returns 200", function () {
+          expect(res.getStatus()).to.equal(200);
+        });
+        test("the application is rejected", function () {
+          expect(res.getBody().data.application.status).to.equal("rejected");
+        });
+        test("the quest stays applied while another candidate is undecided", function () {
+          const data = res.getBody().data;
+          expect(data.quest.status).to.equal("applied");
+          expect(data.quest.reopened).to.equal(false);
+          expect(data.remaining_applications).to.be.above(0);
+        });
+
+docs: |-
+  Reject one applicant (`POST /api/quests/{id}/reject/`). Quest Giver only.
+
+  Runs before `quests/Approve Applicant` on purpose: rejecting the first
+  candidate leaves the quest `applied`, which is the state approval requires.
+  Approving first would make this request answer 409.
+
+  THE QUEST REOPENS ONLY WHEN NOBODY IS LEFT UNDECIDED. With another candidate
+  still waiting it stays `applied` and `reopened` is false; rejecting the last
+  one returns it to `open` and puts it back in the Guild. That is why a third
+  account exists: with one applicant, reject and approve cannot both be
+  exercised in the same run.
+
+  A rejected Adventurer may apply again if the quest reopens — the uniqueness
+  rule covers live applications only, not rejected ones.
+
+  Errors: 401 unauthenticated; 404 not the quest giver, no such quest, or the
+  application belongs to another quest; 409 the application is no longer
+  decidable.
+
+settings:
+  encodeUrl: true
+  timeout: 0
+  followRedirects: true
+  maxRedirects: 5
+  forwardAuthorizationHeader: false
