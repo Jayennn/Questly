@@ -10,6 +10,7 @@ from io import BytesIO
 from typing import Any
 
 import segno
+from django.conf import settings
 
 from apps.wallet.enums import TopUpStatus
 from apps.wallet.models import TopUp
@@ -58,8 +59,15 @@ def top_up_payload(top_up: TopUp) -> dict[str, Any]:
     Both are withheld once the code can no longer be scanned: a paid or expired
     top-up shown with a scannable code invites a second payment for a quest that
     already settled.
+
+    `scannable` says whether the payload is a real QRIS code. In sandbox Xendit
+    returns the literal string `some-random-qr-string`, which draws into a valid
+    QR symbol that no bank app will accept — so a client that tells the user to
+    scan it is telling them to do something impossible. The flag exists so the
+    screen can say what is actually true.
     """
     payable = top_up.status == TopUpStatus.PENDING and bool(top_up.qr_string)
+    scannable = payable and settings.XENDIT_MODE == "live"
     return {
         "id": str(top_up.id),
         "amount": str(top_up.amount),
@@ -68,6 +76,7 @@ def top_up_payload(top_up: TopUp) -> dict[str, Any]:
         "channel_code": top_up.channel_code,
         "qr_string": top_up.qr_string if payable else None,
         "qr_image": qr_data_uri(top_up.qr_string) if payable else None,
+        "scannable": scannable,
         "expires_at": top_up.expires_at.isoformat() if top_up.expires_at else None,
         "paid_amount": (
             str(top_up.paid_amount) if top_up.paid_amount is not None else None
