@@ -18,7 +18,7 @@ API that is.
 import logging
 import uuid
 from collections.abc import Mapping
-from datetime import datetime
+from datetime import datetime, timedelta
 from decimal import Decimal, InvalidOperation
 from typing import Any
 
@@ -84,15 +84,16 @@ def _parse_time(value: Any) -> datetime | None:
 
 
 def create_top_up(user: User, raw_amount: Any) -> TopUp:
-    """Open a payable invoice and record the attempt.
+    """Ask the gateway for a payable QRIS code and record the attempt.
 
     The row is written before the gateway is called, so a crash between the two
-    leaves a `pending` row rather than an invoice nobody knows about. If the call
+    leaves a `pending` row rather than a code nobody knows about. If the call
     fails the row is marked `failed`: a top-up that never existed must not sit in
     the statement looking like one that might still arrive.
     """
     amount = _validated_amount(raw_amount)
     external_id = f"topup_{uuid.uuid4().hex}"
+    expires_at = timezone.now() + timedelta(seconds=settings.XENDIT_INVOICE_TTL_SECONDS)
 
     top_up = TopUp.objects.create(
         user=user,
@@ -106,24 +107,30 @@ def create_top_up(user: User, raw_amount: Any) -> TopUp:
     )
 
     try:
-        invoice = xendit.create_invoice(
-            external_id=external_id,
+        request = xendit.create_qris_payment(
+            reference_id=external_id,
             amount=amount,
+            # Zulu, seconds precision: the format Xendit documents.
+            expires_at=expires_at.strftime("%Y-%m-%dT%H:%M:%SZ"),
             description=f"Questly top-up {external_id}",
-            payer_email=user.email,
         )
     except ServiceError:
         top_up.status = TopUpStatus.FAILED
         top_up.save(update_fields=["status", "updated_at"])
         raise
 
-    top_up.provider_ref = str(invoice["id"])
-    top_up.checkout_url = str(invoice["invoice_url"])
-    top_up.expires_at = _parse_time(invoice.get("expiry_date"))
+    top_up.provider_ref = str(request["payment_request_id"])
+    top_up.qr_string = xendit.qr_string_from(request)
+    top_up.channel_code = str(request.get("channel_code", xendit.CHANNEL_QRIS))
+    top_up.expires_at = (
+        _parse_time((request.get("channel_properties") or {}).get("expires_at"))
+        or expires_at
+    )
     top_up.save(
         update_fields=[
             "provider_ref",
-            "checkout_url",
+            "qr_string",
+            "channel_code",
             "expires_at",
             "updated_at",
         ]
@@ -151,10 +158,10 @@ def settle(
     could not post twice.
 
     An `expired` row is still settled. The gateway should not accept a payment on
-    an expired invoice, but if it did the money arrived, and refusing to credit it
+    an expired code, but if it did the money arrived, and refusing to credit it
     would keep a user's money with nothing to show for it. A `failed` row is
-    refused: no invoice was ever created, so a callback naming one is either a
-    mistake or an attack.
+    refused: no code was ever issued, so a callback naming one is either a mistake
+    or an attack.
     """
     with db_transaction.atomic():
         top_up = _locked(top_up_id)
@@ -216,18 +223,22 @@ def expire(top_up_id: uuid.UUID) -> TopUp:
 def find_for_callback(payload: Mapping[str, Any]) -> TopUp:
     """Locate the row a callback refers to.
 
-    Matched on the gateway's invoice id first and our external id second: the two
-    are the same payment seen from either side, and matching both means a
-    callback is found even if it arrives from a path that echoes only one.
+    Matched on the gateway's payment request id first and our reference id
+    second: the two are the same payment seen from either side, and matching both
+    means a callback is found even if it arrives from a path that echoes only one.
     """
-    invoice_id = payload.get("id")
-    external_id = payload.get("external_id")
+    data = payload.get("data")
+    if not isinstance(data, Mapping):
+        raise ServiceError("The callback carries no payment", 400)
+
+    request_id = data.get("payment_request_id")
+    reference_id = data.get("reference_id")
 
     top_up = None
-    if invoice_id:
-        top_up = TopUp.objects.filter(provider_ref=str(invoice_id)).first()
-    if top_up is None and external_id:
-        top_up = TopUp.objects.filter(external_id=str(external_id)).first()
+    if request_id:
+        top_up = TopUp.objects.filter(provider_ref=str(request_id)).first()
+    if top_up is None and reference_id:
+        top_up = TopUp.objects.filter(external_id=str(reference_id)).first()
 
     if top_up is None:
         # Not a client error: the gateway sent something we have no record of.
@@ -250,15 +261,25 @@ def apply_callback(payload: Mapping[str, Any]) -> TopUp:
     # token arrives in a header and is never part of the body.
     logger.info("Xendit callback for %s: %s", top_up.external_id, dict(payload))
 
-    if status == xendit.PAID:
+    data = payload.get("data") or {}
+
+    if status == xendit.SUCCEEDED:
+        # What captured, not what was requested: the two can differ and the
+        # wallet must hold what actually arrived.
+        captures = data.get("captures") or []
+        capture = captures[0] if captures else {}
         return settle(
             top_up.id,
-            paid_amount=payload.get("paid_amount") or payload.get("amount"),
-            paid_at=payload.get("paid_at"),
-            payment_method=str(payload.get("payment_method", "")),
-            payment_channel=str(payload.get("payment_channel", "")),
+            paid_amount=(
+                capture.get("capture_amount")
+                or data.get("request_amount")
+                or top_up.amount
+            ),
+            paid_at=capture.get("capture_timestamp") or data.get("updated"),
+            payment_method=str(data.get("type", "")),
+            payment_channel=str(data.get("channel_code", "")),
         )
-    if status == xendit.EXPIRED:
+    if status in (xendit.EXPIRED, xendit.FAILED):
         return expire(top_up.id)
     return top_up
 
@@ -277,3 +298,26 @@ def read_top_up(user: User, top_up_id: uuid.UUID) -> TopUp:
 
 def recent_top_ups(user: User, limit: int = 10) -> list[TopUp]:
     return list(TopUp.objects.filter(user=user)[:limit])
+
+
+def simulate_payment(user: User, top_up_id: uuid.UUID) -> TopUp:
+    """Mark a top-up paid without money moving. Sandbox only.
+
+    Exists because the sandbox returns a placeholder QR string: the code cannot be
+    scanned, so without this the demo loop has no way to reach `paid` and nobody
+    can exercise the credit path end to end before going live.
+
+    Three guards, because this is the one path that can create money from
+    nothing: the mode must be `test`, the row must be the caller's, and it must
+    still be pending.
+    """
+    top_up = read_top_up(user, top_up_id)
+    if top_up.status != TopUpStatus.PENDING:
+        raise ServiceError("That top-up is no longer payable", 409)
+
+    xendit.simulate_payment(top_up.provider_ref, top_up.amount)
+
+    # The gateway answers `PENDING` and settles asynchronously, so this reports
+    # what is true now rather than pretending the money arrived: the app keeps
+    # polling and the balance changes when the settlement does.
+    return top_up

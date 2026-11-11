@@ -33,6 +33,7 @@ from .topup import (
     read_top_up,
     recent_top_ups,
     settle,
+    simulate_payment,
 )
 
 __all__ = [
@@ -64,6 +65,7 @@ __all__ = [
     "refund_escrow",
     "release_escrow",
     "settle",
+    "simulate_payment",
     "split_commission",
     "wallet_balance",
     "wallet_for",

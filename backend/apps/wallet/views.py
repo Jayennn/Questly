@@ -3,6 +3,7 @@
 import uuid
 from typing import Any, cast
 
+from django.conf import settings
 from rest_framework import status
 from rest_framework.decorators import (
     api_view,
@@ -17,7 +18,11 @@ from apps.wallet import services
 from apps.wallet.serializers import top_up_payload, wallet_payload
 from apps.wallet.services import xendit
 from config.errors import ServiceError
-from config.responses import serviceErrorResponse, successResponse
+from config.responses import (
+    errorResponse,
+    serviceErrorResponse,
+    successResponse,
+)
 
 
 @api_view(["GET"])
@@ -131,4 +136,27 @@ def top_up_webhook(request: Request) -> Response:
     return successResponse(
         message="Callback accepted",
         data={"id": str(top_up.id), "status": top_up.status},
+    )
+
+
+@api_view(["POST"])
+@permission_classes([IsAuthenticated])
+def simulate_top_up(request: Request, top_up_id: uuid.UUID) -> Response:
+    """Pay a top-up without money moving. Sandbox only.
+
+    A 404 rather than a 403 in live mode: the route does not exist as a capability
+    there, and a client should not be able to discover a money-creating endpoint
+    by probing it.
+    """
+    if settings.XENDIT_MODE != "test":
+        return errorResponse("Not found", status_code=status.HTTP_404_NOT_FOUND)
+
+    try:
+        top_up = services.simulate_payment(request.user, top_up_id)
+    except ServiceError as exc:
+        return serviceErrorResponse(exc)
+
+    return successResponse(
+        message="Payment simulated; waiting for the gateway to settle it",
+        data=top_up_payload(top_up),
     )

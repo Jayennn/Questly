@@ -12,7 +12,11 @@ import type { QuestPage, TopUp, User, Wallet } from "./types";
 
 export const queryKeys = {
   me: ["users", "me"] as const,
-  wallet: ["wallet"] as const,
+  // Deliberately not `["wallet"]`: invalidation matches by prefix, so a bare
+  // `["wallet"]` would also invalidate every top-up query — and since the poll
+  // invalidates the balance when it sees `paid`, that would make each poll
+  // trigger the next one, forever.
+  wallet: ["wallet", "balance"] as const,
   topUp: (id: string) => ["wallet", "top-ups", id] as const,
   myQuests: ["quests", "mine"] as const,
   guild: (latitude: number, longitude: number) =>
@@ -96,10 +100,10 @@ export function useWallet() {
 }
 
 /**
- * Ask for a payable invoice.
+ * Ask for a payable QRIS code.
  *
- * The response is not money: it is a page to open. The balance changes only when
- * the gateway calls the backend back, which is why nothing here touches the
+ * The response is not money: it is a code to scan. The balance changes only when
+ * the gateway tells the backend it settled, which is why nothing here touches the
  * wallet cache optimistically — a top-up shown as credited before it settled
  * would be a lie the user could act on.
  */
@@ -140,5 +144,20 @@ export function useTopUpStatus(id: string | null) {
       const status = query.state.data?.status;
       return status === undefined || status === "pending" ? 2000 : false;
     },
+  });
+}
+
+/**
+ * Mark a top-up paid without money moving. Sandbox only.
+ *
+ * The sandbox returns a placeholder QR string that no scanner can read, so
+ * without this the demo loop never reaches `paid`. The backend refuses this
+ * outside test mode, and answers 404 rather than 403 so the route is not
+ * discoverable by probing.
+ */
+export function useSimulateTopUp() {
+  return useMutation({
+    mutationFn: (id: string) =>
+      request<TopUp>(`/api/wallet/top-ups/${id}/simulate/`, { method: "POST" }),
   });
 }

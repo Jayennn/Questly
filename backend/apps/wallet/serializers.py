@@ -5,8 +5,13 @@ depend on floating-point rounding, and a client that adds two of them can
 disagree with the ledger.
 """
 
+import base64
+from io import BytesIO
 from typing import Any
 
+import segno
+
+from apps.wallet.enums import TopUpStatus
 from apps.wallet.models import TopUp
 from apps.wallet.services.ledger import Balance
 
@@ -27,19 +32,42 @@ def wallet_payload(balance: Balance) -> dict[str, Any]:
     }
 
 
+def qr_data_uri(qr_string: str) -> str:
+    """Render a QR payload as a PNG data URI.
+
+    Rendered here rather than on the device so the app needs no native QR
+    dependency, the same image works on web, and the code a user scans is the one
+    the server holds. A PNG rather than SVG because every image view supports it.
+
+    `scale` and `border` follow the QRIS convention of a quiet zone around the
+    symbol: a code drawn flush to its edge is one a scanner can fail to lock on to.
+    """
+    buffer = BytesIO()
+    segno.make(qr_string, error="m").save(buffer, kind="png", scale=6, border=2)
+    encoded = base64.b64encode(buffer.getvalue()).decode()
+    return f"data:image/png;base64,{encoded}"
+
+
 def top_up_payload(top_up: TopUp) -> dict[str, Any]:
     """One top-up, as the client sees it.
 
-    `checkout_url` is the gateway's hosted page: the client opens it rather than
-    rendering a payment form, so the card and e-wallet details never pass through
-    this application.
+    `qr_image` is a PNG data URI the client draws directly. `qr_string` is the
+    payload it encodes, returned as well so a client that has its own renderer —
+    or a screenshot that needs decoding — has the source, not just the picture.
+
+    Both are withheld once the code can no longer be scanned: a paid or expired
+    top-up shown with a scannable code invites a second payment for a quest that
+    already settled.
     """
+    payable = top_up.status == TopUpStatus.PENDING and bool(top_up.qr_string)
     return {
         "id": str(top_up.id),
         "amount": str(top_up.amount),
         "status": top_up.status,
         "provider": top_up.provider,
-        "checkout_url": top_up.checkout_url,
+        "channel_code": top_up.channel_code,
+        "qr_string": top_up.qr_string if payable else None,
+        "qr_image": qr_data_uri(top_up.qr_string) if payable else None,
         "expires_at": top_up.expires_at.isoformat() if top_up.expires_at else None,
         "paid_amount": (
             str(top_up.paid_amount) if top_up.paid_amount is not None else None

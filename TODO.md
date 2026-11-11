@@ -87,8 +87,9 @@ What is missing is everything between the trigger and the money:
   available balance does not cover the amount.
 - **No withdrawals.** Earned money can be spent on another quest but cannot leave
   the system.
-- ~~**No gateway.**~~ Done: Xendit invoices, a verified callback, and
-  `manage.py reconcile_top_ups` for a payment whose webhook never arrived.
+- ~~**No gateway.**~~ Done: Xendit QRIS payment requests drawn in the app, a
+  verified callback, and `manage.py reconcile_top_ups` for a payment whose
+  webhook never arrived.
 - **No auto-release.** A `completed` quest waits for the Quest Giver; the 24-hour
   worker does not exist.
 

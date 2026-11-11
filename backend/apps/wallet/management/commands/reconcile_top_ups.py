@@ -25,7 +25,7 @@ from apps.wallet.services import topup as topup_service
 from apps.wallet.services import xendit
 from config.errors import ServiceError
 
-# How far back to look. A pending top-up older than its invoice can never settle,
+# How far back to look. A pending top-up older than its code can never settle,
 # and an unbounded scan would re-check ancient rows forever.
 DEFAULT_WINDOW_HOURS = 48
 
@@ -69,32 +69,35 @@ class Command(BaseCommand):
         for top_up in queryset.iterator():
             checked += 1
             try:
-                invoice = xendit.fetch_invoice(top_up.provider_ref)
+                request = xendit.fetch_payment_request(top_up.provider_ref)
             except ServiceError as exc:
-                # One unreachable invoice should not stop the sweep: the rest may
+                # One unreachable request should not stop the sweep: the rest may
                 # still be settleable, and the next run will retry this one.
                 self.stderr.write(f"{top_up.external_id}: {exc.message}")
                 continue
 
-            status = str(invoice.get("status", "")).upper()
+            status = str(request.get("status", "")).upper()
 
-            if status == xendit.EXPIRED:
+            if status in (xendit.EXPIRED, xendit.FAILED):
                 # The expiry callback is as losable as the paid one. Leaving the
-                # row pending would show a top-up that can still be paid long
-                # after its invoice stopped being payable.
+                # row pending would show a code that can still be scanned long
+                # after it stopped being payable.
                 if not dry_run:
                     topup_service.expire(top_up.id)
                 expired += 1
                 self.stdout.write(f"expired {top_up.external_id}")
                 continue
 
-            if status != xendit.PAID:
+            if status != xendit.SUCCEEDED:
                 continue
+
+            captures = request.get("captures") or []
+            capture = captures[0] if captures else {}
+            paid_amount = capture.get("capture_amount") or request.get("request_amount")
 
             if dry_run:
                 self.stdout.write(
-                    f"would settle {top_up.external_id} "
-                    f"for {invoice.get('paid_amount') or invoice.get('amount')}"
+                    f"would settle {top_up.external_id} for {paid_amount}"
                 )
                 settled += 1
                 continue
@@ -102,10 +105,10 @@ class Command(BaseCommand):
             try:
                 topup_service.settle(
                     top_up.id,
-                    paid_amount=invoice.get("paid_amount") or invoice.get("amount"),
-                    paid_at=invoice.get("paid_at"),
-                    payment_method=str(invoice.get("payment_method", "")),
-                    payment_channel=str(invoice.get("payment_channel", "")),
+                    paid_amount=paid_amount,
+                    paid_at=capture.get("capture_timestamp") or request.get("updated"),
+                    payment_method=str(request.get("type", "")),
+                    payment_channel=str(request.get("channel_code", "")),
                 )
             except ServiceError as exc:
                 self.stderr.write(f"{top_up.external_id}: {exc.message}")
@@ -113,10 +116,7 @@ class Command(BaseCommand):
 
             settled += 1
             self.stdout.write(
-                self.style.SUCCESS(
-                    f"settled {top_up.external_id} "
-                    f"for {invoice.get('paid_amount') or invoice.get('amount')}"
-                )
+                self.style.SUCCESS(f"settled {top_up.external_id} for {paid_amount}")
             )
 
         verb = "would settle" if dry_run else "settled"
