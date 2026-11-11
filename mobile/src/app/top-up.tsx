@@ -1,7 +1,11 @@
 import { Fonts } from "@/constants/theme";
 import { describeError } from "@/lib/api";
 import { formatRupiah } from "@/lib/format";
-import { useCreateTopUp, useSimulateTopUp, useTopUpStatus } from "@/lib/queries";
+import {
+  useCreateTopUp,
+  useSimulateTopUp,
+  useTopUpStatus,
+} from "@/lib/queries";
 import type { TopUp } from "@/lib/types";
 import { Ionicons } from "@expo/vector-icons";
 import { LinearGradient } from "expo-linear-gradient";
@@ -94,10 +98,18 @@ export default function TopUpScreen() {
           </View>
 
           <View style={styles.qrSection}>
-            <Text style={styles.amountLabel}>Total</Text>
-            <Text style={styles.amountValue}>
-              {formatRupiah(Number(topUp.amount))}
-            </Text>
+            {/* The amount is the question being answered while a code is on
+                screen — "what am I paying?". Once it settled, the answer is in
+                the balance, and repeating the figure above a success card only
+                competes with it. */}
+            {topUp.status !== "paid" ? (
+              <>
+                <Text style={styles.amountLabel}>Total</Text>
+                <Text style={styles.amountValue}>
+                  {formatRupiah(Number(topUp.amount))}
+                </Text>
+              </>
+            ) : null}
 
             {topUp.status === "paid" ? (
               <View style={styles.paidBox}>
@@ -111,7 +123,9 @@ export default function TopUpScreen() {
               <View style={styles.paidBox}>
                 <Ionicons name="close-circle" size={44} color="#ff3b30" />
                 <Text style={styles.paidTitle}>
-                  {topUp.status === "expired" ? "Kode kedaluwarsa" : "Top-up gagal"}
+                  {topUp.status === "expired"
+                    ? "Kode kedaluwarsa"
+                    : "Top-up gagal"}
                 </Text>
                 <Text style={styles.paidBody}>
                   Tidak ada dana yang terpotong. Coba lagi dengan nominal baru.
@@ -133,8 +147,8 @@ export default function TopUpScreen() {
                 <Text style={styles.channel}>QRIS · {topUp.channel_code}</Text>
                 {topUp.scannable ? (
                   <Text style={styles.qrHint}>
-                    Buka aplikasi bank atau e-wallet, pilih Scan QR, lalu arahkan
-                    ke kode di atas. Halaman ini diperbarui otomatis.
+                    Buka aplikasi bank atau e-wallet, pilih Scan QR, lalu
+                    arahkan ke kode di atas. Halaman ini diperbarui otomatis.
                   </Text>
                 ) : (
                   <View style={styles.sandboxNote}>
@@ -183,7 +197,10 @@ export default function TopUpScreen() {
             onPress={() =>
               topUp.status === "paid" ? router.replace("/(tabs)") : reset()
             }
-            style={({ pressed }) => [styles.wrapper, pressed && { opacity: 0.9 }]}
+            style={({ pressed }) => [
+              styles.wrapper,
+              pressed && { opacity: 0.9 },
+            ]}
           >
             <LinearGradient
               colors={["#056DFF", "#3884FF"]}
@@ -192,7 +209,9 @@ export default function TopUpScreen() {
               style={styles.gradientButton}
             >
               <Text style={styles.buttonText}>
-                {topUp.status === "paid" ? "Kembali ke beranda" : "Ganti nominal"}
+                {topUp.status === "paid"
+                  ? "Kembali ke beranda"
+                  : "Ganti nominal"}
               </Text>
             </LinearGradient>
           </Pressable>
@@ -274,7 +293,9 @@ export default function TopUpScreen() {
             </View>
 
             {createTopUp.isError ? (
-              <Text style={styles.error}>{describeError(createTopUp.error)}</Text>
+              <Text style={styles.error}>
+                {describeError(createTopUp.error)}
+              </Text>
             ) : null}
 
             <Pressable
@@ -358,6 +379,13 @@ const styles = StyleSheet.create({
     color: "#1e1e1e",
     width: "100%",
     paddingVertical: 8,
+    // Also in the style, not only as a prop: the prop alone does not reach the
+    // web input, so the figure rendered flush left in the browser build.
+    textAlign: "center",
+    // The browser draws a focus ring around a full-width field, which reads as a
+    // box around a number that is already the only thing on screen. The field
+    // takes focus automatically, so that ring is the first thing seen.
+    outlineWidth: 0,
   },
   hint: {
     fontFamily: Fonts.sans,
