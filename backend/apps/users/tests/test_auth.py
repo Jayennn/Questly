@@ -44,6 +44,25 @@ class AuthTests(ApiTestMixin):
     def test_protected_endpoint_requires_token(self) -> None:
         self.assertEqual(self.get("/api/users/me/").status_code, 401)
 
+    def test_an_authentication_failure_uses_the_project_envelope(self) -> None:
+        # DRF answers {"detail": ...} before any view runs. A client should not
+        # have to understand two shapes, so the handler folds it into the same
+        # envelope every view uses.
+        response = self.get("/api/users/me/")
+
+        body = self.body(response)
+        self.assertIs(body["success"], False)
+        self.assertIn("message", body)
+        self.assertNotIn("detail", body)
+
+    def test_an_invalid_token_keeps_its_machine_readable_code(self) -> None:
+        self.api.credentials(HTTP_AUTHORIZATION="Bearer not-a-real-token")
+
+        body = self.body(self.get("/api/users/me/"))
+
+        self.assertIs(body["success"], False)
+        self.assertEqual(body["code"], "token_not_valid")
+
     def test_protected_endpoint_accepts_access_token(self) -> None:
         self.use(self.login())
 

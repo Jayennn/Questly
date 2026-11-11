@@ -1,8 +1,10 @@
 import { Button } from "@/components/ui/button";
 import { Input } from "@/components/ui/input";
 import { colors } from "@/constants/theme";
-import { router } from "expo-router";
+import { describeError } from "@/lib/api";
+import { useSession } from "@/lib/session-provider";
 import { Controller, useForm } from "react-hook-form";
+import { useState } from "react";
 import {
   Keyboard,
   KeyboardAvoidingView,
@@ -21,10 +23,13 @@ interface LoginFormInputs {
 }
 
 export default function Login() {
+  const { signIn } = useSession();
+  const [submitError, setSubmitError] = useState<string | null>(null);
+
   const {
     control,
     handleSubmit,
-    formState: { errors },
+    formState: { errors, isSubmitting },
   } = useForm<LoginFormInputs>({
     defaultValues: {
       email: "",
@@ -32,9 +37,16 @@ export default function Login() {
     },
   });
 
-  const onSubmit = (data: LoginFormInputs) => {
-    console.log("Login submitted:", data);
-    router.replace("/(tabs)");
+  const onSubmit = async (data: LoginFormInputs) => {
+    setSubmitError(null);
+    try {
+      await signIn(data.email.trim(), data.password);
+      // The root layout's auth gate redirects once the session flips to
+      // signedIn, so there is no navigation here — two places deciding where to
+      // go is how a user ends up bounced back to the login screen.
+    } catch (error) {
+      setSubmitError(describeError(error));
+    }
   };
 
   return (
@@ -97,14 +109,20 @@ export default function Login() {
                 )}
               />
 
+              {submitError ? (
+                <Text style={styles.submitError}>{submitError}</Text>
+              ) : null}
+
               <View style={styles.buttonContainer}>
                 <Button
-                  text="Log In"
+                  text={isSubmitting ? "Logging in…" : "Log In"}
+                  disabled={isSubmitting}
                   onPress={() => handleSubmit(onSubmit)()}
                 />
                 <Button
                   variant="dark"
-                  onPress={() => router.replace("/(tabs)")}
+                  disabled
+                  onPress={() => {}}
                   icon={
                     <Image
                       source={require("@/assets/images/google-logo.png")}
@@ -115,8 +133,7 @@ export default function Login() {
                   text="Continue with Google"
                 />
                 <Text style={styles.footerText}>
-                  Need an account?{" "}
-                  <Text style={styles.footerLink}>Sign up</Text>
+                  Accounts are created by an administrator.
                 </Text>
               </View>
             </View>
@@ -128,6 +145,11 @@ export default function Login() {
 }
 
 const styles = StyleSheet.create({
+  submitError: {
+    fontSize: 13,
+    color: colors.error,
+    textAlign: "center",
+  },
   container: {
     flex: 1,
     backgroundColor: colors.background,

@@ -57,6 +57,7 @@ INSTALLED_APPS = [
     "django.contrib.staticfiles",
     # Third-party apps
     "rest_framework",
+    "corsheaders",
     # Local apps
     "apps.users",
     "apps.quests",
@@ -64,6 +65,9 @@ INSTALLED_APPS = [
 
 MIDDLEWARE = [
     "django.middleware.security.SecurityMiddleware",
+    # Before CommonMiddleware, so a CORS preflight is answered without reaching
+    # the view or the authentication layer.
+    "corsheaders.middleware.CorsMiddleware",
     "django.contrib.sessions.middleware.SessionMiddleware",
     "django.middleware.common.CommonMiddleware",
     "django.middleware.csrf.CsrfViewMiddleware",
@@ -181,7 +185,30 @@ REST_FRAMEWORK = {
         "rest_framework.renderers.JSONRenderer",
         "rest_framework.renderers.BrowsableAPIRenderer",
     ],
+    # DRF's own auth errors answer {"detail": ...} before any view runs; this
+    # handler folds them into the same envelope the views use.
+    "EXCEPTION_HANDLER": "config.exceptions.envelope_exception_handler",
 }
+
+# Cross-origin requests
+# https://github.com/adamchainz/django-cors-headers
+#
+# The mobile client is not same-origin, and the web build of the Expo app is a
+# browser origin, so the API has to answer preflights. Origins come from the
+# environment: a wildcard here would be a credential-leaking default the moment
+# this is deployed.
+
+CORS_ALLOWED_ORIGINS = [
+    origin
+    for origin in os.environ.get(
+        "CORS_ALLOWED_ORIGINS",
+        "http://localhost:8081,http://127.0.0.1:8081",
+    ).split(",")
+    if origin
+]
+
+# The app sends its JWT in a header, not a cookie, so credentials stay off.
+CORS_ALLOW_CREDENTIALS = False
 
 # JSON Web Tokens
 # https://django-rest-framework-simplejwt.readthedocs.io/
