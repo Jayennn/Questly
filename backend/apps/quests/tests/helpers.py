@@ -26,6 +26,23 @@ BASE_LATITUDE = Decimal("-7.771234")
 BASE_LONGITUDE = Decimal("110.377890")
 
 
+def fund(user: User, amount: str = "1000000") -> None:
+    """Give a user spendable funds.
+
+    Publishing holds escrow, so a test that publishes without funding its Quest
+    Giver is testing the 402 rather than the thing it meant to test.
+    """
+    from decimal import Decimal
+
+    from apps.wallet.services import credit
+
+    credit(
+        user,
+        Decimal(amount),
+        idempotency_key=f"top_up:test:{user.id}",
+    )
+
+
 def make_user(*, verified: bool = True) -> User:
     index = next(_SEQUENCE)
     return User.objects.create(

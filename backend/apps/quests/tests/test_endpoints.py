@@ -11,6 +11,7 @@ from .helpers import (
     BASE_LATITUDE,
     BASE_LONGITUDE,
     QuestApiMixin,
+    fund,
     make_quest,
     make_user,
     publish_body,
@@ -21,12 +22,26 @@ class PublishQuestTests(QuestApiMixin):
     def setUp(self) -> None:
         self.api = APIClient()
         self.user = make_user(verified=True)
+        # Publishing holds escrow, so the Quest Giver needs funds before any of
+        # these tests can reach the behaviour they are named for.
+        fund(self.user)
         self.authenticate(self.user)
 
     def test_requires_authentication(self) -> None:
         self.api.credentials()
 
         self.assertEqual(self.post("/api/quests/", publish_body()).status_code, 401)
+
+    def test_publishing_without_funds_is_refused(self) -> None:
+        # 402, not 400: publishing with money you do not have is an unfunded
+        # commitment, not a malformed request.
+        broke = make_user(verified=True)
+        self.authenticate(broke)
+
+        response = self.post("/api/quests/", publish_body())
+
+        self.assertEqual(response.status_code, 402)
+        self.assertEqual(Quest.objects.count(), 0)
 
     def test_unverified_account_cannot_publish(self) -> None:
         unverified = make_user(verified=False)

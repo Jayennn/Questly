@@ -14,7 +14,7 @@ from apps.quests.enums import ApplicationStatus, QuestStatus
 from apps.quests.models import Quest, QuestApplication
 from apps.users.enums import AccountStatus, VerificationStatus
 
-from .helpers import QuestApiMixin, make_quest, make_user, publish_body
+from .helpers import QuestApiMixin, fund, make_quest, make_user, publish_body
 
 
 class ApplyTests(QuestApiMixin):
@@ -451,6 +451,7 @@ class FullFlowTests(QuestApiMixin):
     def test_publish_apply_approve_produces_an_accepted_quest(self) -> None:
         self.api = APIClient()
         giver = make_user()
+        fund(giver)
         self.authenticate(giver)
 
         published = self.post("/api/quests/", publish_body())

@@ -10,7 +10,7 @@ http:
   url: "{{baseUrl}}/api/wallet/"
   auth:
     type: bearer
-    token: "{{accessToken}}"
+    token: "{{verifiedAccessToken}}"
 
 runtime:
   scripts:
@@ -24,22 +24,38 @@ runtime:
           expect(data.available_balance).to.be.a("string");
           expect(data.currency).to.equal("IDR");
         });
-        test("held funds are reported even though escrow does not exist yet", function () {
+        test("nothing is held once every quest has finished", function () {
+          // By now both quests are terminal — one paid, one cancelled — so the
+          // holds were released or refunded. Held funds are zero for the right
+          // reason, not because escrow is missing.
           expect(res.getBody().data.held_balance).to.equal("0.00");
+        });
+        test("available plus held equals the total", function () {
+          const data = res.getBody().data;
+          const sum = Number(data.available_balance) + Number(data.held_balance);
+          expect(sum).to.equal(Number(data.total_balance));
         });
 
 docs: |-
   The caller's balance (`GET /api/wallet/`). Authenticated.
 
+  Runs as the verified account, after both quests have finished: one was
+  confirmed, one was cancelled. `held_balance` is therefore `0.00` because the
+  holds were settled, not because escrow is missing — the statement shows the
+  postings that moved the money.
+
   THE BALANCE IS DERIVED, NOT STORED. There is no balance column anywhere: the
   number is the sum of ledger entries against the caller's account, which is why
   `ledger_range` is returned with it — it names the entries the number came from.
 
+  | Field | Meaning |
+  |---|---|
+  | `available_balance` | spendable now |
+  | `held_balance` | committed to quests that have not finished |
+  | `total_balance` | available + held |
+
   Amounts are strings. A JSON number would let a client round a rupiah figure
   differently from the ledger, and the two would then disagree.
-
-  `held_balance` is always `0.00` today because escrow does not exist. It is
-  present so a client does not have to change shape when it does.
 
   A new account answers `0.00` rather than 404: the wallet is created on first
   read.

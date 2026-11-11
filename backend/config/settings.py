@@ -221,6 +221,11 @@ CORS_ALLOW_CREDENTIALS = False
 
 ASSIGNMENT_START_GRACE_HOURS = 2
 
+# The platform's cut of a completed quest. Locked at 10 percent by the product,
+# but read from settings so the release calculation cannot hard-code it in one
+# place and drift from another.
+COMMISSION_RATE = 0.10
+
 # JSON Web Tokens
 # https://django-rest-framework-simplejwt.readthedocs.io/
 

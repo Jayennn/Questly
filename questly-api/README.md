@@ -55,6 +55,30 @@ All 30 requests and 86 assertions pass against a clean database.
 | `wallet/Read My Statement` | `GET /api/wallet/transactions/` | bearer | 200 entries |
 | `session/Logout` | `POST /api/auth/logout/` | bearer + refresh token in body | 200 |
 
+## Prerequisites
+
+Two things must be true before the collection will pass, because publishing a
+quest now holds escrow:
+
+```bash
+cd backend
+direnv exec . .venv/bin/python manage.py seed_verified_users
+direnv exec . .venv/bin/python manage.py credit_wallet alex.verified@questly.app 1000000 --reference bruno-funding
+```
+
+**Each run spends money.** The confirmed quest's payment goes to the Adventurer
+and the platform, so 50 000 leaves the Quest Giver per run and does not come
+back. A collection run that answers **402** on `quests/Publish Quest to Cancel`
+is out of funds, not broken — credit more with a fresh `--reference`.
+
+The first seeds the verified roster the quest requests run as. The second funds
+that account: `POST /api/quests/` answers **402** when the available balance does
+not cover `payment_amount`, which is the correct refusal rather than a broken
+request.
+
+`--reference bruno-run` makes the credit idempotent, so re-running it does not
+inflate the balance.
+
 ## Run order
 
 The collection is stateful: tokens and ids are captured as it runs. The folder

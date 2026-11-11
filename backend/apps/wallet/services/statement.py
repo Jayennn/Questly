@@ -8,6 +8,7 @@ from django.db.models import QuerySet
 
 from apps.users.models import User
 from apps.wallet.models import LedgerEntry, signed_amount
+from apps.wallet.services.escrow import held_balance
 from apps.wallet.services.ledger import Balance, account_for, wallet_balance
 from config.errors import ServiceError
 
@@ -36,7 +37,22 @@ class Statement:
 
 
 def read_wallet(user: User) -> Balance:
-    return wallet_balance(user)
+    """The caller's balance, with held funds filled in from escrow.
+
+    `balance_for` reports held as zero because an account does not know about
+    escrow; the wallet does, so the two are combined here rather than making the
+    ledger aware of quests.
+    """
+    available = wallet_balance(user)
+    held = held_balance(user)
+
+    return Balance(
+        available=available.available,
+        held=held,
+        entry_count=available.entry_count,
+        from_seq=available.from_seq,
+        to_seq=available.to_seq,
+    )
 
 
 def read_statement(

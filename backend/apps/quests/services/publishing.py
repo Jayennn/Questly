@@ -10,6 +10,7 @@ from collections.abc import Mapping
 from dataclasses import dataclass, field
 from typing import Any, cast
 
+from django.db import transaction
 from django.db.models import Count, QuerySet
 from django.utils import timezone
 
@@ -19,6 +20,7 @@ from apps.quests.models import Quest, QuestApplication
 from apps.quests.serializers import QuestCreateSerializer
 from apps.users.enums import VerificationStatus
 from apps.users.models import User
+from apps.wallet.services import escrow
 from config.errors import ServiceError
 
 from .filters import GUILD_RADIUS_KM, QuestFilters, parse_quest_filters
@@ -41,9 +43,8 @@ class QuestPage:
 def publish_quest(user: User, data: Mapping[str, Any]) -> Quest:
     """Publish a quest, which is a money-moving capability in the product.
 
-    The verification gate applies even though escrow does not exist yet: the
-    gate is the rule, not an artefact of the payment implementation, so it
-    should not arrive with it.
+    The verification gate applies before anything else: a caller who may not
+    publish should not learn whether they can afford it.
     """
     if user.verification_status != VerificationStatus.VERIFIED:
         raise ServiceError("Only verified accounts can publish a quest", 403)
@@ -52,7 +53,14 @@ def publish_quest(user: User, data: Mapping[str, Any]) -> Quest:
     if not serializer.is_valid():
         raise ServiceError("Quest validation failed", 400, cast(Any, serializer.errors))
 
-    return cast(Quest, serializer.save(quest_giver=user))
+    # The quest and its hold are one transaction: a published quest with no money
+    # behind it is an unfunded commitment, and a hold with no quest is money in
+    # limbo.
+    with transaction.atomic():
+        quest = cast(Quest, serializer.save(quest_giver=user))
+        escrow.hold_for_quest(user, quest)
+
+    return quest
 
 
 def browse_quests(user: User, params: Mapping[str, Any]) -> QuestPage:
