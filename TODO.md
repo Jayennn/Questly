@@ -23,6 +23,16 @@ the API creates cannot reach it.
 
 ### Decisions to settle first
 
+0. **Verification has no way in.** `POST /api/quests/` and
+   `POST /api/quests/{id}/apply/` both require `verification_status = verified`,
+   and no HTTP path sets it — so every account registered through the API is
+   permanently unable to publish or apply. The workaround is
+   `manage.py seed_verified_users`, which seeds five verified accounts; the
+   Bruno collection depends on it. This is the sharpest edge in the product: a
+   freshly registered user can browse the Guild and nothing else, and only an
+   Admin verification decision could change that. It is the first thing admin
+   work should unblock.
+
 1. **Who is an admin?**
    - (a) a `role` field on `User` — one table, one login, `role: "admin"` in the token
    - (b) Django's `is_staff` on `auth.User` — free `/admin/`, but a second account table
