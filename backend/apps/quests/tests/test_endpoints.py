@@ -317,7 +317,9 @@ class BrowseQuestTests(QuestApiMixin):
         self.assertIn("sort", self.body(response)["errors"])
 
     def test_sorts_by_distance_by_default(self) -> None:
-        make_quest(self.giver, title="Further", latitude=BASE_LATITUDE + Decimal("0.01"))
+        make_quest(
+            self.giver, title="Further", latitude=BASE_LATITUDE + Decimal("0.01")
+        )
         make_quest(self.giver, title="Closer")
 
         response = self.get(self.guild_url())
@@ -343,7 +345,10 @@ class BrowseQuestTests(QuestApiMixin):
 
         data = self.body(response)["data"]
         self.assertEqual(data["count"], 2)
-        self.assertEqual({row["title"] for row in data["results"]}, {"Mine open", "Mine applied"})
+        self.assertEqual(
+            {row["title"] for row in data["results"]},
+            {"Mine open", "Mine applied"},
+        )
 
     def test_scope_mine_can_filter_by_status(self) -> None:
         make_quest(self.viewer, title="Mine open")
