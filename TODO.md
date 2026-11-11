@@ -80,11 +80,14 @@ Escrow needed three triggers and all three now exist:
 
 What is missing is everything between the trigger and the money:
 
-- **No ledger.** No `wallet` app, no accounts, no transactions, no entries. A
-  balance is not stored anywhere, and there is nothing to credit or debit.
+- ~~**No ledger.**~~ Done: `apps/wallet` has double-entry accounts, transactions
+  and entries, with a derived balance and a statement. Credits exist
+  (`manage.py credit_wallet`); **debits do not** — nothing posts an escrow hold,
+  a release or a refund yet.
 - **`paid` moves no money.** It records that the Quest Giver accepted the work.
   The 10 percent commission and the Adventurer's credit attach to this
-  transition when the ledger lands; they change what it does, not where it is.
+  transition now that the ledger exists; they change what it does, not where it
+  is.
 - **No balance check at publish.** `POST /api/quests/` accepts any amount in
   bounds because there is no balance to check it against, so the contract's
   `402 INSUFFICIENT_BALANCE` has no path.

@@ -20,7 +20,7 @@ file:
 bunx @usebruno/cli@latest run -r --env questly --env-var baseUrl=http://127.0.0.1:8012
 ```
 
-All 28 requests and 80 assertions pass against a clean database.
+All 30 requests and 86 assertions pass against a clean database.
 
 | Request | Endpoint | Auth | Success |
 |---|---|---|---|
@@ -51,6 +51,8 @@ All 28 requests and 80 assertions pass against a clean database.
 | `quests/Confirm Completion` | `POST /api/quests/{id}/confirm/` | bearer, quest giver | 200 |
 | `quests/Publish Quest to Cancel` | `POST /api/quests/` | bearer, verified | 201 quest |
 | `quests/Cancel Quest` | `POST /api/quests/{id}/cancel/` | bearer, quest giver | 200 |
+| `wallet/Read My Wallet` | `GET /api/wallet/` | bearer | 200 balance |
+| `wallet/Read My Statement` | `GET /api/wallet/transactions/` | bearer | 200 entries |
 | `session/Logout` | `POST /api/auth/logout/` | bearer + refresh token in body | 200 |
 
 ## Run order
@@ -85,7 +87,9 @@ The collection is stateful: tokens and ids are captured as it runs. The folder
 25. `quests/Confirm Completion` — `completed` → `paid`
 26. `quests/Publish Quest to Cancel` — a fresh quest, since the first is paid
 27. `quests/Cancel Quest` — `open` → `cancelled`
-28. `session/Logout` — **last**: it revokes both tokens
+28. `wallet/Read My Wallet` — a derived balance
+29. `wallet/Read My Statement` — the entries behind it
+30. `session/Logout` — **last**: it revokes both tokens
 
 Logout lives in its own `session/` folder for exactly this reason. Inside `auth/`
 it would have run before the `users/` folder and revoked the token those requests

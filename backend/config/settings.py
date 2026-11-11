@@ -61,6 +61,7 @@ INSTALLED_APPS = [
     # Local apps
     "apps.users",
     "apps.quests",
+    "apps.wallet",
 ]
 
 MIDDLEWARE = [
