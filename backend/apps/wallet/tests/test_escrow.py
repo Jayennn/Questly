@@ -31,6 +31,7 @@ from apps.wallet.services import (
     split_commission,
 )
 from config.errors import ServiceError
+from config.testing import ThrottleIsolatedTestCase
 
 
 def funded_user(amount: str = "1000000") -> User:
@@ -266,7 +267,7 @@ class InvariantTests(TestCase):
         self.assertEqual(before, after)
 
 
-class LifecycleEscrowTests(TestCase):
+class LifecycleEscrowTests(ThrottleIsolatedTestCase):
     """The postings happen through the quest endpoints, not only in the service."""
 
     def setUp(self) -> None:

@@ -23,6 +23,7 @@ from config.responses import (
     serviceErrorResponse,
     successResponse,
 )
+from config.throttling import throttled
 
 
 @api_view(["GET"])
@@ -74,6 +75,7 @@ def transactions(request: Request) -> Response:
     )
 
 
+@throttled("top-up")
 @api_view(["POST"])
 @permission_classes([IsAuthenticated])
 def create_top_up(request: Request) -> Response:
@@ -106,6 +108,7 @@ def top_up_detail(request: Request, top_up_id: uuid.UUID) -> Response:
     )
 
 
+@throttled("webhook")
 @api_view(["POST"])
 @authentication_classes([])
 @permission_classes([AllowAny])

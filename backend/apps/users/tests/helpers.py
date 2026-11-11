@@ -9,15 +9,15 @@ import json
 from typing import Any, cast
 
 from django.http import HttpResponse
-from django.test import TestCase
 from rest_framework.test import APIClient
 
 from apps.users.models import User
+from config.testing import ThrottleIsolatedTestCase
 
 PASSWORD = "Password123!"
 
 
-class ApiTestMixin(TestCase):
+class ApiTestMixin(ThrottleIsolatedTestCase):
     api: APIClient
     user: User
 

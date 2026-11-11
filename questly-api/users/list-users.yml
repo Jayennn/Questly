@@ -38,14 +38,29 @@ runtime:
             expect(row).to.not.have.property("password");
           }
         });
+        test("no other account's email or phone is exposed", function () {
+          // The list is reachable by any authenticated account. Serialising the
+          // full profile here made every logged-in user able to harvest every
+          // other user's contact details by paging through it.
+          for (const row of res.getBody().data.results) {
+            expect(row).to.not.have.property("email");
+            expect(row).to.not.have.property("phone_number");
+          }
+        });
 
 docs: |-
   List every account (`GET /api/users/`). Authenticated.
 
-  THIS ENDPOINT IS NOT ADMIN-GATED. It returns each account's `email` and
-  `phone_number` to any authenticated caller, because this build has no admin
-  principal — `User` carries no role or staff field. Treat it as a development
-  and inspection tool until roles exist. See `TODO.md` at the repository root.
+  THIS ENDPOINT IS NOT ADMIN-GATED — this build has no admin principal, because
+  `User` carries no role or staff field. It therefore returns only the public
+  shape: `id`, `username`, `level`, `trust_score`, `created_at`. Email and phone
+  number are **not** in the response; serialising the full profile here made
+  every logged-in user able to harvest every other user's contact details by
+  paging through the list.
+
+  The filters still accept `verification_status` and `account_status`, so a
+  caller can infer moderation state from which accounts appear. Closing that
+  needs an admin principal, not a serializer change. See `TODO.md`.
 
   | Param | Meaning |
   |---|---|

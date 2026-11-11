@@ -129,6 +129,29 @@ class ProfileTests(ApiTestMixin):
         self.assertEqual(len(data["results"]), 2)
         self.assertEqual(data["page"], 1)
 
+    def test_list_does_not_expose_other_accounts_contacts(self) -> None:
+        """The list is reachable by any account, so it must not carry PII.
+
+        Email and phone number are how an attacker turns "a list of usernames"
+        into a harvestable contact book. Another user's contact details are not
+        needed to see that they exist.
+        """
+        response = self.get("/api/users/")
+
+        for row in self.body(response)["data"]["results"]:
+            self.assertNotIn("email", row)
+            self.assertNotIn("phone_number", row)
+
+    def test_the_listed_row_still_identifies_the_account(self) -> None:
+        """Removing PII must not remove the fields a client renders."""
+        response = self.get("/api/users/")
+
+        rows = self.body(response)["data"]["results"]
+        self.assertEqual({row["username"] for row in rows}, {"hero", "rival"})
+        for row in rows:
+            self.assertIn("id", row)
+            self.assertIn("level", row)
+
     def test_list_never_exposes_the_password_hash(self) -> None:
         response = self.get("/api/users/")
 
