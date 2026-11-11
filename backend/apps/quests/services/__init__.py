@@ -26,6 +26,8 @@ from .lifecycle import (
     cancel_quest,
     complete_work,
     confirm_completion,
+    due_for_expiry,
+    expire_quests,
     start_work,
 )
 from .publishing import (
@@ -52,6 +54,8 @@ __all__ = [
     "cancel_quest",
     "complete_work",
     "confirm_completion",
+    "due_for_expiry",
+    "expire_quests",
     "list_applicants",
     "parse_quest_filters",
     "pending_application_count",
