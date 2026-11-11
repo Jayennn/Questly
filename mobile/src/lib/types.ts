@@ -141,3 +141,33 @@ export interface QuestPage {
   };
   results: Quest[];
 }
+
+/** One attempt to put money into a wallet. Mirrors the backend's `TopUp`. */
+export type TopUpStatus = "pending" | "paid" | "expired" | "failed";
+
+export interface TopUp {
+  id: string;
+  amount: string;
+  status: TopUpStatus;
+  provider: string;
+  /** The gateway's hosted payment page. Empty until the invoice exists. */
+  checkout_url: string;
+  expires_at: string | null;
+  paid_amount: string | null;
+  paid_at: string | null;
+  payment_method: string | null;
+  payment_channel: string | null;
+  created_at: string;
+}
+
+export interface Wallet {
+  currency: string;
+  available_balance: string;
+  held_balance: string;
+  total_balance: string;
+  ledger_range: {
+    from_seq: number | null;
+    to_seq: number | null;
+    entry_count: number;
+  };
+}

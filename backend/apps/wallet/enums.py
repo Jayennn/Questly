@@ -35,6 +35,24 @@ class EventType(models.TextChoices):
     WITHDRAWAL_REVERSAL = "withdrawal_reversal"
 
 
+class TopUpStatus(models.TextChoices):
+    """Lifecycle of one attempt to put money into a wallet.
+
+    `pending` means an invoice exists at the gateway and may still be paid. It
+    becomes `paid` only when the gateway says so — never when the client says so,
+    because a client that could credit itself would not need the gateway.
+
+    `expired` is set by the gateway's own expiry callback, and `failed` by a
+    callback reporting a payment that will not settle. Both are terminal: a
+    top-up that ended cannot be revived by a later callback for the same invoice.
+    """
+
+    PENDING = "pending"
+    PAID = "paid"
+    EXPIRED = "expired"
+    FAILED = "failed"
+
+
 class EscrowStatus(models.TextChoices):
     """Lifecycle of a quest's escrow hold.
 

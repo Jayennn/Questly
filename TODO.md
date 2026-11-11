@@ -87,8 +87,8 @@ What is missing is everything between the trigger and the money:
   available balance does not cover the amount.
 - **No withdrawals.** Earned money can be spent on another quest but cannot leave
   the system.
-- **No gateway.** Funds enter only through `manage.py credit_wallet`, which is
-  the stand-in for a settled top-up.
+- ~~**No gateway.**~~ Done: Xendit invoices, a verified callback, and
+  `manage.py reconcile_top_ups` for a payment whose webhook never arrived.
 - **No auto-release.** A `completed` quest waits for the Quest Giver; the 24-hour
   worker does not exist.
 
@@ -107,7 +107,8 @@ What is missing is everything between the trigger and the money:
 
 ### Deliberately not in scope yet
 
-- Gateway integration (Midtrans/Xendit), webhooks, reconciliation.
+- ~~Gateway integration, webhooks, reconciliation.~~ Done for money in (Xendit).
+  Still missing: the disbursement side for withdrawals.
 - Withdrawal.
 - Escrow release on the 24-hour auto-release deadline — the worker does not
   exist, so `completed` quests wait for the Quest Giver.

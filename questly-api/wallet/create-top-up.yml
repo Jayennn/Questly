@@ -1,0 +1,79 @@
+info:
+  name: Create Top-Up
+  type: http
+  seq: 3
+  tags:
+    - smoke
+
+http:
+  method: POST
+  url: "{{baseUrl}}/api/wallet/top-ups/"
+  auth:
+    type: bearer
+    token: "{{verifiedAccessToken}}"
+  body:
+    type: json
+    data: |-
+      {
+        "amount": 25000
+      }
+
+runtime:
+  scripts:
+    - type: tests
+      code: |-
+        test("returns 201", function () {
+          expect(res.getStatus()).to.equal(201);
+        });
+        test("an invoice is pending, not paid", function () {
+          expect(res.getBody().data.status).to.equal("pending");
+        });
+        test("a checkout url is returned for the client to open", function () {
+          const url = res.getBody().data.checkout_url;
+          expect(url).to.be.a("string");
+          expect(url).to.match(/^https:\/\//);
+        });
+        test("the amount is echoed as a decimal string", function () {
+          expect(res.getBody().data.amount).to.equal("25000.00");
+        });
+        test("no money has moved yet", function () {
+          expect(res.getBody().data.paid_amount).to.equal(null);
+          expect(res.getBody().data.paid_at).to.equal(null);
+        });
+    - type: after-response
+      code: |-
+        bru.setVar("topUpId", res.getBody().data.id);
+        bru.setVar("checkoutUrl", res.getBody().data.checkout_url);
+
+docs: |-
+  Open a top-up (`POST /api/wallet/top-ups/`). Authenticated.
+
+  **This does not credit the wallet.** It asks Xendit for an invoice and returns
+  the page the user pays on. The balance changes only when Xendit calls
+  `POST /api/wallet/top-ups/webhook/` — or, if that callback is lost, when
+  `manage.py reconcile_top_ups` asks Xendit what happened.
+
+  That split is the whole security model: a client that could credit itself
+  would not need a payment gateway at all.
+
+  | Field | Meaning |
+  |---|---|
+  | `amount` | whole rupiah, 10 000 – 10 000 000 |
+  | `status` | `pending` until the gateway says otherwise |
+  | `checkout_url` | the gateway's hosted page |
+  | `expires_at` | when the invoice stops being payable (1 hour) |
+
+  Expected: 201 with `id`, `amount`, `status`, `checkout_url`, `expires_at`.
+
+  Errors: 400 an amount out of bounds or not whole rupiah; 401 unauthenticated;
+  502 the gateway refused; 503 the gateway is unreachable or unconfigured.
+
+  To pay one in the sandbox, open `checkout_url` and use the test-mode
+  simulation link on the page.
+
+settings:
+  encodeUrl: true
+  timeout: 0
+  followRedirects: true
+  maxRedirects: 5
+  forwardAuthorizationHeader: false

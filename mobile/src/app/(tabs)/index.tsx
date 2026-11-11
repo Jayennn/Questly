@@ -11,7 +11,7 @@ import {
   formatSchedule,
 } from "@/lib/format";
 import { currentPosition } from "@/lib/location";
-import { useGuild, useMe, useMyQuests } from "@/lib/queries";
+import { useGuild, useMe, useMyQuests, useWallet } from "@/lib/queries";
 import { Ionicons } from "@expo/vector-icons";
 import { router } from "expo-router";
 import { useEffect, useState } from "react";
@@ -28,14 +28,15 @@ import { SafeAreaView } from "react-native-safe-area-context";
 /**
  * Home: who you are, what you are running, and what is nearby.
  *
- * Every value here comes from the API. The two sections that cannot are the
- * wallet card (no wallet exists in the backend yet) and the chat/notification
- * affordances (no endpoints), so those stay inert rather than showing invented
- * numbers.
+ * Every value here comes from the API. The card shows `available_balance` rather
+ * than the total, because held funds are committed to quests that have not
+ * finished and cannot be spent. The notification affordance has no endpoint, so
+ * it stays inert rather than showing an invented number.
  */
 export default function HomeScreen() {
   const { data: me } = useMe();
   const { data: mine } = useMyQuests();
+  const { data: wallet } = useWallet();
 
   const [position, setPosition] = useState<{
     latitude: number;
@@ -109,9 +110,10 @@ export default function HomeScreen() {
           </Pressable>
         </View>
 
-        {/* No wallet exists in the backend yet, so this shows a zero balance
-            rather than a made-up figure. */}
-        <WalletBalance balance={formatRupiah(0)} onTopUp={() => router.push("/top-up")} />
+        <WalletBalance
+          balance={wallet ? formatRupiah(Number(wallet.available_balance)) : "—"}
+          onTopUp={() => router.push("/top-up")}
+        />
 
         <View style={styles.section}>
           <View style={styles.sectionHeader}>
