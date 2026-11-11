@@ -16,6 +16,7 @@ from unittest.mock import patch
 
 from django.contrib.auth.hashers import make_password
 from django.http import HttpResponse
+from django.test import override_settings
 from rest_framework.test import APIClient
 
 from apps.users.models import User
@@ -132,7 +133,15 @@ class LoginThrottleTests(ThrottleIsolatedTestCase):
         self.assertEqual(self.attempt(PASSWORD), 429)
 
 
+@override_settings(XENDIT_WEBHOOK_TOKEN="throttle-test-token")
 class WebhookThrottleTests(ThrottleIsolatedTestCase):
+    """The token is supplied here, not read from the environment.
+
+    Without it the endpoint fails closed with 503 on every call — correct
+    behaviour, but it would make this test assert the wrong refusal. What it is
+    checking is that the *throttle* did not answer first.
+    """
+
     def test_a_burst_of_callbacks_is_accepted(self) -> None:
         """Xendit retries; the ceiling is far above a legitimate burst."""
         api = APIClient()
@@ -146,10 +155,9 @@ class WebhookThrottleTests(ThrottleIsolatedTestCase):
                     format="json",
                 ),
             )
-            status = response.status_code
-            # 401: the token is absent, so it is refused for that reason — the
+            # 401: the token is wrong, so it is refused for that reason — the
             # point is that the throttle did not answer 429 first.
-            self.assertEqual(status, 401)
+            self.assertEqual(response.status_code, 401)
 
 
 class SettingsTests(ThrottleIsolatedTestCase):
