@@ -1,0 +1,73 @@
+info:
+  name: Publish Quest to Cancel
+  type: http
+  seq: 16
+  tags:
+    - setup
+
+http:
+  method: POST
+  url: "{{baseUrl}}/api/quests/"
+  body:
+    type: json
+    data: |-
+      {
+        "title": "Collect a parcel from the post office",
+        "description": "Seeded so the cancel request has a quest nobody was accepted for.",
+        "category": "deliver_or_collect",
+        "location": {
+          "latitude": "-7.771234",
+          "longitude": "110.377890"
+        },
+        "payment_amount": 25000,
+        "minimum_level": 1,
+        "start_by": "{{cancelStartBy}}",
+        "expires_at": "{{cancelExpiresAt}}"
+      }
+  auth:
+    type: bearer
+    token: "{{verifiedAccessToken}}"
+
+runtime:
+  scripts:
+    - type: before-request
+      code: |-
+        const now = Date.now();
+        bru.setVar("cancelStartBy", new Date(now + 6 * 3600 * 1000).toISOString());
+        bru.setVar("cancelExpiresAt", new Date(now + 24 * 3600 * 1000).toISOString());
+    - type: after-response
+      code: |-
+        const body = res.getBody();
+        if (body && body.success && body.data && body.data.id) {
+          bru.setVar("cancelQuestId", body.data.id);
+        }
+    - type: tests
+      code: |-
+        test("returns 201", function () {
+          expect(res.getStatus()).to.equal(201);
+        });
+        test("a second quest was captured for cancellation", function () {
+          expect(bru.getVar("cancelQuestId")).to.be.a("string");
+          expect(bru.getVar("cancelQuestId")).to.not.equal(bru.getVar("questId"));
+        });
+
+docs: |-
+  SETUP FIXTURE, not a product endpoint. Publishes a second quest and captures
+  it as `cancelQuestId`.
+
+  Exists because `quests/Cancel Quest` needs a quest with no accepted
+  Adventurer, and the quest published earlier in the run is `paid` by then.
+  Without this the cancel request would have to be run by hand after editing the
+  environment.
+
+  Published by the verified account, so `quests/Cancel Quest` can cancel it as
+  the owner.
+
+  Expected: 201 with the quest object.
+
+settings:
+  encodeUrl: true
+  timeout: 0
+  followRedirects: true
+  maxRedirects: 5
+  forwardAuthorizationHeader: false

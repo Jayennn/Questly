@@ -25,4 +25,24 @@ urlpatterns = [
         views.reject,
         name="quest-reject",
     ),
+    path(
+        "quests/<uuid:quest_id>/start/",
+        views.start,
+        name="quest-start",
+    ),
+    path(
+        "quests/<uuid:quest_id>/complete/",
+        views.complete,
+        name="quest-complete",
+    ),
+    path(
+        "quests/<uuid:quest_id>/confirm/",
+        views.confirm,
+        name="quest-confirm",
+    ),
+    path(
+        "quests/<uuid:quest_id>/cancel/",
+        views.cancel,
+        name="quest-cancel",
+    ),
 ]

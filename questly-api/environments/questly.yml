@@ -60,3 +60,12 @@ variables:
   - name: remainingApplicationId
     value: "00000000-0000-4000-8000-000000000000"
     description: Set by quests/List Applicants. The applicant that Approve accepts.
+  - name: cancelQuestId
+    value: "00000000-0000-4000-8000-000000000000"
+    description: Set by quests/Publish Quest to Cancel. The all-zero default answers the documented 404 until that request runs.
+  - name: cancelStartBy
+    value: ""
+    description: Set by quests/Publish Quest to Cancel.
+  - name: cancelExpiresAt
+    value: ""
+    description: Set by quests/Publish Quest to Cancel.

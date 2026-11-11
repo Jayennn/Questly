@@ -213,7 +213,8 @@ def approve_application(
         ).update(status=ApplicationStatus.REJECTED, decided_at=now)
 
         quest.status = QuestStatus.ACCEPTED
-        quest.save(update_fields=["status", "updated_at"])
+        quest.accepted_at = now
+        quest.save(update_fields=["status", "accepted_at", "updated_at"])
 
         return DecisionResult(
             application=application,

@@ -1,0 +1,48 @@
+info:
+  name: Start Work
+  type: http
+  seq: 13
+
+http:
+  method: POST
+  url: "{{baseUrl}}/api/quests/{{questId}}/start/"
+  auth:
+    type: bearer
+    token: "{{applicantTwoToken}}"
+
+runtime:
+  scripts:
+    - type: tests
+      code: |-
+        test("returns 200", function () {
+          expect(res.getStatus()).to.equal(200);
+        });
+        test("the quest is in progress and the start time is recorded", function () {
+          const quest = res.getBody().data.quest;
+          expect(quest.status).to.equal("in_progress");
+          expect(quest.started_at).to.be.a("string");
+        });
+
+docs: |-
+  Start work (`POST /api/quests/{id}/start/`). Only the accepted Adventurer.
+
+  Runs as the applicant accepted by `quests/Approve Applicant`.
+
+  THE START WINDOW IS `start_by` PLUS A GRACE PERIOD, not `start_by` exactly:
+  the Quest Giver's start time plus `ASSIGNMENT_START_GRACE_HOURS` (2 by
+  default). Starting after that answers 409 and the assignment is expected to
+  time out — the worker that does the timing out does not exist in this build,
+  so a quest can currently sit past its window until somebody acts on it.
+
+  Errors: 401 unauthenticated; 404 not the assigned Adventurer (a previous
+  applicant is told the quest does not exist, so the assignment is not
+  disclosed); 409 the quest is not `accepted`, or the start window has closed.
+
+  Expected: 200 with the quest at `in_progress`.
+
+settings:
+  encodeUrl: true
+  timeout: 0
+  followRedirects: true
+  maxRedirects: 5
+  forwardAuthorizationHeader: false

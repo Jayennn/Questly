@@ -210,6 +210,16 @@ CORS_ALLOWED_ORIGINS = [
 # The app sends its JWT in a header, not a cookie, so credentials stay off.
 CORS_ALLOW_CREDENTIALS = False
 
+# Quest timing
+#
+# A Quest Giver names `start_by` per quest; the Adventurer may start until that
+# time plus this grace period, after which the assignment times out. The window
+# lives in settings rather than in the service so the value can change without a
+# code edit, and so the future timeout worker and the start endpoint read the
+# same number.
+
+ASSIGNMENT_START_GRACE_HOURS = 2
+
 # JSON Web Tokens
 # https://django-rest-framework-simplejwt.readthedocs.io/
 
