@@ -1,0 +1,66 @@
+info:
+  name: Read My Statement
+  type: http
+  seq: 2
+
+http:
+  method: GET
+  url: "{{baseUrl}}/api/wallet/transactions/"
+  auth:
+    type: bearer
+    token: "{{accessToken}}"
+
+runtime:
+  scripts:
+    - type: tests
+      code: |-
+        test("returns 200", function () {
+          expect(res.getStatus()).to.equal(200);
+        });
+        test("the envelope reports the count and the page", function () {
+          const data = res.getBody().data;
+          expect(data.count).to.be.a("number");
+          expect(data.results).to.be.an("array");
+        });
+        test("every row carries a running balance", function () {
+          for (const row of res.getBody().data.results) {
+            expect(row.balance_after).to.be.a("string");
+            expect(row.seq).to.be.a("number");
+          }
+        });
+
+docs: |-
+  The ledger statement (`GET /api/wallet/transactions/`). Authenticated.
+
+  Every row is one ledger entry: `direction` is `debit` or `credit`, `amount` is
+  always positive, and `signed_amount` carries the sign. `balance_after` is the
+  balance once that entry was posted, so the newest row equals what
+  `GET /api/wallet/` reports — a reader can reconcile the statement by eye.
+
+  `seq` is a monotonic integer across the whole ledger, so it is a usable
+  watermark: a client can ask for everything after a number it has already seen.
+
+  AN EMPTY LIST IS NORMAL. Nothing credits a wallet in this build except
+  `manage.py credit_wallet`, because there is no payment gateway yet:
+
+  ```bash
+  cd backend && direnv exec . .venv/bin/python manage.py credit_wallet \
+      alex@questly.app 50000 --reference invoice-1
+  ```
+
+  Reusing a `--reference` credits nothing a second time.
+
+  | Param | Meaning |
+  |---|---|
+  | `page` | 1-based, default 1 |
+  | `page_size` | default 20, capped at 100 |
+
+  Expected: 200 with `count`, `page`, `page_size`, `results`.
+  Errors: 401 unauthenticated; 404 a page past the end.
+
+settings:
+  encodeUrl: true
+  timeout: 0
+  followRedirects: true
+  maxRedirects: 5
+  forwardAuthorizationHeader: false

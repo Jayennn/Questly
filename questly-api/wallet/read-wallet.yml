@@ -1,0 +1,55 @@
+info:
+  name: Read My Wallet
+  type: http
+  seq: 1
+  tags:
+    - smoke
+
+http:
+  method: GET
+  url: "{{baseUrl}}/api/wallet/"
+  auth:
+    type: bearer
+    token: "{{accessToken}}"
+
+runtime:
+  scripts:
+    - type: tests
+      code: |-
+        test("returns 200", function () {
+          expect(res.getStatus()).to.equal(200);
+        });
+        test("the balance is a decimal string, not a JSON number", function () {
+          const data = res.getBody().data;
+          expect(data.available_balance).to.be.a("string");
+          expect(data.currency).to.equal("IDR");
+        });
+        test("held funds are reported even though escrow does not exist yet", function () {
+          expect(res.getBody().data.held_balance).to.equal("0.00");
+        });
+
+docs: |-
+  The caller's balance (`GET /api/wallet/`). Authenticated.
+
+  THE BALANCE IS DERIVED, NOT STORED. There is no balance column anywhere: the
+  number is the sum of ledger entries against the caller's account, which is why
+  `ledger_range` is returned with it — it names the entries the number came from.
+
+  Amounts are strings. A JSON number would let a client round a rupiah figure
+  differently from the ledger, and the two would then disagree.
+
+  `held_balance` is always `0.00` today because escrow does not exist. It is
+  present so a client does not have to change shape when it does.
+
+  A new account answers `0.00` rather than 404: the wallet is created on first
+  read.
+
+  Expected: 200 with `available_balance`, `held_balance`, `total_balance`,
+  `currency` and `ledger_range`.
+
+settings:
+  encodeUrl: true
+  timeout: 0
+  followRedirects: true
+  maxRedirects: 5
+  forwardAuthorizationHeader: false
