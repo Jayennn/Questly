@@ -12,6 +12,7 @@ https://docs.djangoproject.com/en/6.1/ref/settings/
 
 import os
 from datetime import timedelta
+from decimal import Decimal
 from pathlib import Path
 
 from django.core.exceptions import ImproperlyConfigured
@@ -225,6 +226,48 @@ ASSIGNMENT_START_GRACE_HOURS = 2
 # but read from settings so the release calculation cannot hard-code it in one
 # place and drift from another.
 COMMISSION_RATE = 0.10
+
+# Payment gateway (Xendit)
+#
+# Money enters a wallet only after the gateway confirms a settled payment, never
+# when the client asks. These values are the credentials for that call and for
+# verifying the callback that follows it.
+#
+# `XENDIT_MODE` exists so that running against the sandbox is the default and
+# going live is a decision rather than an accident: a live key with MODE=test is
+# refused at startup, because in that combination a demo run would move real
+# money. Both directions of the mismatch are refused, so neither can be a typo
+# that costs a customer their balance.
+
+XENDIT_MODE = os.environ.get("XENDIT_MODE", "test").strip().lower()
+XENDIT_SECRET_KEY = os.environ.get("XENDIT_SECRET_KEY", "").strip()
+XENDIT_WEBHOOK_TOKEN = os.environ.get("XENDIT_WEBHOOK_TOKEN", "").strip()
+XENDIT_API_URL = os.environ.get("XENDIT_API_URL", "https://api.xendit.co").rstrip("/")
+
+# How long a top-up stays payable. Xendit's default is 24 hours; an hour keeps a
+# forgotten pending top-up from sitting in the statement for a day.
+XENDIT_INVOICE_TTL_SECONDS = int(os.environ.get("XENDIT_INVOICE_TTL_SECONDS", "3600"))
+
+# Bounds on one top-up. Not a gateway limit: a product decision, so a fat finger
+# typing an extra zero is refused before an invoice is created.
+TOP_UP_MIN_AMOUNT = Decimal(os.environ.get("TOP_UP_MIN_AMOUNT", "10000"))
+TOP_UP_MAX_AMOUNT = Decimal(os.environ.get("TOP_UP_MAX_AMOUNT", "10000000"))
+
+if XENDIT_SECRET_KEY:
+    _development_key = XENDIT_SECRET_KEY.startswith("xnd_development_")
+    if XENDIT_MODE == "test" and not _development_key:
+        raise ImproperlyConfigured(
+            "XENDIT_MODE is 'test' but XENDIT_SECRET_KEY is not a development "
+            "key. Refusing to start: a live key in test mode charges real money. "
+            "Set XENDIT_MODE=live if that is genuinely intended."
+        )
+    if XENDIT_MODE == "live" and _development_key:
+        raise ImproperlyConfigured(
+            "XENDIT_MODE is 'live' but XENDIT_SECRET_KEY is a development key. "
+            "Refusing to start: live mode would silently do nothing."
+        )
+elif XENDIT_MODE == "live":
+    raise ImproperlyConfigured("XENDIT_MODE is 'live' but XENDIT_SECRET_KEY is unset.")
 
 # JSON Web Tokens
 # https://django-rest-framework-simplejwt.readthedocs.io/

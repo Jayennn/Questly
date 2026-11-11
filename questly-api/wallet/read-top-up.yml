@@ -1,0 +1,50 @@
+info:
+  name: Read Top-Up
+  type: http
+  seq: 4
+  tags:
+    - smoke
+
+http:
+  method: GET
+  url: "{{baseUrl}}/api/wallet/top-ups/{{topUpId}}/"
+  auth:
+    type: bearer
+    token: "{{verifiedAccessToken}}"
+
+runtime:
+  scripts:
+    - type: tests
+      code: |-
+        test("returns 200", function () {
+          expect(res.getStatus()).to.equal(200);
+        });
+        test("it is the top-up that was created", function () {
+          expect(res.getBody().data.id).to.equal(bru.getVar("topUpId"));
+        });
+        test("unpaid, because the sandbox payment was never completed", function () {
+          // The collection does not pay the invoice: it stops at a pending
+          // top-up, which is the state a client polls.
+          expect(res.getBody().data.status).to.equal("pending");
+          expect(res.getBody().data.paid_amount).to.equal(null);
+        });
+
+docs: |-
+  The status of one top-up (`GET /api/wallet/top-ups/{id}/`). Authenticated.
+
+  The app polls this after sending the user to the gateway's page. It is the only
+  way the client learns the outcome, because the payment happened elsewhere.
+
+  Someone else's top-up answers **404**, not 403: whether an id exists is not
+  something a stranger needs to learn.
+
+  Expected: 200 with the same shape as the create response, plus `paid_amount`,
+  `paid_at` and `payment_channel` once settled.
+  Errors: 401 unauthenticated; 404 unknown or not the caller's.
+
+settings:
+  encodeUrl: true
+  timeout: 0
+  followRedirects: true
+  maxRedirects: 5
+  forwardAuthorizationHeader: false

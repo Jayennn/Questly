@@ -1,7 +1,7 @@
 import { useMutation, useQuery, useQueryClient } from "@tanstack/react-query";
 
 import { request } from "./api";
-import type { QuestPage, User } from "./types";
+import type { QuestPage, TopUp, User, Wallet } from "./types";
 
 /**
  * Server state, one hook per read or write.
@@ -12,6 +12,8 @@ import type { QuestPage, User } from "./types";
 
 export const queryKeys = {
   me: ["users", "me"] as const,
+  wallet: ["wallet"] as const,
+  topUp: (id: string) => ["wallet", "top-ups", id] as const,
   myQuests: ["quests", "mine"] as const,
   guild: (latitude: number, longitude: number) =>
     ["quests", "guild", latitude, longitude] as const,
@@ -75,6 +77,68 @@ export function useUpdateProfile() {
       // The response is the updated profile, so it can replace the cache entry
       // directly instead of triggering a second read.
       queryClient.setQueryData(queryKeys.me, user);
+    },
+  });
+}
+
+/**
+ * The caller's balance, derived from the ledger server-side.
+ *
+ * `held_balance` is money committed to quests that have not finished, so the
+ * card shows `available_balance`: the figure a user can actually spend.
+ */
+export function useWallet() {
+  return useQuery({
+    queryKey: queryKeys.wallet,
+    queryFn: () => request<Wallet>("/api/wallet/"),
+    staleTime: 15_000,
+  });
+}
+
+/**
+ * Ask for a payable invoice.
+ *
+ * The response is not money: it is a page to open. The balance changes only when
+ * the gateway calls the backend back, which is why nothing here touches the
+ * wallet cache optimistically — a top-up shown as credited before it settled
+ * would be a lie the user could act on.
+ */
+export function useCreateTopUp() {
+  return useMutation({
+    mutationFn: (amount: number) =>
+      request<TopUp>("/api/wallet/top-ups/", {
+        method: "POST",
+        body: { amount },
+      }),
+  });
+}
+
+/**
+ * Poll one top-up until it settles.
+ *
+ * Polling rather than a socket: the only event is "paid", it arrives within
+ * seconds of the user finishing on the gateway's page, and a query that stops
+ * itself costs far less than a connection to keep alive.
+ */
+export function useTopUpStatus(id: string | null) {
+  const queryClient = useQueryClient();
+
+  return useQuery({
+    queryKey: queryKeys.topUp(id ?? ""),
+    queryFn: async () => {
+      const topUp = await request<TopUp>(`/api/wallet/top-ups/${id}/`);
+      if (topUp.status === "paid") {
+        // The balance changed on the server; the cached one is now wrong.
+        void queryClient.invalidateQueries({ queryKey: queryKeys.wallet });
+      }
+      return topUp;
+    },
+    enabled: id !== null,
+    // Stop once the outcome is known: `paid`, `expired` and `failed` are all
+    // terminal, and continuing to poll a settled top-up is pure waste.
+    refetchInterval: (query) => {
+      const status = query.state.data?.status;
+      return status === undefined || status === "pending" ? 2000 : false;
     },
   });
 }

@@ -5,7 +5,7 @@ info:
 
 http:
   method: GET
-  url: "{{baseUrl}}/api/users/?page=1&page_size=20"
+  url: "{{baseUrl}}/api/users/?page=1&page_size=100"
   auth:
     type: bearer
     token: "{{accessToken}}"
@@ -21,7 +21,11 @@ runtime:
           const data = res.getBody().data;
           expect(data.count).to.be.a("number");
           expect(data.page).to.equal(1);
-          expect(data.page_size).to.equal(20);
+          // The list is ordered oldest-first, so a long-lived dev database puts
+          // this run's accounts on a later page. Asking for the maximum page
+          // keeps the assertion about *membership* rather than about how many
+          // accounts happen to exist.
+          expect(data.page_size).to.equal(100);
           expect(data.results).to.be.an("array");
         });
         test("the caller and the second account are both present", function () {

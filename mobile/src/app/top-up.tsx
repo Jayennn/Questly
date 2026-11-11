@@ -1,8 +1,14 @@
 import { Fonts } from "@/constants/theme";
+import { describeError } from "@/lib/api";
+import { formatRupiah } from "@/lib/format";
+import { useCreateTopUp } from "@/lib/queries";
+import type { TopUp } from "@/lib/types";
 import { LinearGradient } from "expo-linear-gradient";
+import * as Linking from "expo-linking";
 import { router } from "expo-router";
 import { useState } from "react";
 import {
+  ActivityIndicator,
   KeyboardAvoidingView,
   Platform,
   Pressable,
@@ -16,23 +22,48 @@ import { SafeAreaView } from "react-native-safe-area-context";
 
 const QUICK_AMOUNTS = [15000, 25000, 50000];
 
+/** The backend's floor and ceiling, mirrored so the button disables before a request. */
+const MIN_AMOUNT = 10_000;
+const MAX_AMOUNT = 10_000_000;
+
+/**
+ * Top up the wallet.
+ *
+ * The screen does not take a payment. It asks the backend for an invoice, opens
+ * the gateway's hosted page for the actual card or e-wallet entry, and then
+ * hands off to `/top-up-status` which polls until the gateway confirms.
+ *
+ * That shape is deliberate: card details never pass through this app, and the
+ * balance changes only when the gateway tells the backend the money arrived.
+ * Anything the screen showed before that would be a number the user could spend
+ * and the ledger did not have.
+ */
 export default function TopUpScreen() {
   const [amount, setAmount] = useState<string>("");
+  const createTopUp = useCreateTopUp();
 
   const numericAmount = parseInt(amount.replace(/\D/g, ""), 10) || 0;
+  const isInRange = numericAmount >= MIN_AMOUNT && numericAmount <= MAX_AMOUNT;
 
-  const formatRupiah = (val: number) => {
-    return new Intl.NumberFormat("id-ID").format(val);
-  };
-
-  const handleQuickSelect = (val: number) => {
-    setAmount(val.toString());
+  const handleQuickSelect = (value: number) => {
+    setAmount(value.toString());
   };
 
   const handlePay = () => {
-    router.push({
-      pathname: "/qris",
-      params: { amount: numericAmount || 15000 },
+    if (!isInRange || createTopUp.isPending) {
+      return;
+    }
+
+    createTopUp.mutate(numericAmount, {
+      onSuccess: (topUp: TopUp) => {
+        // Opening the gateway page before navigating means the user lands on a
+        // status screen that is already explaining where they just came from.
+        void Linking.openURL(topUp.checkout_url);
+        router.push({
+          pathname: "/top-up-status",
+          params: { id: topUp.id },
+        });
+      },
     });
   };
 
@@ -48,7 +79,6 @@ export default function TopUpScreen() {
           showsVerticalScrollIndicator={false}
           keyboardShouldPersistTaps="handled"
         >
-          {/* Header */}
           <View style={styles.header}>
             <Pressable
               style={styles.backButton}
@@ -60,56 +90,59 @@ export default function TopUpScreen() {
             <Text style={styles.headerTitle}>Top Up Saldo</Text>
           </View>
 
-          {/* Center Amount Display / Input */}
           <View style={styles.centerSection}>
             <TextInput
               style={styles.amountInput}
               keyboardType="numeric"
-              placeholder="Min. Rp10,000"
+              placeholder="Min. Rp10.000"
               placeholderTextColor="rgba(30, 30, 30, 0.4)"
-              value={
-                numericAmount > 0 ? `Rp${formatRupiah(numericAmount)}` : ""
-              }
+              value={numericAmount > 0 ? `Rp${formatRupiah(numericAmount).slice(3)}` : ""}
               onChangeText={(text) => {
-                const cleaned = text.replace(/\D/g, "");
-                setAmount(cleaned);
+                setAmount(text.replace(/\D/g, ""));
               }}
               textAlign="center"
               autoFocus
             />
+            <Text style={styles.hint}>
+              {numericAmount > 0 && numericAmount < MIN_AMOUNT
+                ? `Minimum ${formatRupiah(MIN_AMOUNT)}`
+                : numericAmount > MAX_AMOUNT
+                  ? `Maximum ${formatRupiah(MAX_AMOUNT)}`
+                  : "You will finish the payment in your bank or e-wallet app."}
+            </Text>
           </View>
 
-          {/* Bottom Actions: Quick Pills + Bayar Sekarang Button */}
           <View style={styles.bottomSection}>
-            {/* Quick Nominal Pills */}
             <View style={styles.pillsRow}>
-              {QUICK_AMOUNTS.map((val) => {
-                const isSelected = numericAmount === val;
+              {QUICK_AMOUNTS.map((value) => {
+                const isSelected = numericAmount === value;
                 return (
                   <Pressable
-                    key={val}
+                    key={value}
                     style={[styles.pill, isSelected && styles.pillActive]}
-                    onPress={() => handleQuickSelect(val)}
+                    onPress={() => handleQuickSelect(value)}
                   >
                     <Text
-                      style={[
-                        styles.pillText,
-                        isSelected && styles.pillTextActive,
-                      ]}
+                      style={[styles.pillText, isSelected && styles.pillTextActive]}
                     >
-                      Rp{formatRupiah(val)}
+                      {formatRupiah(value)}
                     </Text>
                   </Pressable>
                 );
               })}
             </View>
 
-            {/* CTA Button: Bayar Sekarang */}
+            {createTopUp.isError ? (
+              <Text style={styles.error}>{describeError(createTopUp.error)}</Text>
+            ) : null}
+
             <Pressable
               onPress={handlePay}
+              disabled={!isInRange || createTopUp.isPending}
               style={({ pressed }) => [
                 styles.buttonWrapper,
                 pressed && { opacity: 0.9 },
+                (!isInRange || createTopUp.isPending) && { opacity: 0.5 },
               ]}
             >
               <LinearGradient
@@ -119,7 +152,11 @@ export default function TopUpScreen() {
                 style={styles.gradientButton}
               >
                 <View style={styles.innerShadow} pointerEvents="none" />
-                <Text style={styles.buttonText}>Bayar Sekarang</Text>
+                {createTopUp.isPending ? (
+                  <ActivityIndicator color="#ffffff" />
+                ) : (
+                  <Text style={styles.buttonText}>Bayar Sekarang</Text>
+                )}
               </LinearGradient>
             </Pressable>
           </View>
@@ -139,135 +176,106 @@ const styles = StyleSheet.create({
   },
   container: {
     flex: 1,
-    backgroundColor: "#ffffff",
   },
   contentContainer: {
     flexGrow: 1,
-    paddingHorizontal: 20,
-    paddingTop: 8,
-    paddingBottom: 32,
-    gap: 20,
-    justifyContent: "space-between",
+    paddingHorizontal: 24,
+    paddingBottom: 24,
   },
-  // Header
   header: {
-    width: "100%",
     flexDirection: "row",
     alignItems: "center",
-    gap: 14,
-    paddingVertical: 4,
+    paddingVertical: 16,
+    gap: 12,
   },
   backButton: {
-    width: 38,
-    height: 38,
-    borderRadius: 19,
-    backgroundColor: "#056DFF",
+    width: 32,
+    height: 32,
     alignItems: "center",
     justifyContent: "center",
   },
   backArrow: {
-    color: "#ffffff",
-    fontSize: 16,
-    fontWeight: "700",
-    fontFamily: Fonts?.sans,
+    fontSize: 22,
+    color: "#1e1e1e",
   },
   headerTitle: {
+    fontFamily: Fonts.sans,
+    fontWeight: "600",
+    fontSize: 18,
     color: "#1e1e1e",
-    fontSize: 20,
-    fontWeight: "500",
-    fontFamily: Fonts?.sans,
-    letterSpacing: -0.4,
-    lineHeight: 24,
   },
-  // Center input
   centerSection: {
     flex: 1,
     alignItems: "center",
     justifyContent: "center",
-    minHeight: 200,
+    gap: 12,
   },
   amountInput: {
-    width: "100%",
-    fontSize: 36,
-    fontWeight: "500",
+    fontFamily: Fonts.sans,
+    fontWeight: "700",
+    fontSize: 40,
     color: "#1e1e1e",
-    fontFamily: Fonts?.sans,
-    letterSpacing: -1.44,
-    lineHeight: 44,
-    textAlign: "center",
-  },
-  // Bottom Section
-  bottomSection: {
     width: "100%",
-    alignItems: "center",
-    gap: 10,
+    paddingVertical: 8,
+  },
+  hint: {
+    fontFamily: Fonts.sans,
+    fontSize: 13,
+    color: "#8e8e93",
+    textAlign: "center",
+    paddingHorizontal: 16,
+  },
+  bottomSection: {
+    gap: 16,
   },
   pillsRow: {
-    width: "100%",
     flexDirection: "row",
-    gap: 10,
-    paddingVertical: 4,
-    alignItems: "center",
-    justifyContent: "center",
+    gap: 8,
   },
   pill: {
     flex: 1,
-    paddingVertical: 6,
-    paddingHorizontal: 12,
-    borderRadius: 9999,
-    height: 24,
+    paddingVertical: 10,
+    borderRadius: 999,
     borderWidth: 1,
-    borderColor: "#399bfc",
-    backgroundColor: "#ffffff",
+    borderColor: "#ededed",
     alignItems: "center",
-    justifyContent: "center",
   },
   pillActive: {
     backgroundColor: "#056DFF",
     borderColor: "#056DFF",
   },
   pillText: {
-    color: "#000000",
-    fontSize: 12,
+    fontFamily: Fonts.sans,
     fontWeight: "500",
-    fontFamily: Fonts?.sans,
-    letterSpacing: -0.4,
-    lineHeight: 12,
-    textAlign: "center",
+    fontSize: 13,
+    color: "#1e1e1e",
   },
   pillTextActive: {
     color: "#ffffff",
+  },
+  error: {
+    fontFamily: Fonts.sans,
+    fontSize: 13,
+    color: "#ff3b30",
+    textAlign: "center",
   },
   buttonWrapper: {
     width: "100%",
   },
   gradientButton: {
-    width: "100%",
-    height: 46,
+    height: 54,
     borderRadius: 999,
-    borderWidth: 1,
-    borderColor: "#045EDE",
     alignItems: "center",
     justifyContent: "center",
-    paddingVertical: 14,
-    paddingHorizontal: 24,
     overflow: "hidden",
   },
   innerShadow: {
-    position: "absolute",
-    top: 0,
-    left: 0,
-    right: 0,
-    height: 2.3,
-    borderRadius: 999,
-    backgroundColor: "#619EFF",
+    ...StyleSheet.absoluteFill,
   },
   buttonText: {
+    fontFamily: Fonts.sans,
+    fontWeight: "600",
+    fontSize: 16,
     color: "#ffffff",
-    fontSize: 14,
-    fontWeight: "500",
-    fontFamily: Fonts?.sans,
-    letterSpacing: -0.56,
-    lineHeight: 22,
   },
 });
