@@ -8,7 +8,6 @@ from typing import Any, cast
 
 from django.contrib.auth.hashers import make_password
 from django.http import HttpResponse
-from django.test import TestCase
 from django.utils import timezone
 from rest_framework.test import APIClient
 
@@ -16,6 +15,7 @@ from apps.quests.enums import QuestCategory
 from apps.quests.models import Quest
 from apps.users.enums import VerificationStatus
 from apps.users.models import User
+from config.testing import ThrottleIsolatedTestCase
 
 PASSWORD = "Password123!"
 _SEQUENCE = count(1)
@@ -93,7 +93,7 @@ def publish_body(**overrides: Any) -> dict[str, Any]:
     return body
 
 
-class QuestApiMixin(TestCase):
+class QuestApiMixin(ThrottleIsolatedTestCase):
     """rest_framework ships no type stubs, so the client methods are cast."""
 
     api: APIClient

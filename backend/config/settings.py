@@ -42,9 +42,35 @@ if not SECRET_KEY:
     )
 
 # SECURITY WARNING: don't run with debug turned on in production!
-DEBUG = True
+#
+# Read from the environment, and defaulting to **off**: a debug page prints the
+# settings on any 500, including SECRET_KEY and XENDIT_SECRET_KEY, so the safe
+# value is the one you get by forgetting to set anything. Development opts in
+# with DJANGO_DEBUG=true in `.env`.
+DEBUG = os.environ.get("DJANGO_DEBUG", "false").strip().lower() in (
+    "1",
+    "true",
+    "yes",
+    "on",
+)
 
-ALLOWED_HOSTS = ["*"]
+# Hosts the API will answer for.
+#
+# A wildcard here lets anyone point a domain at the server and have Django accept
+# it, which defeats the host check rather than configuring it. The default covers
+# local development; deployment sets DJANGO_ALLOWED_HOSTS to the real hostnames.
+#
+# Django refuses to start with an empty list and DEBUG off, which is the intended
+# behaviour: a deployment that forgot to set hosts should fail loudly rather than
+# accept every Host header.
+ALLOWED_HOSTS = [
+    host
+    for host in os.environ.get(
+        "DJANGO_ALLOWED_HOSTS",
+        "localhost,127.0.0.1,[::1],testserver",
+    ).split(",")
+    if host.strip()
+]
 
 
 # Application definition
@@ -190,6 +216,33 @@ REST_FRAMEWORK = {
     # DRF's own auth errors answer {"detail": ...} before any view runs; this
     # handler folds them into the same envelope the views use.
     "EXCEPTION_HANDLER": "config.exceptions.envelope_exception_handler",
+    # Rate limits, per scope. Opt-in per view rather than a global default: a
+    # blanket limit punishes the cheap reads that make the app feel responsive,
+    # while the endpoints that cost money or reach an external service are the
+    # ones that need a ceiling.
+    "DEFAULT_THROTTLE_CLASSES": [
+        "rest_framework.throttling.ScopedRateThrottle",
+    ],
+    # The numbers are product decisions, not gateway limits. They are set to
+    # survive a developer running the API collection repeatedly, which logs in
+    # about six times per run; a limit that trips on ordinary work is one people
+    # disable, and a disabled limit protects nothing.
+    "DEFAULT_THROTTLE_RATES": {
+        # Each call creates a real invoice at the payment gateway. A loop here
+        # burns the gateway's rate limit and pollutes the merchant dashboard,
+        # and in live mode it is a way to probe the account.
+        "top-up": "30/hour",
+        # Xendit retries a callback six times, and a burst is legitimate; the
+        # ceiling exists so an unauthenticated endpoint cannot be flooded.
+        "webhook": "240/min",
+        # Login is the credential-guessing surface. Keyed by IP for an
+        # unauthenticated caller, which is why it cannot be tighter: a shared
+        # address (office, carrier NAT) would lock out everyone at once. A
+        # per-account lockout is the right complement and does not exist yet.
+        "login": "20/min",
+        # Registration writes a row per call.
+        "register": "5/hour",
+    },
 }
 
 # Cross-origin requests

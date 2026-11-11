@@ -16,7 +16,7 @@ the API creates cannot reach it.
 | `User` has no `role`, `is_staff`, or `is_superuser` field | `apps/users/models.py` |
 | `AUTH_USER_MODEL` is unset, so `auth.User` is the only admin principal | `config/settings.py` |
 | `admin.site.register(User)` exposes the table, but `/admin/` login uses `auth.User` | `apps/users/admin.py` |
-| `GET /api/users/` returns email and phone to **any** authenticated account | `apps/users/views.py` |
+| ~~`GET /api/users/` returns email and phone to any authenticated account~~ — **fixed**: the list now serialises the public shape only | `apps/users/views.py` |
 | `verification_status` exists with no submission, document, reviewer, or queue behind it | `apps/users/enums.py` |
 | `account_status` exists with no endpoint that sets it | `apps/users/views.py` |
 | No admin client in this repo (only `backend/`, `mobile/`, `questly-api/`) | repository root |
@@ -51,10 +51,11 @@ the API creates cannot reach it.
    Verification review is the one the product needs first; suspension is a single
    field write.
 
-4. **Should `GET /api/users/` become admin-only?** It currently returns every
-   account's email and phone to any logged-in user. Making it admin-only is a
-   breaking change for any client already calling it — including the mobile app
-   if it starts using it.
+4. **Should `GET /api/users/` become admin-only?** The PII leak is fixed — the
+   list returns only the public shape. What remains is that the `verification_status`
+   and `account_status` filters let a caller infer moderation state from which
+   accounts appear. Closing that needs an admin principal, not a serializer
+   change, so it stays open until decision 1 is settled.
 
 5. **Django admin or a separate SPA?** The design contract specifies a React +
    Vite SPA for the demo. Django admin would cover the same operations in

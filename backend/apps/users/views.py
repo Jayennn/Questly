@@ -24,6 +24,7 @@ from apps.users.serializers import (
 )
 from config.errors import ServiceError
 from config.responses import serviceErrorResponse, successResponse
+from config.throttling import throttled
 
 
 @api_view(["GET", "PUT", "PATCH"])
@@ -66,7 +67,12 @@ def index(request: Request) -> Response:
             "count": page.total,
             "page": page.page,
             "page_size": page.page_size,
-            "results": ProfileSerializer(page.users, many=True).data,
+            # `PublicProfileSerializer`, not `ProfileSerializer`: the list is
+            # reachable by any authenticated account, and the full shape carries
+            # email and phone number. Serialising the whole table that way made
+            # every logged-in user able to harvest every other user's contacts
+            # by paging through it.
+            "results": PublicProfileSerializer(page.users, many=True).data,
         },
     )
 
@@ -86,6 +92,7 @@ def public_profile(request: Request, user_id: uuid.UUID) -> Response:
     )
 
 
+@throttled("register")
 @api_view(["POST"])
 @authentication_classes([])
 def register(request: Request) -> Response:
@@ -101,6 +108,7 @@ def register(request: Request) -> Response:
     )
 
 
+@throttled("login")
 @api_view(["POST"])
 @authentication_classes([])
 def login(request: Request) -> Response:
