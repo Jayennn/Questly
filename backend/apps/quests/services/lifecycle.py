@@ -21,6 +21,7 @@ from django.utils import timezone
 from apps.quests.enums import ApplicationStatus, QuestStatus
 from apps.quests.models import Quest, QuestApplication
 from apps.users.models import User
+from apps.wallet.services import escrow
 from config.errors import ServiceError
 
 MAX_CANCELLATION_REASON = 300
@@ -104,6 +105,23 @@ def confirm_completion(giver: User, quest_id: uuid.UUID) -> LifecycleResult:
         if quest.status != QuestStatus.COMPLETED:
             raise ServiceError("This quest is not awaiting confirmation", 409)
 
+        # The Adventurer is whoever holds the accepted application. A quest can
+        # only be confirmed from `completed`, which is only reachable after an
+        # acceptance, so this cannot be missing.
+        application = (
+            QuestApplication.objects.filter(
+                quest=quest, status=ApplicationStatus.ACCEPTED
+            )
+            .select_related("adventurer")
+            .first()
+        )
+        if application is None:
+            raise ServiceError("This quest has no accepted adventurer", 409)
+
+        # Release first: if it fails, the quest stays `completed` and the Quest
+        # Giver can try again, rather than being marked paid with money stuck.
+        escrow.release_escrow(quest, application.adventurer)
+
         quest.status = QuestStatus.PAID
         quest.paid_at = timezone.now()
         quest.save(update_fields=["status", "paid_at", "updated_at"])
@@ -144,6 +162,10 @@ def cancel_quest(
         closed = QuestApplication.objects.filter(
             quest=quest, status=ApplicationStatus.APPLIED
         ).update(status=ApplicationStatus.CANCELLED_BY_GIVER, decided_at=now)
+
+        # Refund before the status change for the same reason as release: a
+        # quest marked cancelled whose money stayed held would be a leak.
+        escrow.refund_escrow(quest, giver)
 
         quest.status = QuestStatus.CANCELLED
         quest.cancelled_at = now
@@ -245,6 +267,8 @@ def expire_quests(now: datetime | None = None) -> list[Quest]:
             QuestApplication.objects.filter(
                 quest=quest, status=ApplicationStatus.ACCEPTED
             ).update(status=ApplicationStatus.EXPIRED, decided_at=moment)
+
+            escrow.refund_escrow(quest, quest.quest_giver)
 
             quest.status = QuestStatus.EXPIRED
             quest.save(update_fields=["status", "updated_at"])

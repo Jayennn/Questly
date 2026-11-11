@@ -8,7 +8,7 @@ http:
   url: "{{baseUrl}}/api/wallet/transactions/"
   auth:
     type: bearer
-    token: "{{accessToken}}"
+    token: "{{verifiedAccessToken}}"
 
 runtime:
   scripts:
@@ -21,6 +21,14 @@ runtime:
           const data = res.getBody().data;
           expect(data.count).to.be.a("number");
           expect(data.results).to.be.an("array");
+        });
+        test("the ledger records both holds and both settlements", function () {
+          const events = res.getBody().data.results.map((row) => row.event_type);
+          // Two quests were published in this run: one confirmed (released from
+          // the escrow account, so the giver is not a party to that posting) and
+          // one cancelled (refunded to the giver).
+          expect(events).to.include("escrow_hold");
+          expect(events).to.include("escrow_refund");
         });
         test("every row carries a running balance", function () {
           for (const row of res.getBody().data.results) {
@@ -37,18 +45,17 @@ docs: |-
   balance once that entry was posted, so the newest row equals what
   `GET /api/wallet/` reports — a reader can reconcile the statement by eye.
 
+  By the time this runs, the verified account has been through the whole
+  lifecycle, so the statement contains its side of every posting: two
+  `escrow_hold` debits when the quests were published, and an `escrow_refund`
+  credit when the second one was cancelled.
+
+  `escrow_release` does not appear here: releasing debits the quest's escrow
+  account and credits the Adventurer and the platform, so the Quest Giver is not
+  a party to that transaction.
+
   `seq` is a monotonic integer across the whole ledger, so it is a usable
   watermark: a client can ask for everything after a number it has already seen.
-
-  AN EMPTY LIST IS NORMAL. Nothing credits a wallet in this build except
-  `manage.py credit_wallet`, because there is no payment gateway yet:
-
-  ```bash
-  cd backend && direnv exec . .venv/bin/python manage.py credit_wallet \
-      alex@questly.app 50000 --reference invoice-1
-  ```
-
-  Reusing a `--reference` credits nothing a second time.
 
   | Param | Meaning |
   |---|---|

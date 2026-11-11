@@ -12,13 +12,20 @@ from rest_framework.test import APIClient
 
 from apps.quests.enums import ApplicationStatus, QuestStatus
 from apps.quests.models import Quest, QuestApplication
+from apps.wallet.services import hold_for_quest
 
-from .helpers import QuestApiMixin, make_quest, make_user, publish_body
+from .helpers import QuestApiMixin, fund, make_quest, make_user, publish_body
 
 
 def accepted_quest(giver, adventurer):
-    """A quest with one accepted application, ready to start."""
+    """A quest with one accepted application, ready to start.
+
+    Funds the giver and takes the escrow hold, because confirmation releases
+    escrow and a quest with no hold cannot be paid.
+    """
+    fund(giver)
     quest = make_quest(giver)
+    hold_for_quest(giver, quest)
     application = QuestApplication.objects.create(
         quest=quest,
         adventurer=adventurer,
@@ -261,6 +268,7 @@ class FullLifecycleTests(QuestApiMixin):
 
         giver = make_user()
         adventurer = make_user()
+        fund(giver)
 
         self.authenticate(giver)
         # The adventurer is level 1, and publish_body defaults to requiring 2.

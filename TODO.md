@@ -80,30 +80,27 @@ Escrow needed three triggers and all three now exist:
 
 What is missing is everything between the trigger and the money:
 
-- ~~**No ledger.**~~ Done: `apps/wallet` has double-entry accounts, transactions
-  and entries, with a derived balance and a statement. Credits exist
-  (`manage.py credit_wallet`); **debits do not** — nothing posts an escrow hold,
-  a release or a refund yet.
-- **`paid` moves no money.** It records that the Quest Giver accepted the work.
-  The 10 percent commission and the Adventurer's credit attach to this
-  transition now that the ledger exists; they change what it does, not where it
-  is.
-- **No balance check at publish.** `POST /api/quests/` accepts any amount in
-  bounds because there is no balance to check it against, so the contract's
-  `402 INSUFFICIENT_BALANCE` has no path.
+- ~~**No ledger.**~~ Done.
+- ~~**`paid` moves no money.**~~ Done: confirming releases the escrow account
+  into the Adventurer's net and the platform's commission.
+- ~~**No balance check at publish.**~~ Done: publishing answers `402` when the
+  available balance does not cover the amount.
+- **No withdrawals.** Earned money can be spent on another quest but cannot leave
+  the system.
+- **No gateway.** Funds enter only through `manage.py credit_wallet`, which is
+  the stand-in for a settled top-up.
+- **No auto-release.** A `completed` quest waits for the Quest Giver; the 24-hour
+  worker does not exist.
 
 ### Decisions to settle before building it
 
-1. **Ledger shape.** The design set specifies double-entry: `LEDGER_ACCOUNT`,
-  `LEDGER_TRANSACTION`, `LEDGER_ENTRY`, with balances derived by aggregation
-  rather than stored. A single `balance` column is simpler and wrong — it cannot
-  express a hold, and an imbalance becomes invisible.
+1. ~~**Ledger shape.**~~ Settled: double-entry, balances derived. A `balance`
+  column cannot express a hold and hides an imbalance.
 2. **Where the commission goes.** A `PLATFORM_COMMISSION` account is specified.
   Whether it is one account or one per period matters for reporting, not for the
   MVP.
-3. **Top-up before gateway.** Crediting a wallet by an admin or seed action gets
-   the whole flow testable without an external dependency. Worth doing first
-   even though a gateway is planned.
+3. ~~**Top-up before gateway.**~~ Done: `manage.py credit_wallet` funds a wallet
+   with no external dependency, and the webhook will reuse the same posting.
 4. **Rounding.** Whole rupiah only; the 10 percent commission on an odd amount
   (say 25 001) must round in a stated direction, and the remainder must go
    somewhere rather than vanishing.

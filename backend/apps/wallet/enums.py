@@ -33,3 +33,16 @@ class EventType(models.TextChoices):
     WITHDRAWAL_RESERVE = "withdrawal_reserve"
     WITHDRAWAL_SETTLE = "withdrawal_settle"
     WITHDRAWAL_REVERSAL = "withdrawal_reversal"
+
+
+class EscrowStatus(models.TextChoices):
+    """Lifecycle of a quest's escrow hold.
+
+    `held` is the only non-terminal state: the money is out of the Quest Giver's
+    available balance and not yet anyone else's. `released` means it went to the
+    Adventurer and the platform; `refunded` means it went back.
+    """
+
+    HELD = "held"
+    RELEASED = "released"
+    REFUNDED = "refunded"
