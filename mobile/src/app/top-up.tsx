@@ -1,14 +1,15 @@
 import { Fonts } from "@/constants/theme";
 import { describeError } from "@/lib/api";
 import { formatRupiah } from "@/lib/format";
-import { useCreateTopUp } from "@/lib/queries";
+import { useCreateTopUp, useSimulateTopUp, useTopUpStatus } from "@/lib/queries";
 import type { TopUp } from "@/lib/types";
+import { Ionicons } from "@expo/vector-icons";
 import { LinearGradient } from "expo-linear-gradient";
-import * as Linking from "expo-linking";
 import { router } from "expo-router";
 import { useState } from "react";
 import {
   ActivityIndicator,
+  Image,
   KeyboardAvoidingView,
   Platform,
   Pressable,
@@ -29,43 +30,157 @@ const MAX_AMOUNT = 10_000_000;
 /**
  * Top up the wallet.
  *
- * The screen does not take a payment. It asks the backend for an invoice, opens
- * the gateway's hosted page for the actual card or e-wallet entry, and then
- * hands off to `/top-up-status` which polls until the gateway confirms.
+ * Two steps on one screen: pick an amount, then pay the QRIS code that appears.
+ * The code is drawn here rather than on a page the gateway hosts, because the
+ * whole point of QRIS is that the payer scans with the bank app already on their
+ * phone — sending them to a web page would mean the code they need to scan is
+ * behind a browser they have to switch away from.
  *
- * That shape is deliberate: card details never pass through this app, and the
- * balance changes only when the gateway tells the backend the money arrived.
- * Anything the screen showed before that would be a number the user could spend
- * and the ledger did not have.
+ * The screen never decides that money arrived. It asks for a code, shows it, and
+ * polls until the backend reports what the gateway said. A balance shown as
+ * credited before settlement would be a number the user could spend and the
+ * ledger did not have.
  */
 export default function TopUpScreen() {
   const [amount, setAmount] = useState<string>("");
+  const [created, setCreated] = useState<TopUp | null>(null);
   const createTopUp = useCreateTopUp();
+  const simulate = useSimulateTopUp();
 
   const numericAmount = parseInt(amount.replace(/\D/g, ""), 10) || 0;
   const isInRange = numericAmount >= MIN_AMOUNT && numericAmount <= MAX_AMOUNT;
 
-  const handleQuickSelect = (value: number) => {
-    setAmount(value.toString());
-  };
+  // Poll only while a code is on screen and still payable.
+  const { data: polled } = useTopUpStatus(
+    created && created.status === "pending" ? created.id : null,
+  );
+
+  // The polled row wins once it exists. Copied into state it would need an effect
+  // to sync — and an effect that writes state on every poll result is a render
+  // loop waiting to happen, because the value it writes is the value it reads.
+  const topUp = polled ?? created;
 
   const handlePay = () => {
     if (!isInRange || createTopUp.isPending) {
       return;
     }
 
-    createTopUp.mutate(numericAmount, {
-      onSuccess: (topUp: TopUp) => {
-        // Opening the gateway page before navigating means the user lands on a
-        // status screen that is already explaining where they just came from.
-        void Linking.openURL(topUp.checkout_url);
-        router.push({
-          pathname: "/top-up-status",
-          params: { id: topUp.id },
-        });
-      },
-    });
+    createTopUp.mutate(numericAmount, { onSuccess: setCreated });
   };
+
+  const reset = () => {
+    setCreated(null);
+    setAmount("");
+    createTopUp.reset();
+    simulate.reset();
+  };
+
+  if (topUp) {
+    return (
+      <SafeAreaView style={styles.safeArea} edges={["top", "bottom"]}>
+        <ScrollView
+          style={styles.container}
+          contentContainerStyle={styles.contentContainer}
+          showsVerticalScrollIndicator={false}
+        >
+          <View style={styles.header}>
+            <Pressable style={styles.backButton} onPress={reset} hitSlop={8}>
+              <Text style={styles.backArrow}>←</Text>
+            </Pressable>
+            <Text style={styles.headerTitle}>Pembayaran</Text>
+          </View>
+
+          <View style={styles.qrSection}>
+            <Text style={styles.amountLabel}>Total</Text>
+            <Text style={styles.amountValue}>
+              {formatRupiah(Number(topUp.amount))}
+            </Text>
+
+            {topUp.status === "paid" ? (
+              <View style={styles.paidBox}>
+                <Ionicons name="checkmark-circle" size={44} color="#34c759" />
+                <Text style={styles.paidTitle}>Top-up berhasil</Text>
+                <Text style={styles.paidBody}>
+                  Saldo sudah masuk ke dompet kamu.
+                </Text>
+              </View>
+            ) : topUp.status === "expired" || topUp.status === "failed" ? (
+              <View style={styles.paidBox}>
+                <Ionicons name="close-circle" size={44} color="#ff3b30" />
+                <Text style={styles.paidTitle}>
+                  {topUp.status === "expired" ? "Kode kedaluwarsa" : "Top-up gagal"}
+                </Text>
+                <Text style={styles.paidBody}>
+                  Tidak ada dana yang terpotong. Coba lagi dengan nominal baru.
+                </Text>
+              </View>
+            ) : (
+              <>
+                <View style={styles.qrFrame}>
+                  {topUp.qr_image ? (
+                    <Image
+                      source={{ uri: topUp.qr_image }}
+                      style={styles.qrImage}
+                      resizeMode="contain"
+                    />
+                  ) : (
+                    <ActivityIndicator color="#056DFF" />
+                  )}
+                </View>
+                <Text style={styles.channel}>QRIS · {topUp.channel_code}</Text>
+                <Text style={styles.qrHint}>
+                  Buka aplikasi bank atau e-wallet, pilih Scan QR, lalu arahkan ke
+                  kode di atas. Halaman ini diperbarui otomatis.
+                </Text>
+                <View style={styles.waiting}>
+                  <ActivityIndicator size="small" color="#056DFF" />
+                  <Text style={styles.waitingText}>Menunggu pembayaran</Text>
+                </View>
+              </>
+            )}
+          </View>
+
+          {topUp.status === "pending" ? (
+            <Pressable
+              onPress={() => simulate.mutate(topUp.id)}
+              disabled={simulate.isPending}
+              style={styles.devButton}
+            >
+              {simulate.isPending ? (
+                <ActivityIndicator color="#8e8e93" />
+              ) : (
+                <Text style={styles.devText}>
+                  Simulasikan pembayaran (sandbox)
+                </Text>
+              )}
+            </Pressable>
+          ) : null}
+
+          {simulate.isError ? (
+            <Text style={styles.error}>{describeError(simulate.error)}</Text>
+          ) : null}
+
+          <Pressable
+            onPress={() =>
+              topUp.status === "paid" ? router.replace("/(tabs)") : reset()
+            }
+            style={({ pressed }) => [styles.wrapper, pressed && { opacity: 0.9 }]}
+          >
+            <LinearGradient
+              colors={["#056DFF", "#3884FF"]}
+              start={{ x: 0, y: 1 }}
+              end={{ x: 0, y: 0 }}
+              style={styles.gradientButton}
+            >
+              <Text style={styles.buttonText}>
+                {topUp.status === "paid" ? "Kembali ke beranda" : "Ganti nominal"}
+              </Text>
+            </LinearGradient>
+          </Pressable>
+        </ScrollView>
+      </SafeAreaView>
+    );
+  }
 
   return (
     <SafeAreaView style={styles.safeArea} edges={["top", "bottom"]}>
@@ -96,7 +211,11 @@ export default function TopUpScreen() {
               keyboardType="numeric"
               placeholder="Min. Rp10.000"
               placeholderTextColor="rgba(30, 30, 30, 0.4)"
-              value={numericAmount > 0 ? `Rp${formatRupiah(numericAmount).slice(3)}` : ""}
+              value={
+                numericAmount > 0
+                  ? `Rp${formatRupiah(numericAmount).slice(3)}`
+                  : ""
+              }
               onChangeText={(text) => {
                 setAmount(text.replace(/\D/g, ""));
               }}
@@ -108,7 +227,7 @@ export default function TopUpScreen() {
                 ? `Minimum ${formatRupiah(MIN_AMOUNT)}`
                 : numericAmount > MAX_AMOUNT
                   ? `Maximum ${formatRupiah(MAX_AMOUNT)}`
-                  : "You will finish the payment in your bank or e-wallet app."}
+                  : "Bayar dengan QRIS dari aplikasi bank atau e-wallet mana pun."}
             </Text>
           </View>
 
@@ -120,10 +239,13 @@ export default function TopUpScreen() {
                   <Pressable
                     key={value}
                     style={[styles.pill, isSelected && styles.pillActive]}
-                    onPress={() => handleQuickSelect(value)}
+                    onPress={() => setAmount(value.toString())}
                   >
                     <Text
-                      style={[styles.pillText, isSelected && styles.pillTextActive]}
+                      style={[
+                        styles.pillText,
+                        isSelected && styles.pillTextActive,
+                      ]}
                     >
                       {formatRupiah(value)}
                     </Text>
@@ -140,7 +262,7 @@ export default function TopUpScreen() {
               onPress={handlePay}
               disabled={!isInRange || createTopUp.isPending}
               style={({ pressed }) => [
-                styles.buttonWrapper,
+                styles.wrapper,
                 pressed && { opacity: 0.9 },
                 (!isInRange || createTopUp.isPending) && { opacity: 0.5 },
               ]}
@@ -225,6 +347,94 @@ const styles = StyleSheet.create({
     textAlign: "center",
     paddingHorizontal: 16,
   },
+  qrSection: {
+    flex: 1,
+    alignItems: "center",
+    justifyContent: "center",
+    gap: 8,
+    paddingTop: 8,
+  },
+  amountLabel: {
+    fontFamily: Fonts.sans,
+    fontSize: 13,
+    color: "#8e8e93",
+  },
+  amountValue: {
+    fontFamily: Fonts.sans,
+    fontWeight: "700",
+    fontSize: 30,
+    color: "#1e1e1e",
+  },
+  qrFrame: {
+    marginTop: 16,
+    padding: 12,
+    borderRadius: 20,
+    backgroundColor: "#f2f2f7",
+    alignItems: "center",
+    justifyContent: "center",
+    minWidth: 236,
+    minHeight: 236,
+  },
+  qrImage: {
+    width: 212,
+    height: 212,
+  },
+  channel: {
+    marginTop: 4,
+    fontFamily: Fonts.sans,
+    fontWeight: "600",
+    fontSize: 12,
+    color: "#8e8e93",
+    letterSpacing: 0.5,
+  },
+  qrHint: {
+    fontFamily: Fonts.sans,
+    fontSize: 13,
+    color: "#8e8e93",
+    textAlign: "center",
+    lineHeight: 19,
+    paddingHorizontal: 12,
+    marginTop: 4,
+  },
+  waiting: {
+    flexDirection: "row",
+    alignItems: "center",
+    gap: 8,
+    marginTop: 8,
+  },
+  waitingText: {
+    fontFamily: Fonts.sans,
+    fontSize: 13,
+    color: "#056DFF",
+  },
+  paidBox: {
+    alignItems: "center",
+    gap: 8,
+    paddingVertical: 32,
+  },
+  paidTitle: {
+    fontFamily: Fonts.sans,
+    fontWeight: "600",
+    fontSize: 18,
+    color: "#1e1e1e",
+  },
+  paidBody: {
+    fontFamily: Fonts.sans,
+    fontSize: 14,
+    color: "#8e8e93",
+    textAlign: "center",
+    paddingHorizontal: 24,
+  },
+  devButton: {
+    alignItems: "center",
+    paddingVertical: 12,
+  },
+  devText: {
+    fontFamily: Fonts.sans,
+    fontSize: 13,
+    color: "#8e8e93",
+    textDecorationLine: "underline",
+  },
   bottomSection: {
     gap: 16,
   },
@@ -259,7 +469,7 @@ const styles = StyleSheet.create({
     color: "#ff3b30",
     textAlign: "center",
   },
-  buttonWrapper: {
+  wrapper: {
     width: "100%",
   },
   gradientButton: {

@@ -150,8 +150,16 @@ export interface TopUp {
   amount: string;
   status: TopUpStatus;
   provider: string;
-  /** The gateway's hosted payment page. Empty until the invoice exists. */
-  checkout_url: string;
+  /** `QRIS`, or empty before the gateway answers. */
+  channel_code: string;
+  /**
+   * The QR payload, and a PNG data URI of it, ready to draw.
+   *
+   * Both are null once the code can no longer be scanned — paid or expired — so
+   * a settled top-up cannot show a code that invites a second payment.
+   */
+  qr_string: string | null;
+  qr_image: string | null;
   expires_at: string | null;
   paid_amount: string | null;
   paid_at: string | null;

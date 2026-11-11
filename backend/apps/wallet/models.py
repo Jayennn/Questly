@@ -225,14 +225,18 @@ class TopUp(models.Model):
     the user may or may not pay; the balance changes only when a callback says
     `paid`.
 
-    `provider_ref` is the gateway's own id for the invoice, unique, and is the
-    idempotency key of the credit it produces. That is what makes a retried
+    `provider_ref` is the gateway's own id for the payment request, unique, and
+    is the idempotency key of the credit it produces. That is what makes a retried
     callback safe: Xendit retries a webhook up to six times, and the second
     delivery must not add the money again.
 
     `amount` is what the user asked for; `paid_amount` is what the gateway says
     arrived. They are separate because they can differ — a channel fee, a partial
     payment — and the wallet must be credited with what actually settled.
+
+    `qr_string` is the payload the QR encodes. It is stored rather than fetched on
+    demand so a user who reopens the screen sees the same code they were paying,
+    not a new one.
     """
 
     objects = models.Manager()
@@ -253,7 +257,12 @@ class TopUp(models.Model):
     provider = models.CharField(max_length=32, default="xendit")
     provider_ref = models.CharField(max_length=128, unique=True)
     external_id = models.CharField(max_length=128, unique=True)
-    checkout_url = models.URLField(max_length=512, blank=True)
+
+    # The payment instrument, not a link to one: for QRIS this is the payload the
+    # code encodes, so the app can draw it on our own screen instead of sending
+    # the payer to a page Xendit hosts.
+    qr_string = models.TextField(blank=True)
+    channel_code = models.CharField(max_length=32, blank=True)
 
     paid_amount = models.DecimalField(
         max_digits=14,

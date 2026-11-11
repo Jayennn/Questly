@@ -18,4 +18,9 @@ urlpatterns = [
         views.top_up_detail,
         name="wallet-top-up-detail",
     ),
+    path(
+        "wallet/top-ups/<uuid:top_up_id>/simulate/",
+        views.simulate_top_up,
+        name="wallet-top-up-simulate",
+    ),
 ]

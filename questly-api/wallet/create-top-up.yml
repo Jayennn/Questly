@@ -28,10 +28,11 @@ runtime:
         test("an invoice is pending, not paid", function () {
           expect(res.getBody().data.status).to.equal("pending");
         });
-        test("a checkout url is returned for the client to open", function () {
-          const url = res.getBody().data.checkout_url;
-          expect(url).to.be.a("string");
-          expect(url).to.match(/^https:\/\//);
+        test("a drawable QRIS code comes back, not a link to one", function () {
+          const data = res.getBody().data;
+          expect(data.channel_code).to.equal("QRIS");
+          expect(data.qr_string).to.be.a("string");
+          expect(data.qr_image).to.match(/^data:image\/png;base64,/);
         });
         test("the amount is echoed as a decimal string", function () {
           expect(res.getBody().data.amount).to.equal("25000.00");
@@ -43,13 +44,13 @@ runtime:
     - type: after-response
       code: |-
         bru.setVar("topUpId", res.getBody().data.id);
-        bru.setVar("checkoutUrl", res.getBody().data.checkout_url);
 
 docs: |-
   Open a top-up (`POST /api/wallet/top-ups/`). Authenticated.
 
-  **This does not credit the wallet.** It asks Xendit for an invoice and returns
-  the page the user pays on. The balance changes only when Xendit calls
+  **This does not credit the wallet.** It asks Xendit for a QRIS payment request
+  and returns the code itself, so the app draws it rather than sending the payer
+  to a page Xendit hosts. The balance changes only when Xendit calls
   `POST /api/wallet/top-ups/webhook/` — or, if that callback is lost, when
   `manage.py reconcile_top_ups` asks Xendit what happened.
 
@@ -60,16 +61,23 @@ docs: |-
   |---|---|
   | `amount` | whole rupiah, 10 000 – 10 000 000 |
   | `status` | `pending` until the gateway says otherwise |
-  | `checkout_url` | the gateway's hosted page |
+  | `qr_string` | the payload the code encodes |
+  | `qr_image` | a PNG data URI, ready to draw |
   | `expires_at` | when the invoice stops being payable (1 hour) |
 
-  Expected: 201 with `id`, `amount`, `status`, `checkout_url`, `expires_at`.
+  Both QR fields are `null` once the code can no longer be scanned, so a settled
+  top-up cannot show a code that invites a second payment.
+
+  Expected: 201 with `id`, `amount`, `status`, `channel_code`, `qr_string`,
+  `qr_image`, `expires_at`.
 
   Errors: 400 an amount out of bounds or not whole rupiah; 401 unauthenticated;
   502 the gateway refused; 503 the gateway is unreachable or unconfigured.
 
-  To pay one in the sandbox, open `checkout_url` and use the test-mode
-  simulation link on the page.
+  The sandbox returns a placeholder QR string that no scanner can read, so to
+  reach `paid` in development call
+  `POST /api/wallet/top-ups/{id}/simulate/` (test mode only) and then run
+  `manage.py reconcile_top_ups`.
 
 settings:
   encodeUrl: true

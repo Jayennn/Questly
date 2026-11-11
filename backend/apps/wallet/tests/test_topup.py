@@ -1,9 +1,10 @@
-"""Top-ups: an invoice credits nothing, and only a callback can.
+"""Top-ups: issuing a QR credits nothing, and only the gateway can settle it.
 
 The tests that matter are the ones a plausible-looking implementation would
 fail: crediting on request instead of on settlement, crediting twice when the
-gateway retries, trusting the requested amount over the settled one, and leaving
-a top-up payable after its invoice expired.
+gateway retries, trusting the requested amount over the captured one, showing a
+scannable code for a top-up that already ended, and leaving a top-up payable
+after its code expired.
 """
 
 import base64
@@ -31,12 +32,28 @@ from config.errors import ServiceError
 PASSWORD = "Password123!"
 _SEQUENCE = count(1)
 
-INVOICE = {
-    "id": "inv_123",
-    "external_id": "topup_abc",
-    "status": "PENDING",
-    "invoice_url": "https://checkout-staging.xendit.co/web/inv_123",
-    "expiry_date": "2030-01-01T00:00:00.000Z",
+QR_PAYLOAD = (
+    "00020101021226670016COM.QUESTLY.WWW011893600000000000000215200000000000"
+    "0003030IDN5204599953033605405500005802ID5910QUESTLY6013JAKARTA SELATAN6304"
+    "ABCD"
+)
+
+# What Xendit answers when a QRIS payment request is created.
+PAYMENT_REQUEST = {
+    "payment_request_id": "pr-123",
+    "reference_id": "topup_abc",
+    "status": "REQUIRES_ACTION",
+    "channel_code": "QRIS",
+    "request_amount": 50000,
+    "type": "PAY",
+    "channel_properties": {"expires_at": "2030-01-01T00:00:00Z"},
+    "actions": [
+        {
+            "type": "PRESENT_TO_CUSTOMER",
+            "descriptor": "QR_STRING",
+            "value": QR_PAYLOAD,
+        }
+    ],
 }
 
 
@@ -51,30 +68,58 @@ def make_user() -> User:
 
 
 def create(
-    user: User, amount: Any = 50000, invoice: dict[str, Any] | None = None
+    user: User,
+    amount: Any = 50000,
+    request: dict[str, Any] | None = None,
 ) -> TopUp:
     """Create a top-up with the gateway stubbed, so no HTTP happens."""
-    with patch.object(xendit, "create_invoice", return_value=invoice or INVOICE):
+    with patch.object(
+        xendit, "create_qris_payment", return_value=request or PAYMENT_REQUEST
+    ):
         return topup_service.create_top_up(user, amount)
+
+
+def callback(**overrides: Any) -> dict[str, Any]:
+    """A v3 payment webhook, shaped like the one Xendit actually sends."""
+    data: dict[str, Any] = {
+        "payment_id": "py-123",
+        "payment_request_id": "pr-123",
+        "reference_id": "topup_abc",
+        "status": "SUCCEEDED",
+        "channel_code": "QRIS",
+        "type": "PAY",
+        "request_amount": 50000,
+        "captures": [
+            {
+                "capture_id": "cptr-123",
+                "capture_amount": 50000,
+                "capture_timestamp": "2030-01-01T00:00:00Z",
+            }
+        ],
+        "updated": "2030-01-01T00:00:00Z",
+    }
+    data.update(overrides)
+    return {"event": "payment.succeeded", "data": data}
 
 
 class TopUpCreationTests(TestCase):
     def setUp(self) -> None:
         self.user = make_user()
 
-    def test_creating_a_top_up_does_not_credit_the_wallet(self) -> None:
-        """The whole point: an invoice is a request, not a payment."""
+    def test_issuing_a_code_does_not_credit_the_wallet(self) -> None:
+        """The whole point: a QR is a request, not a payment."""
         create(self.user)
 
         self.assertEqual(balance_for(account_for(self.user)).available, Decimal("0.00"))
         self.assertEqual(LedgerTransaction.objects.count(), 0)
 
-    def test_the_row_records_the_invoice_and_the_page_to_pay_on(self) -> None:
+    def test_the_row_records_the_code_and_when_it_stops_working(self) -> None:
         top_up = create(self.user, 50000)
 
         self.assertEqual(top_up.status, TopUpStatus.PENDING)
-        self.assertEqual(top_up.provider_ref, "inv_123")
-        self.assertEqual(top_up.checkout_url, INVOICE["invoice_url"])
+        self.assertEqual(top_up.provider_ref, "pr-123")
+        self.assertEqual(top_up.qr_string, QR_PAYLOAD)
+        self.assertEqual(top_up.channel_code, "QRIS")
         self.assertEqual(top_up.amount, Decimal("50000"))
         self.assertIsNotNone(top_up.expires_at)
 
@@ -117,7 +162,7 @@ class TopUpCreationTests(TestCase):
         with (
             patch.object(
                 xendit,
-                "create_invoice",
+                "create_qris_payment",
                 side_effect=ServiceError(
                     "The payment gateway refused the request", 502
                 ),
@@ -130,20 +175,37 @@ class TopUpCreationTests(TestCase):
         self.assertEqual(top_up.status, TopUpStatus.FAILED)
         self.assertEqual(balance_for(account_for(self.user)).available, Decimal("0.00"))
 
+    def test_a_response_without_a_qr_is_refused(self) -> None:
+        """A row we cannot show is a row the user would stare at forever.
+
+        The gateway is stubbed at the HTTP boundary rather than at
+        `create_qris_payment`, so the check that rejects the response actually
+        runs: stubbing the function under test would assert nothing.
+        """
+        no_qr = dict(PAYMENT_REQUEST, actions=[])
+
+        with (
+            patch.object(xendit, "_request", return_value=no_qr),
+            self.assertRaises(ServiceError) as caught,
+        ):
+            topup_service.create_top_up(self.user, 50000)
+
+        self.assertEqual(caught.exception.status_code, 502)
+
 
 class SettlementTests(TestCase):
     def setUp(self) -> None:
         self.user = make_user()
 
-    def test_a_paid_callback_credits_the_wallet(self) -> None:
+    def test_a_succeeded_callback_credits_the_wallet(self) -> None:
         top_up = create(self.user, 50000)
 
         topup_service.settle(
             top_up.id,
             paid_amount=50000,
             paid_at="2030-01-01T00:00:00.000Z",
-            payment_method="EWALLET",
-            payment_channel="OVO",
+            payment_method="PAY",
+            payment_channel="QRIS",
         )
 
         self.assertEqual(
@@ -158,9 +220,9 @@ class SettlementTests(TestCase):
         journal = LedgerTransaction.objects.get(event_type=EventType.TOP_UP)
         self.assertEqual(journal.reference_type, "top_up")
         self.assertEqual(journal.reference_id, top_up.id)
-        self.assertEqual(journal.idempotency_key, "top_up:inv_123")
+        self.assertEqual(journal.idempotency_key, "top_up:pr-123")
 
-    def test_the_settled_amount_is_what_is_credited(self) -> None:
+    def test_the_captured_amount_is_what_is_credited(self) -> None:
         """The gateway knows what arrived; the row only knows what was asked for."""
         top_up = create(self.user, 50000)
 
@@ -188,8 +250,15 @@ class SettlementTests(TestCase):
 
     def test_a_second_distinct_top_up_credits_again(self) -> None:
         first = create(self.user, 50000)
-        second_invoice = dict(INVOICE, id="inv_456", external_id="topup_def")
-        second = create(self.user, 25000, invoice=second_invoice)
+        second = create(
+            self.user,
+            25000,
+            request=dict(
+                PAYMENT_REQUEST,
+                payment_request_id="pr-456",
+                reference_id="topup_def",
+            ),
+        )
 
         topup_service.settle(first.id, paid_amount=50000)
         topup_service.settle(second.id, paid_amount=25000)
@@ -239,7 +308,7 @@ class SettlementTests(TestCase):
         with (
             patch.object(
                 xendit,
-                "create_invoice",
+                "create_qris_payment",
                 side_effect=ServiceError(
                     "The payment gateway refused the request", 502
                 ),
@@ -259,53 +328,74 @@ class CallbackRoutingTests(TestCase):
     def setUp(self) -> None:
         self.user = make_user()
 
-    def test_a_paid_payload_settles(self) -> None:
+    def test_a_succeeded_payload_settles(self) -> None:
         top_up = create(self.user, 50000)
 
-        result = topup_service.apply_callback(
-            {
-                "id": "inv_123",
-                "external_id": "topup_abc",
-                "status": "PAID",
-                "paid_amount": 50000,
-                "paid_at": "2030-01-01T00:00:00.000Z",
-                "payment_method": "EWALLET",
-                "payment_channel": "OVO",
-            }
-        )
+        result = topup_service.apply_callback(callback())
 
         self.assertEqual(result.id, top_up.id)
         self.assertEqual(result.status, TopUpStatus.PAID)
-        self.assertEqual(result.payment_channel, "OVO")
+        self.assertEqual(result.payment_channel, "QRIS")
         self.assertEqual(
             balance_for(account_for(self.user)).available,
             Decimal("50000.00"),
         )
 
-    def test_the_row_is_found_by_external_id_when_the_invoice_id_is_absent(
+    def test_the_captured_amount_wins_over_the_requested_one(self) -> None:
+        create(self.user, 50000)
+        payload = callback(
+            captures=[{"capture_amount": 49000, "capture_timestamp": None}]
+        )
+
+        topup_service.apply_callback(payload)
+
+        self.assertEqual(
+            balance_for(account_for(self.user)).available,
+            Decimal("49000.00"),
+        )
+
+    def test_the_row_is_found_by_reference_id_when_the_request_id_is_absent(
         self,
     ) -> None:
         top_up = create(self.user, 50000)
+        payload = callback(payment_request_id=None, reference_id=top_up.external_id)
 
-        result = topup_service.apply_callback(
-            {"external_id": top_up.external_id, "status": "PAID", "amount": 50000}
-        )
+        result = topup_service.apply_callback(payload)
 
         self.assertEqual(result.status, TopUpStatus.PAID)
 
-    def test_an_unknown_invoice_is_refused(self) -> None:
+    def test_an_unknown_payment_request_is_refused(self) -> None:
+        create(self.user, 50000)
+
         with self.assertRaises(ServiceError) as caught:
-            topup_service.apply_callback({"id": "inv_nope", "status": "PAID"})
+            topup_service.apply_callback(
+                callback(payment_request_id="pr-nope", reference_id="topup_nope")
+            )
 
         self.assertEqual(caught.exception.status_code, 404)
+
+    def test_a_payload_without_a_data_object_is_refused(self) -> None:
+        with self.assertRaises(ServiceError) as caught:
+            topup_service.apply_callback({"event": "payment.succeeded"})
+
+        self.assertEqual(caught.exception.status_code, 400)
 
     def test_an_unrecognised_status_is_ignored_rather_than_failing(self) -> None:
         """A status we do not handle should not trigger six retries."""
         create(self.user, 50000)
 
-        result = topup_service.apply_callback({"id": "inv_123", "status": "SETTLING"})
+        result = topup_service.apply_callback(callback(status="AWAITING_CAPTURE"))
 
         self.assertEqual(result.status, TopUpStatus.PENDING)
+
+    def test_a_failed_payment_closes_the_row(self) -> None:
+        top_up = create(self.user, 50000)
+
+        topup_service.apply_callback(callback(status="FAILED"))
+
+        top_up.refresh_from_db()
+        self.assertEqual(top_up.status, TopUpStatus.EXPIRED)
+        self.assertEqual(balance_for(account_for(self.user)).available, Decimal("0.00"))
 
 
 class TopUpEndpointTests(TestCase):
@@ -330,15 +420,39 @@ class TopUpEndpointTests(TestCase):
 
         self.assertEqual(response.status_code, 401)
 
-    def test_creating_returns_the_page_to_pay_on(self) -> None:
-        with patch.object(xendit, "create_invoice", return_value=INVOICE):
+    def test_creating_returns_a_drawable_qr(self) -> None:
+        with patch.object(xendit, "create_qris_payment", return_value=PAYMENT_REQUEST):
             response = self.post({"amount": 50000})
 
         self.assertEqual(response.status_code, 201)
         data = self.body(response)["data"]
         self.assertEqual(data["status"], "pending")
-        self.assertEqual(data["checkout_url"], INVOICE["invoice_url"])
+        self.assertEqual(data["channel_code"], "QRIS")
+        self.assertEqual(data["qr_string"], QR_PAYLOAD)
+        self.assertTrue(data["qr_image"].startswith("data:image/png;base64,"))
         self.assertEqual(data["amount"], "50000.00")
+
+    def test_the_rendered_image_is_a_real_png(self) -> None:
+        """A data URI that does not decode is an image the app cannot draw."""
+        top_up = create(self.user, 50000)
+        response = cast(HttpResponse, self.api.get(f"/api/wallet/top-ups/{top_up.id}/"))
+        uri = self.body(response)["data"]["qr_image"]
+
+        raw = base64.b64decode(uri.split(",", 1)[1])
+
+        self.assertTrue(raw.startswith(b"\x89PNG\r\n\x1a\n"))
+
+    def test_a_settled_top_up_withholds_the_code(self) -> None:
+        """A scannable code for a paid top-up invites a second payment."""
+        top_up = create(self.user, 50000)
+        topup_service.settle(top_up.id, paid_amount=50000)
+
+        response = cast(HttpResponse, self.api.get(f"/api/wallet/top-ups/{top_up.id}/"))
+        data = self.body(response)["data"]
+
+        self.assertEqual(data["status"], "paid")
+        self.assertIsNone(data["qr_string"])
+        self.assertIsNone(data["qr_image"])
 
     def test_an_invalid_amount_answers_400_in_the_error_envelope(self) -> None:
         response = self.post({"amount": 1})
@@ -372,17 +486,6 @@ class WebhookEndpointTests(TestCase):
         self.user = make_user()
         self.top_up = create(self.user, 50000)
 
-    def payload(self, **overrides: Any) -> dict[str, Any]:
-        body: dict[str, Any] = {
-            "id": "inv_123",
-            "external_id": "topup_abc",
-            "status": "PAID",
-            "paid_amount": 50000,
-            "paid_at": "2030-01-01T00:00:00.000Z",
-        }
-        body.update(overrides)
-        return body
-
     def post(
         self, body: dict[str, Any], token: str | None = "secret-token"
     ) -> HttpResponse:
@@ -398,24 +501,24 @@ class WebhookEndpointTests(TestCase):
 
     def test_the_webhook_needs_no_account(self) -> None:
         """The caller is the gateway, which has no user here."""
-        response = self.post(self.payload())
+        response = self.post(callback())
 
         self.assertEqual(response.status_code, 200)
 
     def test_a_missing_token_is_refused(self) -> None:
-        response = self.post(self.payload(), token=None)
+        response = self.post(callback(), token=None)
 
         self.assertEqual(response.status_code, 401)
         self.assertEqual(balance_for(account_for(self.user)).available, Decimal("0.00"))
 
     def test_a_wrong_token_is_refused(self) -> None:
-        response = self.post(self.payload(), token="not-the-token")
+        response = self.post(callback(), token="not-the-token")
 
         self.assertEqual(response.status_code, 401)
         self.assertEqual(balance_for(account_for(self.user)).available, Decimal("0.00"))
 
     def test_a_verified_callback_credits(self) -> None:
-        response = self.post(self.payload())
+        response = self.post(callback())
 
         self.assertEqual(response.status_code, 200)
         self.assertEqual(
@@ -425,7 +528,7 @@ class WebhookEndpointTests(TestCase):
 
     def test_a_retried_callback_is_accepted_and_credits_once(self) -> None:
         for _ in range(6):
-            response = self.post(self.payload())
+            response = self.post(callback())
             self.assertEqual(response.status_code, 200)
 
         self.assertEqual(
@@ -433,8 +536,10 @@ class WebhookEndpointTests(TestCase):
             Decimal("50000.00"),
         )
 
-    def test_an_unknown_invoice_is_refused(self) -> None:
-        response = self.post(self.payload(id="inv_unknown", external_id="topup_nope"))
+    def test_an_unknown_payment_request_is_refused(self) -> None:
+        response = self.post(
+            callback(payment_request_id="pr-unknown", reference_id="topup_nope")
+        )
 
         self.assertEqual(response.status_code, 404)
 
@@ -472,35 +577,121 @@ class XenditAdapterTests(TestCase):
 
         self.assertEqual(caught.exception.status_code, 503)
 
-    def test_an_incomplete_invoice_response_is_refused(self) -> None:
+    def test_an_incomplete_payment_request_is_refused(self) -> None:
         with (
-            patch.object(xendit, "_post", return_value={"id": "inv_1"}),
+            patch.object(xendit, "_request", return_value={"reference_id": "x"}),
             self.assertRaises(ServiceError) as caught,
         ):
-            xendit.create_invoice(external_id="x", amount=10000, description="d")
+            xendit.create_qris_payment(
+                reference_id="x", amount=10000, expires_at="2030-01-01T00:00:00Z"
+            )
 
         self.assertEqual(caught.exception.status_code, 502)
 
-    def test_reconciling_without_a_key_is_refused_rather_than_guessing(self) -> None:
-        with self.settings(XENDIT_SECRET_KEY=""), self.assertRaises(CommandError):
-            call_command("reconcile_top_ups", stdout=StringIO())
-
-    def test_the_invoice_carries_our_expiry_and_currency(self) -> None:
+    def test_the_payload_names_qris_and_carries_our_expiry(self) -> None:
         captured: dict[str, Any] = {}
 
-        def fake_post(path: str, payload: dict[str, Any]) -> dict[str, Any]:
+        def fake_request(method: str, path: str, payload: Any = None) -> dict[str, Any]:
             captured.update(payload)
-            return dict(INVOICE)
+            return dict(PAYMENT_REQUEST)
 
-        with patch.object(xendit, "_post", side_effect=fake_post):
-            xendit.create_invoice(
-                external_id="topup_x", amount=Decimal("50000"), description="d"
+        with patch.object(xendit, "_request", side_effect=fake_request):
+            xendit.create_qris_payment(
+                reference_id="topup_x",
+                amount=Decimal("50000"),
+                expires_at="2030-01-01T00:00:00Z",
             )
 
-        self.assertEqual(captured["amount"], 50000)
+        self.assertEqual(captured["request_amount"], 50000)
         self.assertEqual(captured["currency"], "IDR")
-        self.assertEqual(captured["external_id"], "topup_x")
-        self.assertIn("invoice_duration", captured)
+        self.assertEqual(captured["country"], "ID")
+        self.assertEqual(captured["channel_code"], "QRIS")
+        self.assertEqual(captured["reference_id"], "topup_x")
+        self.assertEqual(
+            captured["channel_properties"]["expires_at"], "2030-01-01T00:00:00Z"
+        )
+
+    def test_the_qr_payload_is_read_by_descriptor(self) -> None:
+        """Reading by descriptor means a new channel does not require guessing."""
+        request = {
+            "actions": [
+                {"descriptor": "VIRTUAL_ACCOUNT_NUMBER", "value": "8888"},
+                {"descriptor": "QR_STRING", "value": QR_PAYLOAD},
+            ]
+        }
+
+        self.assertEqual(xendit.qr_string_from(request), QR_PAYLOAD)
+
+    def test_a_request_with_no_qr_action_yields_nothing(self) -> None:
+        self.assertEqual(xendit.qr_string_from({"actions": []}), "")
+
+    def test_simulating_outside_test_mode_is_refused(self) -> None:
+        with (
+            self.settings(XENDIT_MODE="live"),
+            self.assertRaises(ServiceError) as caught,
+        ):
+            xendit.simulate_payment("pr-123", 50000)
+
+        self.assertEqual(caught.exception.status_code, 403)
+
+
+class SimulateEndpointTests(TestCase):
+    def setUp(self) -> None:
+        self.api = APIClient()
+        self.user = make_user()
+        self.api.force_authenticate(self.user)
+
+    def simulate(self, top_up: TopUp) -> HttpResponse:
+        return cast(
+            HttpResponse,
+            self.api.post(f"/api/wallet/top-ups/{top_up.id}/simulate/"),
+        )
+
+    def test_test_mode_simulates_and_leaves_the_row_pending(self) -> None:
+        """The gateway settles asynchronously, so this must not claim `paid`."""
+        top_up = create(self.user, 50000)
+
+        with patch.object(
+            xendit, "simulate_payment", return_value={"status": "PENDING"}
+        ):
+            response = self.simulate(top_up)
+
+        self.assertEqual(response.status_code, 200)
+        top_up.refresh_from_db()
+        self.assertEqual(top_up.status, TopUpStatus.PENDING)
+
+    def test_live_mode_does_not_expose_the_endpoint(self) -> None:
+        """A money-creating route should not be discoverable by probing."""
+        top_up = create(self.user, 50000)
+
+        with self.settings(XENDIT_MODE="live"):
+            response = self.simulate(top_up)
+
+        self.assertEqual(response.status_code, 404)
+
+    def test_a_settled_top_up_cannot_be_simulated_again(self) -> None:
+        top_up = create(self.user, 50000)
+        topup_service.settle(top_up.id, paid_amount=50000)
+
+        with patch.object(xendit, "simulate_payment", return_value={}):
+            response = self.simulate(top_up)
+
+        self.assertEqual(response.status_code, 409)
+
+    def test_someone_elses_top_up_is_not_found(self) -> None:
+        other = make_user()
+        top_up = create(other, 50000)
+
+        with patch.object(xendit, "simulate_payment", return_value={}):
+            response = self.simulate(top_up)
+
+        self.assertEqual(response.status_code, 404)
+
+    def test_simulating_requires_authentication(self) -> None:
+        top_up = create(self.user, 50000)
+        self.api.force_authenticate(None)
+
+        self.assertEqual(self.simulate(top_up).status_code, 401)
 
 
 @override_settings(XENDIT_SECRET_KEY="xnd_development_test_key")
@@ -514,13 +705,16 @@ class ReconcileTests(TestCase):
     def setUp(self) -> None:
         self.user = make_user()
 
-    def test_a_paid_invoice_at_the_gateway_is_settled(self) -> None:
+    def succeeded(self, **overrides: Any) -> dict[str, Any]:
+        body = dict(PAYMENT_REQUEST, status="SUCCEEDED", actions=[])
+        body.update(overrides)
+        return body
+
+    def test_a_succeeded_request_at_the_gateway_is_settled(self) -> None:
         top_up = create(self.user, 50000)
 
         with patch.object(
-            xendit,
-            "fetch_invoice",
-            return_value={"status": "PAID", "paid_amount": 50000, "paid_at": None},
+            xendit, "fetch_payment_request", return_value=self.succeeded()
         ):
             call_command("reconcile_top_ups", stdout=StringIO())
 
@@ -531,10 +725,12 @@ class ReconcileTests(TestCase):
             Decimal("50000.00"),
         )
 
-    def test_an_invoice_still_pending_is_left_alone(self) -> None:
+    def test_a_request_still_awaiting_action_is_left_alone(self) -> None:
         top_up = create(self.user, 50000)
 
-        with patch.object(xendit, "fetch_invoice", return_value={"status": "PENDING"}):
+        with patch.object(
+            xendit, "fetch_payment_request", return_value=dict(PAYMENT_REQUEST)
+        ):
             call_command("reconcile_top_ups", stdout=StringIO())
 
         top_up.refresh_from_db()
@@ -544,9 +740,10 @@ class ReconcileTests(TestCase):
     def test_running_twice_credits_once(self) -> None:
         """The sweep and a late webhook can race; the key makes that harmless."""
         create(self.user, 50000)
-        paid = {"status": "PAID", "paid_amount": 50000}
 
-        with patch.object(xendit, "fetch_invoice", return_value=paid):
+        with patch.object(
+            xendit, "fetch_payment_request", return_value=self.succeeded()
+        ):
             call_command("reconcile_top_ups", stdout=StringIO())
             call_command("reconcile_top_ups", stdout=StringIO())
 
@@ -560,9 +757,7 @@ class ReconcileTests(TestCase):
         top_up = create(self.user, 50000)
 
         with patch.object(
-            xendit,
-            "fetch_invoice",
-            return_value={"status": "PAID", "paid_amount": 50000},
+            xendit, "fetch_payment_request", return_value=self.succeeded()
         ):
             call_command("reconcile_top_ups", "--dry-run", stdout=StringIO())
 
@@ -570,16 +765,20 @@ class ReconcileTests(TestCase):
         self.assertEqual(top_up.status, TopUpStatus.PENDING)
         self.assertEqual(LedgerTransaction.objects.count(), 0)
 
-    def test_one_unreachable_invoice_does_not_stop_the_sweep(self) -> None:
+    def test_one_unreachable_request_does_not_stop_the_sweep(self) -> None:
         first = create(self.user, 50000)
-        second = create(self.user, 25000, invoice=dict(INVOICE, id="inv_456"))
+        second = create(
+            self.user,
+            25000,
+            request=dict(PAYMENT_REQUEST, payment_request_id="pr-456"),
+        )
 
-        def fetch(invoice_id: str) -> dict[str, Any]:
-            if invoice_id == "inv_123":
+        def fetch(payment_request_id: str) -> dict[str, Any]:
+            if payment_request_id == "pr-123":
                 raise ServiceError("The payment gateway is unreachable", 503)
-            return {"status": "PAID", "paid_amount": 25000}
+            return self.succeeded(payment_request_id="pr-456", request_amount=25000)
 
-        with patch.object(xendit, "fetch_invoice", side_effect=fetch):
+        with patch.object(xendit, "fetch_payment_request", side_effect=fetch):
             call_command("reconcile_top_ups", stdout=StringIO(), stderr=StringIO())
 
         first.refresh_from_db()
@@ -587,13 +786,19 @@ class ReconcileTests(TestCase):
         self.assertEqual(first.status, TopUpStatus.PENDING)
         self.assertEqual(second.status, TopUpStatus.PAID)
 
-    def test_an_expired_invoice_closes_the_row(self) -> None:
+    def test_an_expired_request_closes_the_row(self) -> None:
         """The expiry callback is as losable as the paid one."""
         top_up = create(self.user, 50000)
 
-        with patch.object(xendit, "fetch_invoice", return_value={"status": "EXPIRED"}):
+        with patch.object(
+            xendit, "fetch_payment_request", return_value={"status": "EXPIRED"}
+        ):
             call_command("reconcile_top_ups", stdout=StringIO())
 
         top_up.refresh_from_db()
         self.assertEqual(top_up.status, TopUpStatus.EXPIRED)
         self.assertEqual(balance_for(account_for(self.user)).available, Decimal("0.00"))
+
+    def test_reconciling_without_a_key_is_refused_rather_than_guessing(self) -> None:
+        with self.settings(XENDIT_SECRET_KEY=""), self.assertRaises(CommandError):
+            call_command("reconcile_top_ups", stdout=StringIO())
