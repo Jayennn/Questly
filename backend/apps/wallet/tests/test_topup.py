@@ -16,6 +16,7 @@ from unittest.mock import patch
 
 from django.contrib.auth.hashers import make_password
 from django.core.management import call_command
+from django.core.management.base import CommandError
 from django.http import HttpResponse
 from django.test import TestCase, override_settings
 from rest_framework.test import APIClient
@@ -438,7 +439,10 @@ class WebhookEndpointTests(TestCase):
         self.assertEqual(response.status_code, 404)
 
 
-@override_settings(XENDIT_WEBHOOK_TOKEN="secret-token")
+@override_settings(
+    XENDIT_WEBHOOK_TOKEN="secret-token",
+    XENDIT_SECRET_KEY="xnd_development_test_key",
+)
 class XenditAdapterTests(TestCase):
     def test_the_authorization_header_is_basic_with_the_secret_as_username(
         self,
@@ -477,6 +481,10 @@ class XenditAdapterTests(TestCase):
 
         self.assertEqual(caught.exception.status_code, 502)
 
+    def test_reconciling_without_a_key_is_refused_rather_than_guessing(self) -> None:
+        with self.settings(XENDIT_SECRET_KEY=""), self.assertRaises(CommandError):
+            call_command("reconcile_top_ups", stdout=StringIO())
+
     def test_the_invoice_carries_our_expiry_and_currency(self) -> None:
         captured: dict[str, Any] = {}
 
@@ -495,8 +503,13 @@ class XenditAdapterTests(TestCase):
         self.assertIn("invoice_duration", captured)
 
 
+@override_settings(XENDIT_SECRET_KEY="xnd_development_test_key")
 class ReconcileTests(TestCase):
-    """The sweep that catches a payment whose webhook never arrived."""
+    """The sweep that catches a payment whose webhook never arrived.
+
+    The key is supplied here rather than read from the environment: a suite that
+    only passes where a developer happens to have a `.env` is not a suite.
+    """
 
     def setUp(self) -> None:
         self.user = make_user()
@@ -573,3 +586,14 @@ class ReconcileTests(TestCase):
         second.refresh_from_db()
         self.assertEqual(first.status, TopUpStatus.PENDING)
         self.assertEqual(second.status, TopUpStatus.PAID)
+
+    def test_an_expired_invoice_closes_the_row(self) -> None:
+        """The expiry callback is as losable as the paid one."""
+        top_up = create(self.user, 50000)
+
+        with patch.object(xendit, "fetch_invoice", return_value={"status": "EXPIRED"}):
+            call_command("reconcile_top_ups", stdout=StringIO())
+
+        top_up.refresh_from_db()
+        self.assertEqual(top_up.status, TopUpStatus.EXPIRED)
+        self.assertEqual(balance_for(account_for(self.user)).available, Decimal("0.00"))

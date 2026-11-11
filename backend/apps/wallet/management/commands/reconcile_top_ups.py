@@ -65,7 +65,7 @@ class Command(BaseCommand):
             since = timezone.now() - timedelta(hours=options["hours"])
             queryset = queryset.filter(created_at__gte=since)
 
-        checked = settled = 0
+        checked = settled = expired = 0
         for top_up in queryset.iterator():
             checked += 1
             try:
@@ -77,6 +77,17 @@ class Command(BaseCommand):
                 continue
 
             status = str(invoice.get("status", "")).upper()
+
+            if status == xendit.EXPIRED:
+                # The expiry callback is as losable as the paid one. Leaving the
+                # row pending would show a top-up that can still be paid long
+                # after its invoice stopped being payable.
+                if not dry_run:
+                    topup_service.expire(top_up.id)
+                expired += 1
+                self.stdout.write(f"expired {top_up.external_id}")
+                continue
+
             if status != xendit.PAID:
                 continue
 
@@ -109,4 +120,6 @@ class Command(BaseCommand):
             )
 
         verb = "would settle" if dry_run else "settled"
-        self.stdout.write(f"Checked {checked} pending, {verb} {settled}.")
+        self.stdout.write(
+            f"Checked {checked} pending, {verb} {settled}, expired {expired}."
+        )
