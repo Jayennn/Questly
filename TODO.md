@@ -67,3 +67,47 @@ the API creates cannot reach it.
 - Whether admin actions need an audit trail from day one, or can be added later.
 - Whether `verification_status` should be derived from a submission row instead
   of being written directly, which is what makes approve/reject auditable.
+
+## Money — next, now that the triggers exist
+
+Escrow needed three triggers and all three now exist:
+
+| Trigger | Where |
+|---|---|
+| Release on confirmation | `POST /api/quests/{id}/confirm/` — `completed` → `paid` |
+| Refund on cancellation | `POST /api/quests/{id}/cancel/` — `open`/`applied` → `cancelled` |
+| Refund on expiry | `manage.py expire_quests` — overdue → `expired` |
+
+What is missing is everything between the trigger and the money:
+
+- **No ledger.** No `wallet` app, no accounts, no transactions, no entries. A
+  balance is not stored anywhere, and there is nothing to credit or debit.
+- **`paid` moves no money.** It records that the Quest Giver accepted the work.
+  The 10 percent commission and the Adventurer's credit attach to this
+  transition when the ledger lands; they change what it does, not where it is.
+- **No balance check at publish.** `POST /api/quests/` accepts any amount in
+  bounds because there is no balance to check it against, so the contract's
+  `402 INSUFFICIENT_BALANCE` has no path.
+
+### Decisions to settle before building it
+
+1. **Ledger shape.** The design set specifies double-entry: `LEDGER_ACCOUNT`,
+  `LEDGER_TRANSACTION`, `LEDGER_ENTRY`, with balances derived by aggregation
+  rather than stored. A single `balance` column is simpler and wrong — it cannot
+  express a hold, and an imbalance becomes invisible.
+2. **Where the commission goes.** A `PLATFORM_COMMISSION` account is specified.
+  Whether it is one account or one per period matters for reporting, not for the
+  MVP.
+3. **Top-up before gateway.** Crediting a wallet by an admin or seed action gets
+   the whole flow testable without an external dependency. Worth doing first
+   even though a gateway is planned.
+4. **Rounding.** Whole rupiah only; the 10 percent commission on an odd amount
+  (say 25 001) must round in a stated direction, and the remainder must go
+   somewhere rather than vanishing.
+
+### Deliberately not in scope yet
+
+- Gateway integration (Midtrans/Xendit), webhooks, reconciliation.
+- Withdrawal.
+- Escrow release on the 24-hour auto-release deadline — the worker does not
+  exist, so `completed` quests wait for the Quest Giver.
