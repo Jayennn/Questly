@@ -245,3 +245,37 @@ what this build actually does, so the differences are listed rather than hidden:
 Rate limiting, identity verification (`E-05`…`E-10`), wallet and ledger, quests,
 applications, work execution, chat, ratings, reports, notifications, gamification,
 and every Admin endpoint. A request for any of them would answer 404.
+
+## Verification
+
+A newly registered account can browse and nothing else: publishing a quest and
+applying to one both require `verification_status = verified`, and no HTTP path
+set it before this. The review flow closes that gap.
+
+```bash
+cd backend
+direnv exec . .venv/bin/python manage.py seed_admin
+```
+
+That creates `admin@questly.app` / `Password123!` with the `admin` role. There is
+no HTTP path to becoming an admin — the first one comes from shell access, and
+every later one from `manage.py set_role <email>`.
+
+| Request | Who | What it does |
+|---|---|---|
+| `users/Submit Verification` | any account | opens a request; the account becomes `pending` |
+| `users/Read My Verification` | that account | the latest request, identity number masked |
+| `users/Verification Queue (forbidden)` | any account | **403** — proves the queue is closed |
+| `users/Login Admin` | — | signs in as the seeded admin |
+| `users/Verification Queue` | admin | the pending queue, oldest first, full identity number |
+| `users/Approve Verification` | admin | the submission and the account both become verified |
+| `users/Verification Approved` | that account | `verification_status` is now `verified` |
+
+The account asks; only an admin decides. `verification_status` on `User` is a
+projection of the newest submission rather than an independent field — two
+sources of truth for "is this account verified" is how they disagree, and the
+one that disagrees permissively is the one that lets an unverified account
+publish.
+
+Documents are out of scope: there is no object storage configured, and a base64
+blob in a text column would be a worse answer than saying so.

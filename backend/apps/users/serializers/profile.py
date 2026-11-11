@@ -18,6 +18,10 @@ class ProfileSerializer(serializers.ModelSerializer):
             "username",
             "email",
             "phone_number",
+            # The account's own role, so a client can decide whether to offer the
+            # review screens. Not in `PublicProfileSerializer`: another user has
+            # no reason to know who is an admin.
+            "role",
             "account_status",
             "verification_status",
             "level",

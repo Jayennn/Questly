@@ -1,0 +1,44 @@
+info:
+  name: Read My Verification
+  type: http
+  seq: 8
+  tags:
+    - verification
+
+http:
+  method: GET
+  url: "{{baseUrl}}/api/users/me/verification/"
+  auth:
+    type: bearer
+    token: "{{accessToken}}"
+
+runtime:
+  scripts:
+    - type: tests
+      code: |-
+        test("returns 200", function () {
+          expect(res.getStatus()).to.equal(200);
+        });
+        test("it is the submission just made", function () {
+          expect(res.getBody().data.id).to.equal(bru.getVar("submissionId"));
+        });
+        test("still pending, because no reviewer has acted", function () {
+          expect(res.getBody().data.status).to.equal("pending");
+          expect(res.getBody().data.reviewed_at).to.equal(null);
+        });
+
+docs: |-
+  The caller's latest verification request (`GET /api/users/me/verification/`).
+
+  Answers `data: null` when the account has never submitted, rather than 404:
+  "no request yet" is a state a client renders, not a missing resource.
+
+  `rejection_reason` is filled only when a reviewer refused. It is the one field
+  that tells an account holder what to change before resubmitting.
+
+settings:
+  encodeUrl: true
+  timeout: 0
+  followRedirects: true
+  maxRedirects: 5
+  forwardAuthorizationHeader: false

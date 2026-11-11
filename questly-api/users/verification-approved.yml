@@ -1,0 +1,38 @@
+info:
+  name: Verification Approved
+  type: http
+  seq: 13
+  tags:
+    - verification
+
+http:
+  method: GET
+  url: "{{baseUrl}}/api/users/me/"
+  auth:
+    type: bearer
+    token: "{{accessToken}}"
+
+runtime:
+  scripts:
+    - type: tests
+      code: |-
+        test("the account is verified", function () {
+          expect(res.getBody().data.verification_status).to.equal("verified");
+        });
+
+docs: |-
+  The account's own profile after approval (`GET /api/users/me/`).
+
+  `verification_status` is `verified`. This is the gate `POST /api/quests/` and
+  the apply endpoints read — the account can now publish a quest and apply to
+  one, which it could not do at registration.
+
+  Run as the originally registered account, not the admin: it checks the effect
+  on the account that asked, not on the account that decided.
+
+settings:
+  encodeUrl: true
+  timeout: 0
+  followRedirects: true
+  maxRedirects: 5
+  forwardAuthorizationHeader: false

@@ -1,0 +1,436 @@
+"""Verification: only an admin decides, and the account's standing follows.
+
+The tests that matter are the ones a plausible-looking implementation would
+fail: a user approving themselves, a second pending submission, an approval that
+leaves the account unverified, a rejection with no reason, and a demoted admin
+keeping access.
+"""
+
+import json
+from io import StringIO
+from itertools import count
+from typing import Any, cast
+
+from django.contrib.auth.hashers import make_password
+from django.core.management import call_command
+from django.core.management.base import CommandError
+from django.http import HttpResponse
+from rest_framework.test import APIClient
+
+from apps.users.enums import (
+    AccountStatus,
+    Role,
+    VerificationDecision,
+    VerificationStatus,
+)
+from apps.users.models import User, VerificationSubmission
+from config.testing import ThrottleIsolatedTestCase
+
+PASSWORD = "Password123!"
+_SEQUENCE = count(1)
+
+
+def make_user(*, role: str = Role.USER, verified: bool = False) -> User:
+    index = next(_SEQUENCE)
+    return User.objects.create(
+        username=f"verify{index}",
+        email=f"verify{index}@questly.app",
+        phone_number=f"+62812348{index:05d}",
+        password=make_password(PASSWORD),
+        role=role,
+        verification_status=(
+            VerificationStatus.VERIFIED if verified else VerificationStatus.UNVERIFIED
+        ),
+    )
+
+
+def submit_body(**overrides: Any) -> dict[str, Any]:
+    body: dict[str, Any] = {
+        "legal_name": "Budi Santoso",
+        "id_number": "3201234567890123",
+    }
+    body.update(overrides)
+    return body
+
+
+class VerificationApiMixin(ThrottleIsolatedTestCase):
+    api: APIClient
+
+    def setUp(self) -> None:
+        self.api = APIClient()
+        self.user = make_user()
+        self.admin = make_user(role=Role.ADMIN)
+        self.authenticate(self.user)
+
+    def authenticate(self, user: User) -> None:
+        self.api.force_authenticate(user)
+
+    def post(self, path: str, data: dict[str, Any] | None = None) -> HttpResponse:
+        return cast(HttpResponse, self.api.post(path, data or {}, format="json"))
+
+    def get(self, path: str) -> HttpResponse:
+        return cast(HttpResponse, self.api.get(path))
+
+    def body(self, response: HttpResponse) -> dict[str, Any]:
+        return cast(dict[str, Any], json.loads(response.content))
+
+    def submit(self, **overrides: Any) -> HttpResponse:
+        return self.post("/api/users/me/verification/", submit_body(**overrides))
+
+
+class SubmissionTests(VerificationApiMixin):
+    def test_submitting_puts_the_account_in_the_queue(self) -> None:
+        response = self.submit()
+
+        self.assertEqual(response.status_code, 201)
+        self.user.refresh_from_db()
+        self.assertEqual(self.user.verification_status, VerificationStatus.PENDING)
+        self.assertEqual(
+            VerificationSubmission.objects.filter(
+                user=self.user, status=VerificationDecision.PENDING
+            ).count(),
+            1,
+        )
+
+    def test_the_submission_does_not_decide_itself(self) -> None:
+        """A user may ask; only a reviewer may grant."""
+        self.submit()
+
+        self.user.refresh_from_db()
+        self.assertNotEqual(self.user.verification_status, VerificationStatus.VERIFIED)
+
+    def test_a_verified_account_cannot_submit_again(self) -> None:
+        self.user.verification_status = VerificationStatus.VERIFIED
+        self.user.save()
+
+        response = self.submit()
+
+        self.assertEqual(response.status_code, 409)
+        self.assertEqual(VerificationSubmission.objects.count(), 0)
+
+    def test_a_second_pending_submission_is_refused(self) -> None:
+        self.submit()
+
+        response = self.submit()
+
+        self.assertEqual(response.status_code, 409)
+        self.assertEqual(
+            VerificationSubmission.objects.filter(user=self.user).count(), 1
+        )
+
+    def test_a_rejected_account_may_resubmit(self) -> None:
+        """A refusal is not a dead end; it is a correction to make."""
+        self.submit()
+        submission = VerificationSubmission.objects.get(user=self.user)
+        self.authenticate(self.admin)
+        self.post(
+            f"/api/admin/verifications/{submission.id}/reject/",
+            {"reason": "Blurred document"},
+        )
+
+        self.authenticate(self.user)
+        response = self.submit(legal_name="Budi Santoso Wijaya")
+
+        self.assertEqual(response.status_code, 201)
+        self.assertEqual(
+            VerificationSubmission.objects.filter(user=self.user).count(), 2
+        )
+
+    def test_the_identity_number_must_be_sixteen_digits(self) -> None:
+        for bad in ("123", "abcdefghijklmnop", "32012345678901234"):
+            with self.subTest(id_number=bad):
+                response = self.submit(id_number=bad)
+                self.assertEqual(response.status_code, 400)
+
+        self.assertEqual(VerificationSubmission.objects.count(), 0)
+
+    def test_a_too_short_legal_name_is_refused(self) -> None:
+        response = self.submit(legal_name="Bu")
+
+        self.assertEqual(response.status_code, 400)
+
+    def test_the_owner_sees_the_identity_number_masked(self) -> None:
+        """A full national ID in a response ends up in logs and screenshots."""
+        self.submit()
+
+        response = self.get("/api/users/me/verification/")
+
+        data = self.body(response)["data"]
+        self.assertEqual(data["id_number"], "************0123")
+        self.assertNotIn("3201234567890123", json.dumps(self.body(response)))
+
+    def test_reading_before_submitting_returns_null(self) -> None:
+        response = self.get("/api/users/me/verification/")
+
+        self.assertEqual(response.status_code, 200)
+        self.assertIsNone(self.body(response)["data"])
+
+    def test_submitting_requires_authentication(self) -> None:
+        self.api.force_authenticate(None)
+
+        self.assertEqual(self.submit().status_code, 401)
+
+
+class QueueTests(VerificationApiMixin):
+    def test_an_ordinary_account_cannot_read_the_queue(self) -> None:
+        self.submit()
+
+        response = self.get("/api/admin/verifications/")
+
+        self.assertEqual(response.status_code, 403)
+
+    def test_the_queue_is_oldest_first(self) -> None:
+        """A queue sorted newest-first never reaches the oldest."""
+        first = self.submit()
+        first_id = self.body(first)["data"]["id"]
+
+        other = make_user()
+        self.authenticate(other)
+        second = self.submit()
+        second_id = self.body(second)["data"]["id"]
+
+        self.authenticate(self.admin)
+        response = self.get("/api/admin/verifications/")
+
+        ids = [row["id"] for row in self.body(response)["data"]["results"]]
+        self.assertEqual(ids, [first_id, second_id])
+
+    def test_the_queue_shows_the_reviewer_the_full_identity_number(self) -> None:
+        """The reviewer compares it against a document; masked is useless here."""
+        self.submit()
+
+        self.authenticate(self.admin)
+        response = self.get("/api/admin/verifications/")
+
+        row = self.body(response)["data"]["results"][0]
+        self.assertEqual(row["id_number"], "3201234567890123")
+        self.assertEqual(row["email"], self.user.email)
+
+    def test_an_unknown_status_is_refused(self) -> None:
+        self.authenticate(self.admin)
+
+        response = self.get("/api/admin/verifications/?status=whatever")
+
+        self.assertEqual(response.status_code, 400)
+
+
+class DecisionTests(VerificationApiMixin):
+    def setUp(self) -> None:
+        super().setUp()
+        response = self.submit()
+        self.submission_id = self.body(response)["data"]["id"]
+
+    def approve(self) -> HttpResponse:
+        self.authenticate(self.admin)
+        return self.post(f"/api/admin/verifications/{self.submission_id}/approve/")
+
+    def reject(
+        self, reason: str = "The document did not match the name"
+    ) -> HttpResponse:
+        self.authenticate(self.admin)
+        return self.post(
+            f"/api/admin/verifications/{self.submission_id}/reject/",
+            {"reason": reason},
+        )
+
+    def test_an_admin_approving_verifies_the_account(self) -> None:
+        response = self.approve()
+
+        self.assertEqual(response.status_code, 200)
+        self.user.refresh_from_db()
+        self.assertEqual(self.user.verification_status, VerificationStatus.VERIFIED)
+        submission = VerificationSubmission.objects.get(pk=self.submission_id)
+        self.assertEqual(submission.status, VerificationDecision.APPROVED)
+        self.assertEqual(submission.reviewed_by, self.admin)
+        self.assertIsNotNone(submission.reviewed_at)
+
+    def test_approving_twice_is_harmless(self) -> None:
+        """A double-click should not produce an error or a second decision."""
+        self.approve()
+        second = self.approve()
+
+        self.assertEqual(second.status_code, 200)
+        self.user.refresh_from_db()
+        self.assertEqual(self.user.verification_status, VerificationStatus.VERIFIED)
+
+    def test_a_verified_account_can_then_publish(self) -> None:
+        """The point of the whole feature: the gate opens."""
+        from apps.quests.tests.helpers import fund, publish_body
+
+        fund(self.user, "1000000")
+        self.approve()
+
+        # `force_authenticate` hands the view this in-memory object, while a real
+        # request reloads the row through the authentication layer. Refreshing
+        # reproduces that, so the assertion is about the gate rather than about
+        # a stale attribute on a test fixture.
+        self.user.refresh_from_db()
+        self.authenticate(self.user)
+        response = self.post("/api/quests/", publish_body(minimum_level=1))
+
+        self.assertEqual(response.status_code, 201)
+
+    def test_rejecting_records_the_reason_and_the_standing(self) -> None:
+        response = self.reject("The name did not match the identity number")
+
+        self.assertEqual(response.status_code, 200)
+        self.user.refresh_from_db()
+        self.assertEqual(self.user.verification_status, VerificationStatus.REJECTED)
+        submission = VerificationSubmission.objects.get(pk=self.submission_id)
+        self.assertEqual(
+            submission.rejection_reason,
+            "The name did not match the identity number",
+        )
+
+    def test_a_rejection_without_a_reason_is_refused(self) -> None:
+        """ "Rejected" with no reason leaves nothing to correct."""
+        response = self.reject(reason="")
+
+        self.assertEqual(response.status_code, 400)
+        self.user.refresh_from_db()
+        self.assertEqual(self.user.verification_status, VerificationStatus.PENDING)
+
+    def test_a_decided_submission_cannot_be_reversed(self) -> None:
+        self.approve()
+
+        response = self.reject()
+
+        self.assertEqual(response.status_code, 409)
+        submission = VerificationSubmission.objects.get(pk=self.submission_id)
+        self.assertEqual(submission.status, VerificationDecision.APPROVED)
+
+    def test_an_ordinary_account_cannot_decide(self) -> None:
+        self.authenticate(self.user)
+
+        response = self.post(f"/api/admin/verifications/{self.submission_id}/approve/")
+
+        self.assertEqual(response.status_code, 403)
+        self.user.refresh_from_db()
+        self.assertEqual(self.user.verification_status, VerificationStatus.PENDING)
+
+    def test_an_unknown_submission_is_not_found(self) -> None:
+        self.authenticate(self.admin)
+
+        response = self.post(
+            "/api/admin/verifications/00000000-0000-4000-8000-000000000000/approve/"
+        )
+
+        self.assertEqual(response.status_code, 404)
+
+    def test_a_suspended_admin_cannot_decide(self) -> None:
+        self.admin.account_status = AccountStatus.SUSPENDED
+        self.admin.save()
+
+        response = self.approve()
+
+        self.assertIn(response.status_code, (401, 403))
+
+
+class RoleTests(VerificationApiMixin):
+    def test_a_demoted_admin_loses_access_immediately(self) -> None:
+        """The role is read from the row, not the token, so this holds."""
+        self.submit()
+        self.authenticate(self.admin)
+
+        self.admin.role = Role.USER
+        self.admin.save()
+
+        response = self.get("/api/admin/verifications/")
+
+        self.assertEqual(response.status_code, 403)
+
+    def test_the_own_profile_reports_the_role(self) -> None:
+        self.authenticate(self.admin)
+
+        response = self.get("/api/users/me/")
+
+        self.assertEqual(self.body(response)["data"]["role"], "admin")
+
+    def test_another_accounts_profile_does_not(self) -> None:
+        """Who is an admin is not something a stranger needs to learn."""
+        response = self.get(f"/api/users/{self.admin.id}/")
+
+        self.assertNotIn("role", self.body(response)["data"])
+
+    def test_the_account_list_does_not_expose_roles(self) -> None:
+        response = self.get("/api/users/")
+
+        for row in self.body(response)["data"]["results"]:
+            self.assertNotIn("role", row)
+
+
+class SetRoleCommandTests(ThrottleIsolatedTestCase):
+    def run_command(self, *args: str) -> None:
+        call_command("set_role", *args, stdout=StringIO())
+
+    def test_the_command_grants_the_role(self) -> None:
+        user = make_user()
+
+        self.run_command(user.email)
+
+        user.refresh_from_db()
+        self.assertEqual(user.role, Role.ADMIN)
+
+    def test_the_command_revokes_the_role(self) -> None:
+        user = make_user(role=Role.ADMIN)
+
+        self.run_command(user.email, "--revoke")
+
+        user.refresh_from_db()
+        self.assertEqual(user.role, Role.USER)
+
+    def test_an_unknown_email_is_refused(self) -> None:
+        with self.assertRaises(CommandError):
+            self.run_command("nobody@questly.app")
+
+
+class ThrottleRateSettingTests(ThrottleIsolatedTestCase):
+    """The rates are overridable, and a bad override fails at startup."""
+
+    def load_rates(self, env_value: str) -> tuple[int, str]:
+        import os
+        import subprocess
+        import sys
+
+        env = {
+            k: v for k, v in os.environ.items() if not k.startswith("DJANGO_THROTTLE_")
+        }
+        env["DJANGO_SECRET_KEY"] = "subprocess-not-a-real-secret"
+        env["DJANGO_THROTTLE_LOGIN"] = env_value
+
+        result = subprocess.run(
+            [
+                sys.executable,
+                "-c",
+                "import django, os, json;"
+                "os.environ.setdefault('DJANGO_SETTINGS_MODULE','config.settings');"
+                "django.setup();"
+                "from django.conf import settings;"
+                "print(json.dumps(settings.REST_FRAMEWORK"
+                "['DEFAULT_THROTTLE_RATES']['login']))",
+            ],
+            capture_output=True,
+            text=True,
+            env=env,
+            cwd=str(self.settings_dir()),
+        )
+        return result.returncode, (result.stdout or result.stderr).strip()
+
+    @staticmethod
+    def settings_dir() -> Any:
+        from django.conf import settings
+
+        return settings.BASE_DIR
+
+    def test_a_valid_override_is_used(self) -> None:
+        code, value = self.load_rates("5/day")
+
+        self.assertEqual(code, 0)
+        self.assertEqual(json.loads(value), "5/day")
+
+    def test_a_malformed_override_fails_at_startup(self) -> None:
+        """A typo in an environment variable should not surface as a 500 later."""
+        code, output = self.load_rates("5 per day")
+
+        self.assertNotEqual(code, 0)
+        self.assertIn("DJANGO_THROTTLE_LOGIN", output)
