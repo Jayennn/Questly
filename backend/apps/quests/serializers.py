@@ -27,14 +27,14 @@ class QuestLocationInputSerializer(serializers.Serializer):
     latitude = serializers.DecimalField(
         max_digits=9,
         decimal_places=6,
-        min_value=Decimal("-90"),
-        max_value=Decimal("90"),
+        min_value=Decimal(-90),
+        max_value=Decimal(90),
     )
     longitude = serializers.DecimalField(
         max_digits=9,
         decimal_places=6,
-        min_value=Decimal("-180"),
-        max_value=Decimal("180"),
+        min_value=Decimal(-180),
+        max_value=Decimal(180),
     )
 
 
@@ -76,9 +76,7 @@ class QuestCreateSerializer(serializers.Serializer):
         expires_at = attrs["expires_at"]
 
         if start_by <= now:
-            raise serializers.ValidationError(
-                {"start_by": ["must be in the future"]}
-            )
+            raise serializers.ValidationError({"start_by": ["must be in the future"]})
         if start_by >= expires_at:
             raise serializers.ValidationError(
                 {"start_by": ["must be before expires_at"]}
@@ -238,9 +236,7 @@ def application_payload(
 
     if include_moderation_state:
         payload["adventurer"]["account_status"] = adventurer.account_status
-        payload["adventurer"]["verification_status"] = (
-            adventurer.verification_status
-        )
+        payload["adventurer"]["verification_status"] = adventurer.verification_status
 
     return payload
 

@@ -44,9 +44,10 @@ def update_profile(
 
     validated = cast(dict[str, Any], serializer.validated_data)
     phone_number = validated.get("phone_number")
-    if phone_number is not None and User.objects.filter(
-        phone_number=phone_number
-    ).exclude(pk=user.pk).exists():
+    if (
+        phone_number is not None
+        and User.objects.filter(phone_number=phone_number).exclude(pk=user.pk).exists()
+    ):
         raise ServiceError(
             "Phone number is already registered",
             409,

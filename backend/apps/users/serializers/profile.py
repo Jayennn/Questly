@@ -73,6 +73,6 @@ class ProfileUpdateSerializer(serializers.ModelSerializer):
         read_only = set(supplied) - set(self.fields)
         if read_only:
             raise serializers.ValidationError(
-                {field: "is read-only" for field in sorted(read_only)}
+                dict.fromkeys(sorted(read_only), "is read-only")
             )
         return attrs

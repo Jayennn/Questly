@@ -36,7 +36,7 @@ if not SECRET_KEY:
     raise ImproperlyConfigured(
         "DJANGO_SECRET_KEY is not set. Copy .env.example to .env and generate a "
         "value with:\n"
-        "  python -c \"from django.core.management.utils import "
+        '  python -c "from django.core.management.utils import '
         'get_random_secret_key as g; print(g())"'
     )
 

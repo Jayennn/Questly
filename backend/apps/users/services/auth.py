@@ -40,9 +40,7 @@ def login(data: Mapping[str, Any]) -> tuple[User, dict[str, str]]:
     """Authenticate and issue a token pair."""
     serializer = LoginSerializer(data=data)
     if not serializer.is_valid():
-        raise ServiceError(
-            "Invalid request body", 400, cast(Any, serializer.errors)
-        )
+        raise ServiceError("Invalid request body", 400, cast(Any, serializer.errors))
 
     validated = cast(dict[str, Any], serializer.validated_data)
     user = _authenticate(

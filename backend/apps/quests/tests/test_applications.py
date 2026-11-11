@@ -49,9 +49,7 @@ class ApplyTests(QuestApiMixin):
 
         other = make_user()
         self.authenticate(other)
-        response = self.get(
-            "/api/quests/?latitude=-7.771234&longitude=110.377890"
-        )
+        response = self.get("/api/quests/?latitude=-7.771234&longitude=110.377890")
 
         self.assertEqual(self.body(response)["data"]["count"], 0)
 
@@ -230,9 +228,7 @@ class ApplicantListTests(QuestApiMixin):
         )
         self.authenticate(self.giver)
 
-        response = self.get(
-            f"/api/quests/{self.quest.id}/applicants/?status=rejected"
-        )
+        response = self.get(f"/api/quests/{self.quest.id}/applicants/?status=rejected")
 
         self.assertEqual(len(self.body(response)["data"]["results"]), 1)
 
@@ -420,9 +416,7 @@ class RejectTests(QuestApiMixin):
 
         viewer = make_user()
         self.authenticate(viewer)
-        response = self.get(
-            "/api/quests/?latitude=-7.771234&longitude=110.377890"
-        )
+        response = self.get("/api/quests/?latitude=-7.771234&longitude=110.377890")
 
         self.assertEqual(self.body(response)["data"]["count"], 1)
 

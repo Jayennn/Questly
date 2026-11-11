@@ -40,9 +40,7 @@ def index(request: Request) -> Response:
 
 def _publish(request: Request) -> Response:
     try:
-        quest = services.publish_quest(
-            request.user, cast(dict[str, Any], request.data)
-        )
+        quest = services.publish_quest(request.user, cast(dict[str, Any], request.data))
     except ServiceError as exc:
         return serviceErrorResponse(exc)
 
@@ -130,9 +128,7 @@ def apply_to_quest(request: Request, quest_id: uuid.UUID) -> Response:
                 "id": str(result.quest.id),
                 "status": result.quest.status,
                 "my_role": "applicant",
-                "application_count": services.pending_application_count(
-                    result.quest
-                ),
+                "application_count": services.pending_application_count(result.quest),
             },
         },
         status_code=status.HTTP_201_CREATED,
@@ -144,9 +140,7 @@ def apply_to_quest(request: Request, quest_id: uuid.UUID) -> Response:
 def applicants(request: Request, quest_id: uuid.UUID) -> Response:
     """List the applicants of a quest. Quest Giver only."""
     try:
-        result = services.list_applicants(
-            request.user, quest_id, request.query_params
-        )
+        result = services.list_applicants(request.user, quest_id, request.query_params)
     except ServiceError as exc:
         return serviceErrorResponse(exc)
 

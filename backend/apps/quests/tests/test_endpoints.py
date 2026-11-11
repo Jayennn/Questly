@@ -159,9 +159,7 @@ class BrowseQuestTests(QuestApiMixin):
 
     def guild_url(self, **params: object) -> str:
         query = "&".join(f"{k}={v}" for k, v in params.items())
-        base = (
-            f"/api/quests/?latitude={BASE_LATITUDE}&longitude={BASE_LONGITUDE}"
-        )
+        base = f"/api/quests/?latitude={BASE_LATITUDE}&longitude={BASE_LONGITUDE}"
         return f"{base}&{query}" if query else base
 
     def test_requires_authentication(self) -> None:
@@ -250,7 +248,9 @@ class BrowseQuestTests(QuestApiMixin):
 
         response = self.get(self.guild_url())
 
-        self.assertIsNone(self.body(response)["data"]["results"][0]["application_count"])
+        self.assertIsNone(
+            self.body(response)["data"]["results"][0]["application_count"]
+        )
 
     def test_rejects_a_radius_other_than_two_kilometres(self) -> None:
         response = self.get(self.guild_url(radius_km=5))
@@ -422,18 +422,14 @@ class ReadQuestTests(QuestApiMixin):
         self.quest.save()
         self.authenticate(self.viewer)
 
-        self.assertEqual(
-            self.get(f"/api/quests/{self.quest.id}/").status_code, 404
-        )
+        self.assertEqual(self.get(f"/api/quests/{self.quest.id}/").status_code, 404)
 
     def test_the_owner_can_read_their_own_quest_in_any_status(self) -> None:
         self.quest.status = QuestStatus.APPLIED
         self.quest.save()
         self.authenticate(self.giver)
 
-        self.assertEqual(
-            self.get(f"/api/quests/{self.quest.id}/").status_code, 200
-        )
+        self.assertEqual(self.get(f"/api/quests/{self.quest.id}/").status_code, 200)
 
     def test_an_unknown_quest_is_not_found(self) -> None:
         self.authenticate(self.viewer)
