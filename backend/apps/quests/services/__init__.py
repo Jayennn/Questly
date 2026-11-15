@@ -3,27 +3,25 @@
 Views parse a request and shape a response; everything a rule depends on lives
 here, so the same operation can be driven from a management command, a scheduled
 job, or a test without an HTTP client.
+
+The reads moved to `apps.quests.selectors` — the Guild listing, reading one quest,
+and the applicant list — per AGENTS.md's split. Nothing is re-exported back
+through here: a service that exports a selector's function would let the next
+caller believe the read belongs to the write layer, and the split would erode one
+convenience at a time.
 """
 
+from apps.quests.policy import auto_release_enabled
+
 from .applications import (
-    ApplicantList,
     ApplyResult,
     DecisionResult,
     apply_to_quest,
     approve_application,
-    list_applicants,
     reject_application,
-)
-from .filters import (
-    DEFAULT_PAGE_SIZE,
-    GUILD_RADIUS_KM,
-    MAX_PAGE_SIZE,
-    QuestFilters,
-    parse_quest_filters,
 )
 from .lifecycle import (
     LifecycleResult,
-    auto_release_enabled,
     auto_release_quests,
     cancel_quest,
     close_assignment,
@@ -38,29 +36,16 @@ from .lifecycle import (
     timeout_assignments,
     withdraw_assignment,
 )
-from .publishing import (
-    QuestPage,
-    browse_quests,
-    pending_application_count,
-    publish_quest,
-    read_quest,
-)
+from .publishing import pending_application_count, publish_quest
 
 __all__ = [
-    "DEFAULT_PAGE_SIZE",
-    "GUILD_RADIUS_KM",
-    "MAX_PAGE_SIZE",
-    "ApplicantList",
     "ApplyResult",
     "DecisionResult",
     "LifecycleResult",
-    "QuestFilters",
-    "QuestPage",
     "apply_to_quest",
     "approve_application",
     "auto_release_enabled",
     "auto_release_quests",
-    "browse_quests",
     "cancel_quest",
     "close_assignment",
     "complete_work",
@@ -69,11 +54,8 @@ __all__ = [
     "due_for_auto_release",
     "due_for_expiry",
     "expire_quests",
-    "list_applicants",
-    "parse_quest_filters",
     "pending_application_count",
     "publish_quest",
-    "read_quest",
     "reject_application",
     "start_window_closes_at",
     "start_work",

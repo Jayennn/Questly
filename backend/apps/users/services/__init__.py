@@ -1,4 +1,11 @@
-"""Account use cases: registration, sessions, profiles, listing, verification."""
+"""Account use cases: registration, sessions, profiles, listing, verification.
+
+Reads live in `apps.users.selectors`, per AGENTS.md's split: the review queue,
+one submission for a reviewer, the caller's latest submission, and another
+account's public profile are queries rather than decisions. `retention_policy`
+stays here because it is the contract's policy object assembled from settings,
+not a read of a row.
+"""
 
 from .auth import login, logout, refresh_access_token, register_user
 from .profiles import (
@@ -6,7 +13,6 @@ from .profiles import (
     MAX_PAGE_SIZE,
     AccountPage,
     list_accounts,
-    read_public_profile,
     update_profile,
 )
 from .sanctions import (
@@ -22,10 +28,7 @@ from .verification import (
     due_for_purge,
     expire_stale,
     payload,
-    pending_for_review,
     purge_expired_documents,
-    read_latest,
-    read_submission,
     reject,
     retention_policy,
     stale_pending,
@@ -48,11 +51,7 @@ __all__ = [
     "login",
     "logout",
     "payload",
-    "pending_for_review",
     "purge_expired_documents",
-    "read_latest",
-    "read_public_profile",
-    "read_submission",
     "refresh_access_token",
     "register_user",
     "reject",

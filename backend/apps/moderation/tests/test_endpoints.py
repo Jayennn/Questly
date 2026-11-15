@@ -6,9 +6,11 @@ service but not on the route is a permission nobody has.
 """
 
 import uuid
+from datetime import timedelta
 from typing import cast
 
 from django.http import HttpResponse
+from django.utils import timezone
 from rest_framework.test import APIClient
 
 from apps.audit.models import AuditAction, AuditLog
@@ -126,6 +128,47 @@ class ReportAdminEndpointTests(QuestApiMixin):
         self.assertEqual(data["count"], 1)
         self.assertEqual(data["status_counts"]["open"], 1)
         self.assertEqual(data["results"][0]["reporter"]["id"], str(self.reporter.id))
+
+    def test_the_date_bounds_actually_filter(self) -> None:
+        """A bound that is validated and then ignored is worse than no bound.
+
+        `created_from` and `created_to` are documented as inclusive bounds, and an
+        earlier version parsed them, refused a malformed one, and applied neither
+        — so an Admin asking for "reports since Monday" silently got the whole
+        queue and had no way to tell.
+        """
+        self.authenticate(self.admin)
+        Report.objects.filter(pk=self.report_id).update(
+            created_at=timezone.now() - timedelta(days=10)
+        )
+        yesterday = (timezone.now() - timedelta(days=1)).strftime("%Y-%m-%dT%H:%M:%SZ")
+        long_ago = (timezone.now() - timedelta(days=30)).strftime("%Y-%m-%dT%H:%M:%SZ")
+
+        def count(query: str) -> int:
+            response = self.get(f"/api/admin/reports/?{query}")
+            return cast(int, self.body(response)["data"]["count"])
+
+        self.assertEqual(count(""), 1, "the report is in the queue")
+        self.assertEqual(
+            count(f"created_from={long_ago}"), 1, "a bound before it keeps it"
+        )
+        self.assertEqual(
+            count(f"created_from={yesterday}"), 0, "created_from after it drops it"
+        )
+        self.assertEqual(
+            count(f"created_to={yesterday}"), 1, "created_to after it keeps it"
+        )
+        self.assertEqual(
+            count(f"created_to={long_ago}"), 0, "created_to before it drops it"
+        )
+
+    def test_a_malformed_date_is_refused(self) -> None:
+        self.authenticate(self.admin)
+
+        response = self.get("/api/admin/reports/?created_from=yesterday")
+
+        self.assertEqual(response.status_code, 400)
+        self.assertIn("created_from", self.body(response)["errors"])
 
     def test_the_detail_carries_the_reporter_history(self) -> None:
         self.authenticate(self.admin)

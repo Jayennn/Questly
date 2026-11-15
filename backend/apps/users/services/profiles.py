@@ -1,6 +1,5 @@
 """Profile reads and writes, and the account listing."""
 
-import uuid
 from collections.abc import Mapping
 from dataclasses import dataclass
 from typing import Any, cast
@@ -115,22 +114,6 @@ def list_accounts(params: Mapping[str, Any]) -> AccountPage:
         page=page_number,
         page_size=page_size,
     )
-
-
-def read_public_profile(viewer: User, user_id: uuid.UUID) -> User:
-    """Another account's public profile.
-
-    The caller's own id is refused so that email and phone stay readable from
-    exactly one place.
-    """
-    if user_id == viewer.id:
-        raise ServiceError("Use the profile endpoint for your own account", 404)
-
-    user = User.objects.filter(id=user_id).first()
-    if user is None:
-        raise ServiceError("User not found", 404)
-
-    return user
 
 
 def _positive_int(raw: Any, field: str, default: int) -> int:
