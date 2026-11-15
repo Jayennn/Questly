@@ -22,9 +22,10 @@ Two rules are not about the ledger and matter just as much:
   This is the strongest link in the chain, and it is only possible because
   verification stores the legal name rather than just a flag.
 
-The destination is copied onto the withdrawal row rather than referenced from a
-saved account, so a later edit to a saved account cannot rewrite where money
-already went.
+The destination comes from a saved `BankAccount`, chosen by id, and is **copied**
+onto the withdrawal row. The saved account is the input; the copy is the record.
+Deleting or editing the saved account therefore cannot rewrite where money
+already went — which is the only reason it is safe to let users delete one.
 """
 
 import logging
@@ -39,11 +40,16 @@ from django.utils import timezone
 
 from apps.audit import services as audit
 from apps.audit.models import AuditAction
-from apps.users.enums import VerificationDecision, VerificationStatus
-from apps.users.models import User, VerificationSubmission
-from apps.wallet.enums import AccountType, EntryDirection, EventType, WithdrawalStatus
+from apps.users.models import User
+from apps.wallet.enums import (
+    AccountType,
+    EntryDirection,
+    EventType,
+    WithdrawalStatus,
+)
 from apps.wallet.models import LedgerAccount, Withdrawal
-from apps.wallet.services import xendit
+from apps.wallet.services import bank_accounts, xendit
+from apps.wallet.services.identity import names_match, verified_legal_name
 from apps.wallet.services.ledger import (
     ZERO,
     Entry,
@@ -59,26 +65,6 @@ logger = logging.getLogger(__name__)
 MIN_AMOUNT = settings.WITHDRAWAL_MIN_AMOUNT
 MAX_AMOUNT = settings.WITHDRAWAL_MAX_AMOUNT
 FEE = settings.WITHDRAWAL_FEE
-
-# Bank codes the platform will send to. A closed list rather than free text: a
-# typo in a bank code is a payout that fails after the money has been reserved,
-# and the failure surfaces as an unexplained "processing" row.
-SUPPORTED_BANKS = frozenset(
-    {
-        "BCA",
-        "BNI",
-        "BRI",
-        "MANDIRI",
-        "PERMATA",
-        "CIMB",
-        "BSI",
-        "DANAMON",
-        "BTN",
-        "OCBC",
-        "PANIN",
-        "MEGA",
-    }
-)
 
 
 def _validated_amount(raw: Any) -> Decimal:
@@ -97,38 +83,6 @@ def _validated_amount(raw: Any) -> Decimal:
     if amount > MAX_AMOUNT:
         raise ServiceError(f"The maximum withdrawal is {MAX_AMOUNT:.0f}", 400)
     return amount.quantize(Decimal("0.01"))
-
-
-def _verified_legal_name(user: User) -> str:
-    """The name on the account's approved identity submission.
-
-    Read from the submission rather than from a field on `User` because the
-    submission is where the reviewer recorded it, and a projection of it on the
-    account would be a second place to keep in step.
-    """
-    if user.verification_status != VerificationStatus.VERIFIED:
-        raise ServiceError(
-            "Only verified accounts can withdraw. Submit a verification request first.",
-            403,
-        )
-
-    submission = (
-        VerificationSubmission.objects.filter(
-            user=user, status=VerificationDecision.APPROVED
-        )
-        .order_by("-reviewed_at")
-        .first()
-    )
-    if submission is None:
-        # Verified without a submission — seeded, or set by hand. There is no
-        # name to compare against, so the safe answer is to refuse rather than
-        # to skip the check that makes withdrawals safe.
-        raise ServiceError(
-            "This account has no approved identity on file, so a withdrawal "
-            "cannot be matched to a name",
-            409,
-        )
-    return submission.legal_name
 
 
 def _clearing_account(withdrawal_id: uuid.UUID) -> LedgerAccount:
@@ -243,39 +197,25 @@ def request_withdrawal(user: User, data: Mapping[str, Any]) -> Withdrawal:
     reserve commits the money first, so a gateway call that hangs or crashes
     cannot leave a payout in flight for funds the user still holds. If the call
     fails, the reserve is reversed and the row is marked failed.
+
+    The destination comes from a saved account, chosen by id, and is **copied**
+    onto the withdrawal. The copy is what makes the record true later: the user
+    may edit or delete that saved account, and the payout must still say where the
+    money went.
     """
     amount = _validated_amount(data.get("amount"))
 
-    bank_code = str(data.get("bank_code") or "").strip().upper()
-    if bank_code not in SUPPORTED_BANKS:
-        raise ServiceError(
-            "Unsupported bank",
-            400,
-            {"bank_code": [f"must be one of {sorted(SUPPORTED_BANKS)}"]},
-        )
+    account = bank_accounts.owned(user, data.get("bank_account_id"))
+    bank_code = account.bank_code
+    account_number = account.account_number
+    holder = account.account_holder_name
 
-    account_number = str(data.get("account_number") or "").strip()
-    if not (account_number.isdigit() and 6 <= len(account_number) <= 20):
-        raise ServiceError(
-            "The account number must be 6 to 20 digits",
-            400,
-            {"account_number": ["must be 6 to 20 digits"]},
-        )
-
-    holder = str(data.get("account_holder_name") or "").strip()
-    if len(holder) < 3:
-        raise ServiceError(
-            "The account holder name is required",
-            400,
-            {"account_holder_name": ["must be at least 3 characters"]},
-        )
-
-    legal_name = _verified_legal_name(user)
-
-    # Case and spacing only: the bank compares the string, and "BUDI  SANTOSO"
-    # against "Budi Santoso" is a mismatch a person would call a match. Anything
-    # looser than this starts accepting names that differ.
-    if " ".join(holder.split()).casefold() != " ".join(legal_name.split()).casefold():
+    # Checked again here, and not only when the account was saved: an identity can
+    # be re-verified with a corrected name afterwards, and a saved account must
+    # not keep routing money to the name that was superseded. This is the check
+    # that stands between a stale row and a payout.
+    legal_name = verified_legal_name(user)
+    if not names_match(holder, legal_name):
         raise ServiceError(
             "The account holder name must match your verified identity",
             403,
@@ -300,6 +240,7 @@ def request_withdrawal(user: User, data: Mapping[str, Any]) -> Withdrawal:
     with db_transaction.atomic():
         withdrawal = Withdrawal.objects.create(
             user=user,
+            bank_account=account,
             amount=amount,
             fee=fee,
             total_debited=total,

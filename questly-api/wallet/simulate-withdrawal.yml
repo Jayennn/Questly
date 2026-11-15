@@ -1,7 +1,7 @@
 info:
   name: Simulate Withdrawal
   type: http
-  seq: 7
+  seq: 10
   tags:
     - withdrawal
 

@@ -2,7 +2,10 @@ import { Fonts } from "@/constants/theme";
 import { describeError } from "@/lib/api";
 import { VERIFICATION_LABELS, formatRupiah } from "@/lib/format";
 import {
+  useBankAccounts,
+  useCreateBankAccount,
   useCreateWithdrawal,
+  useDeleteBankAccount,
   useMe,
   useSimulateWithdrawal,
   useWallet,
@@ -61,19 +64,28 @@ const FEE = 2_500;
  * funds first and only the bank's answer settles them, so a balance shown as
  * sent before the gateway said so would be a number the ledger does not have.
  *
- * The account holder name must match the verified identity, which is enforced
- * server-side. It is asked for rather than prefilled because the legal name is
- * stored on the verification submission, not on the profile the app can read —
- * and a prefilled guess that merely looks right is worse than a field the user
- * must fill in deliberately.
+ * **The destination is a saved account, not three fields.** It is added once, and
+ * its holder name is checked against the verified identity at that moment — so a
+ * name that will be refused is refused while the user can still fix it, rather
+ * than after the funds have been reserved. This screen then only picks which of
+ * their accounts the money leaves from.
+ *
+ * There is no default account, deliberately: a default is a silent destination,
+ * and the failure mode of a silent destination is money sent to the wrong place
+ * by someone in a hurry.
  */
 export default function WithdrawScreen() {
   const { data: me } = useMe();
   const { data: wallet } = useWallet();
   const createWithdrawal = useCreateWithdrawal();
   const simulate = useSimulateWithdrawal();
+  const { data: accounts } = useBankAccounts();
+  const createAccount = useCreateBankAccount();
+  const deleteAccount = useDeleteBankAccount();
 
   const [amount, setAmount] = useState<string>("");
+  const [selectedId, setSelectedId] = useState<string>("");
+  const [adding, setAdding] = useState(false);
   const [bank, setBank] = useState<string>("");
   const [accountNumber, setAccountNumber] = useState<string>("");
   const [holderName, setHolderName] = useState<string>("");
@@ -88,13 +100,16 @@ export default function WithdrawScreen() {
   const isHolderValid = holderName.trim().length >= 3;
   const isCovered =
     available === null || (isInRange && numericAmount + FEE <= available);
+
+  // The account the user picked, or the only one they have. Never guessed from a
+  // default: with two accounts saved, one of them is not obviously "theirs".
+  const selected =
+    accounts?.results.find((row) => row.id === selectedId) ??
+    (accounts?.results.length === 1 ? accounts.results[0] : undefined);
+
+  const canAddAccount = isAccountValid && isHolderValid && bank !== "";
   const canSubmit =
-    isInRange &&
-    isAccountValid &&
-    isHolderValid &&
-    isCovered &&
-    bank !== "" &&
-    !createWithdrawal.isPending;
+    isInRange && isCovered && selected !== undefined && !createWithdrawal.isPending;
 
   // Poll only while a row is in flight and still unresolved.
   const { data: polled } = useWithdrawalStatus(
@@ -110,11 +125,14 @@ export default function WithdrawScreen() {
   const reset = () => {
     setCreated(null);
     setAmount("");
+    setSelectedId("");
+    setAdding(false);
     setBank("");
     setAccountNumber("");
     setHolderName("");
     createWithdrawal.reset();
     simulate.reset();
+    createAccount.reset();
   };
 
   if (me !== undefined && me.verification_status !== "verified") {
@@ -198,6 +216,9 @@ export default function WithdrawScreen() {
           </View>
 
           <View style={styles.summary}>
+            {/* Read from the withdrawal, not from the saved account: these are
+                the details the money actually went to, and they stay correct
+                even if that account is edited or deleted afterwards. */}
             <SummaryRow label="Bank" value={withdrawal.bank_code} />
             <SummaryRow label="Rekening" value={withdrawal.account_number} />
             <SummaryRow label="Atas nama" value={withdrawal.account_holder_name} />
@@ -381,60 +402,166 @@ export default function WithdrawScreen() {
             ) : null}
 
             <View style={styles.fieldGroup}>
-              <Text style={styles.label}>Bank tujuan</Text>
-              <View style={styles.bankGrid}>
-                {BANKS.map((code) => {
-                  const isSelected = bank === code;
-                  return (
-                    <Pressable
-                      key={code}
-                      style={[styles.chip, isSelected && styles.pillActive]}
-                      onPress={() => setBank(code)}
-                    >
-                      <Text
+              <Text style={styles.label}>Rekening tujuan</Text>
+
+              {accounts === undefined ? (
+                <ActivityIndicator color="#056DFF" />
+              ) : accounts.results.length === 0 ? (
+                <Text style={styles.fieldHint}>
+                  Belum ada rekening tersimpan. Tambahkan satu di bawah — nama
+                  pemiliknya harus sama dengan identitas yang sudah diverifikasi.
+                </Text>
+              ) : (
+                <View style={styles.accountList}>
+                  {accounts.results.map((account) => {
+                    const isSelected = selected?.id === account.id;
+                    return (
+                      <Pressable
+                        key={account.id}
                         style={[
-                          styles.pillText,
-                          isSelected && styles.pillTextActive,
+                          styles.accountRow,
+                          isSelected && styles.accountRowActive,
                         ]}
+                        onPress={() => setSelectedId(account.id)}
                       >
-                        {code}
-                      </Text>
-                    </Pressable>
-                  );
-                })}
+                        <View style={styles.accountMain}>
+                          <Text style={styles.accountBank}>
+                            {account.bank_code}
+                          </Text>
+                          <Text style={styles.accountNumber}>
+                            {account.account_number}
+                          </Text>
+                          <Text style={styles.accountHolder}>
+                            {account.account_holder_name}
+                          </Text>
+                        </View>
+                        <Pressable
+                          hitSlop={10}
+                          onPress={() => {
+                            // Safe at any time: a payout copied the destination
+                            // onto itself, so this cannot rewrite history.
+                            if (selected?.id === account.id) setSelectedId("");
+                            deleteAccount.mutate(account.id);
+                          }}
+                        >
+                          <Ionicons
+                            name="close-circle-outline"
+                            size={20}
+                            color="#8e8e93"
+                          />
+                        </Pressable>
+                      </Pressable>
+                    );
+                  })}
+                </View>
+              )}
+
+              {accounts !== undefined && accounts.results.length > 0 ? (
+                <Pressable onPress={() => setAdding((open) => !open)}>
+                  <Text style={styles.addToggle}>
+                    {adding ? "Batal" : "+ Tambah rekening lain"}
+                  </Text>
+                </Pressable>
+              ) : null}
+            </View>
+
+            {adding || (accounts !== undefined && accounts.results.length === 0) ? (
+              <View style={styles.fieldGroup}>
+                <Text style={styles.label}>Bank</Text>
+                <View style={styles.bankGrid}>
+                  {BANKS.map((code) => {
+                    const isSelected = bank === code;
+                    return (
+                      <Pressable
+                        key={code}
+                        style={[styles.chip, isSelected && styles.pillActive]}
+                        onPress={() => setBank(code)}
+                      >
+                        <Text
+                          style={[
+                            styles.pillText,
+                            isSelected && styles.pillTextActive,
+                          ]}
+                        >
+                          {code}
+                        </Text>
+                      </Pressable>
+                    );
+                  })}
+                </View>
+
+                <Text style={styles.label}>Nomor rekening</Text>
+                <TextInput
+                  style={styles.field}
+                  keyboardType="numeric"
+                  placeholder="6–20 digit"
+                  placeholderTextColor="rgba(30, 30, 30, 0.4)"
+                  value={accountNumber}
+                  onChangeText={(text) =>
+                    setAccountNumber(text.replace(/\D/g, "").slice(0, 20))
+                  }
+                  maxLength={20}
+                />
+
+                <Text style={styles.label}>Nama pemilik rekening</Text>
+                <TextInput
+                  style={styles.field}
+                  placeholder="Sesuai identitas terverifikasi"
+                  placeholderTextColor="rgba(30, 30, 30, 0.4)"
+                  value={holderName}
+                  onChangeText={setHolderName}
+                  autoCapitalize="words"
+                />
+                <Text style={styles.fieldHint}>
+                  Harus sama dengan nama pada identitas yang sudah kamu
+                  verifikasi. Server menolak nama yang berbeda, dan menolak di
+                  sini — bukan setelah dananya ditahan.
+                </Text>
+
+                {createAccount.isError ? (
+                  <Text style={styles.error}>
+                    {describeError(createAccount.error)}
+                  </Text>
+                ) : null}
+
+                <Pressable
+                  onPress={() =>
+                    createAccount.mutate(
+                      {
+                        bank_code: bank,
+                        account_number: accountNumber,
+                        account_holder_name: holderName.trim(),
+                      },
+                      {
+                        onSuccess: (account) => {
+                          setSelectedId(account.id);
+                          setAdding(false);
+                          setBank("");
+                          setAccountNumber("");
+                          setHolderName("");
+                        },
+                      },
+                    )
+                  }
+                  disabled={!canAddAccount || createAccount.isPending}
+                  style={({ pressed }) => [
+                    styles.secondaryButton,
+                    pressed && { opacity: 0.9 },
+                    (!canAddAccount || createAccount.isPending) && {
+                      opacity: 0.5,
+                    },
+                  ]}
+                >
+                  {createAccount.isPending ? (
+                    <ActivityIndicator color="#056DFF" />
+                  ) : (
+                    <Text style={styles.secondaryButtonText}>
+                      Simpan rekening
+                    </Text>
+                  )}
+                </Pressable>
               </View>
-            </View>
-
-            <View style={styles.fieldGroup}>
-              <Text style={styles.label}>Nomor rekening</Text>
-              <TextInput
-                style={styles.field}
-                keyboardType="numeric"
-                placeholder="6–20 digit"
-                placeholderTextColor="rgba(30, 30, 30, 0.4)"
-                value={accountNumber}
-                onChangeText={(text) =>
-                  setAccountNumber(text.replace(/\D/g, "").slice(0, 20))
-                }
-                maxLength={20}
-              />
-            </View>
-
-            <View style={styles.fieldGroup}>
-              <Text style={styles.label}>Nama pemilik rekening</Text>
-              <TextInput
-                style={styles.field}
-                placeholder="Sesuai identitas terverifikasi"
-                placeholderTextColor="rgba(30, 30, 30, 0.4)"
-                value={holderName}
-                onChangeText={setHolderName}
-                autoCapitalize="words"
-              />
-              <Text style={styles.fieldHint}>
-                Harus sama dengan nama pada identitas yang sudah kamu
-                verifikasi. Nama yang berbeda ditolak server.
-              </Text>
-            </View>
+            ) : null}
 
             {createWithdrawal.isError ? (
               <Text style={styles.error}>
@@ -447,9 +574,9 @@ export default function WithdrawScreen() {
                 createWithdrawal.mutate(
                   {
                     amount: numericAmount,
-                    bank_code: bank,
-                    account_number: accountNumber,
-                    account_holder_name: holderName.trim(),
+                    // The id, never the details: the destination was checked
+                    // when it was saved, and a body typed here could not be.
+                    bank_account_id: selected?.id ?? "",
                   },
                   { onSuccess: setCreated },
                 )
@@ -668,6 +795,64 @@ const styles = StyleSheet.create({
     fontFamily: Fonts.sans,
     fontSize: 12,
     color: "#8e8e93",
+  },
+  accountList: {
+    gap: 8,
+  },
+  accountRow: {
+    flexDirection: "row",
+    alignItems: "center",
+    justifyContent: "space-between",
+    borderWidth: 1,
+    borderColor: "#ededed",
+    borderRadius: 14,
+    paddingHorizontal: 16,
+    paddingVertical: 12,
+  },
+  accountRowActive: {
+    borderColor: "#056DFF",
+    backgroundColor: "rgba(5, 109, 255, 0.06)",
+  },
+  accountMain: {
+    gap: 2,
+  },
+  accountBank: {
+    fontFamily: Fonts.sans,
+    fontWeight: "600",
+    fontSize: 14,
+    color: "#1e1e1e",
+  },
+  accountNumber: {
+    fontFamily: Fonts.sans,
+    fontSize: 13,
+    color: "#1e1e1e",
+    letterSpacing: 0.5,
+  },
+  accountHolder: {
+    fontFamily: Fonts.sans,
+    fontSize: 12,
+    color: "#8e8e93",
+  },
+  addToggle: {
+    fontFamily: Fonts.sans,
+    fontWeight: "600",
+    fontSize: 13,
+    color: "#056DFF",
+    paddingVertical: 4,
+  },
+  secondaryButton: {
+    borderWidth: 1,
+    borderColor: "#056DFF",
+    borderRadius: 14,
+    paddingVertical: 14,
+    alignItems: "center",
+    marginTop: 4,
+  },
+  secondaryButtonText: {
+    fontFamily: Fonts.sans,
+    fontWeight: "600",
+    fontSize: 15,
+    color: "#056DFF",
   },
   error: {
     fontFamily: Fonts.sans,

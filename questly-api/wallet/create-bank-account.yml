@@ -1,0 +1,84 @@
+info:
+  name: Create Bank Account
+  type: http
+  seq: 5
+  tags:
+    - withdrawal
+
+http:
+  method: POST
+  url: "{{baseUrl}}/api/wallet/bank-accounts/"
+  auth:
+    type: bearer
+    token: "{{verifiedAccessToken}}"
+  body:
+    type: json
+    data: |-
+      {
+        "bank_code": "BCA",
+        "account_number": "1234567890",
+        "account_holder_name": "Alex Pratama"
+      }
+
+runtime:
+  scripts:
+    - type: tests
+      code: |-
+        test("returns 201", function () {
+          expect(res.getStatus()).to.equal(201);
+        });
+        test("the account number comes back masked", function () {
+          const data = res.getBody().data;
+          expect(data.account_number).to.equal("******7890");
+          expect(JSON.stringify(res.getBody())).to.not.include("1234567890");
+        });
+        test("the check is recorded as identity, not provider", function () {
+          // `provider` would mean the bank confirmed the owner of this account
+          // number. Nothing calls an account-inquiry API, so claiming it here
+          // would be the platform asserting a check it never ran.
+          expect(res.getBody().data.name_checked_by).to.equal("identity");
+        });
+    - type: after-response
+      code: |-
+        bru.setVar("bankAccountId", res.getBody().data.id);
+
+docs: |-
+  Save a destination (`POST /api/wallet/bank-accounts/`). Authenticated and
+  **verified**.
+
+  A withdrawal is then two fields — an amount and one of these ids — instead of a
+  bank code, an account number and a name typed again each time. A destination
+  retyped in a hurry is a payout to the wrong account, and the platform cannot
+  check a number it has never seen.
+
+  | Field | Rules |
+  |---|---|
+  | `bank_code` | one of BCA, BNI, BRI, MANDIRI, PERMATA, CIMB, BSI, DANAMON, BTN, OCBC, PANIN, MEGA; case-insensitive, stored uppercase |
+  | `account_number` | 6–20 digits |
+  | `account_holder_name` | must match the verified legal name |
+
+  **The name is checked here, once.** It is compared against the `legal_name` on
+  the approved KTP submission — case and spacing ignored, because "BUDI  SANTOSO"
+  is the same name to a person and a refusal there would fail honest users over a
+  shifted space.
+
+  `name_checked_by` is the honest part: `identity` means the name matched a
+  document a reviewer approved. It does **not** mean the bank confirmed who owns
+  that account number — `provider` would say that, and nothing can produce it yet.
+
+  Saving the same destination twice answers **409** — see
+  `wallet/Save Bank Account Again`. The same number at two banks is two accounts,
+  because an account number is only unique within a bank.
+
+  There is no default account and no way to mark one: the user picks per
+  withdrawal. A silent default is how money reaches the wrong place.
+
+  Errors: 400 a bad bank, number or name; 401; 403 unverified, or the name does
+  not match; 409 already saved; 429 too many.
+
+settings:
+  encodeUrl: true
+  timeout: 0
+  followRedirects: true
+  maxRedirects: 5
+  forwardAuthorizationHeader: false

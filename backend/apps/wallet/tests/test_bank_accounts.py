@@ -1,0 +1,320 @@
+"""Saved bank accounts: validated once, then chosen per withdrawal.
+
+The rules these tests hold:
+
+- The holder name must match the verified legal name **when the account is saved**,
+  so a user finds out while they can still fix it rather than after the money is
+  reserved.
+- `name_checked_by` says `identity`, never `provider`. Recording the stronger claim
+  for a string comparison would be the platform asserting a check it never ran.
+- Deleting an account does not touch a payout that used it: the withdrawal copied
+  the destination when it was created.
+"""
+
+import json
+from typing import Any, cast
+from unittest.mock import patch
+
+from django.http import HttpResponse
+from rest_framework.test import APIClient
+
+from apps.users.enums import VerificationStatus
+from apps.wallet.enums import NameCheckedBy
+from apps.wallet.models import BankAccount
+from apps.wallet.services import (
+    add_bank_account,
+    delete_bank_account,
+    list_bank_accounts,
+    xendit,
+)
+from apps.wallet.services import withdrawals as withdrawal_service
+from apps.wallet.tests.test_withdrawals import (
+    LEGAL_NAME,
+    PAYOUT,
+    fund,
+    make_bank_account,
+    make_user,
+)
+from config.errors import ServiceError
+from config.testing import ThrottleIsolatedTestCase
+
+ACCOUNT = {
+    "bank_code": "BCA",
+    "account_number": "1234567890",
+    "account_holder_name": LEGAL_NAME,
+}
+
+
+class AddTests(ThrottleIsolatedTestCase):
+    def setUp(self) -> None:
+        self.user = make_user()
+
+    def test_a_matching_account_is_saved(self) -> None:
+        account = add_bank_account(self.user, ACCOUNT)
+
+        self.assertEqual(account.bank_code, "BCA")
+        self.assertEqual(account.account_number, "1234567890")
+        self.assertEqual(account.account_holder_name, LEGAL_NAME)
+
+    def test_the_check_is_recorded_as_identity(self) -> None:
+        """The weaker of the two claims, and the true one.
+
+        `provider` would mean the bank confirmed the owner of the account number.
+        Nothing calls an account-inquiry API, so writing it here would be a claim
+        the platform cannot support.
+        """
+        account = add_bank_account(self.user, ACCOUNT)
+
+        self.assertEqual(account.name_checked_by, NameCheckedBy.IDENTITY)
+
+    def test_a_different_name_is_refused(self) -> None:
+        with self.assertRaises(ServiceError) as caught:
+            add_bank_account(
+                self.user, {**ACCOUNT, "account_holder_name": "Budi Santosa"}
+            )
+
+        self.assertEqual(caught.exception.status_code, 403)
+        self.assertEqual(BankAccount.objects.count(), 0)
+
+    def test_case_and_spacing_differences_are_accepted(self) -> None:
+        """A bank compares the string; a person would call these a match."""
+        account = add_bank_account(
+            self.user, {**ACCOUNT, "account_holder_name": "  BUDI   santoso "}
+        )
+
+        # Normalized on the way in, so the stored name is the one that will be
+        # compared at payout time without carrying stray whitespace.
+        self.assertEqual(account.account_holder_name, "BUDI santoso")
+
+    def test_an_unverified_account_cannot_save_a_destination(self) -> None:
+        self.user.verification_status = VerificationStatus.UNVERIFIED
+        self.user.save()
+
+        with self.assertRaises(ServiceError) as caught:
+            add_bank_account(self.user, ACCOUNT)
+
+        self.assertEqual(caught.exception.status_code, 403)
+        self.assertEqual(BankAccount.objects.count(), 0)
+
+    def test_a_verified_account_with_no_identity_on_file_is_refused(self) -> None:
+        """Seeded accounts are verified without a submission. Refuse, do not skip."""
+        seeded = make_user(verified=True, legal_name=None)
+
+        with self.assertRaises(ServiceError) as caught:
+            add_bank_account(seeded, ACCOUNT)
+
+        self.assertEqual(caught.exception.status_code, 409)
+
+    def test_an_unsupported_bank_is_refused(self) -> None:
+        with self.assertRaises(ServiceError) as caught:
+            add_bank_account(self.user, {**ACCOUNT, "bank_code": "NOTABANK"})
+
+        self.assertEqual(caught.exception.status_code, 400)
+
+    def test_the_bank_code_is_stored_uppercase(self) -> None:
+        account = add_bank_account(self.user, {**ACCOUNT, "bank_code": "bca"})
+
+        self.assertEqual(account.bank_code, "BCA")
+
+    def test_a_bad_account_number_is_refused(self) -> None:
+        for bad in ("abc123", "123", "123456789012345678901", ""):
+            with (
+                self.subTest(account_number=bad),
+                self.assertRaises(ServiceError) as caught,
+            ):
+                add_bank_account(self.user, {**ACCOUNT, "account_number": bad})
+
+            self.assertEqual(caught.exception.status_code, 400)
+
+    def test_a_holder_name_too_short_to_be_a_name_is_refused(self) -> None:
+        with self.assertRaises(ServiceError) as caught:
+            add_bank_account(self.user, {**ACCOUNT, "account_holder_name": "Al"})
+
+        self.assertEqual(caught.exception.status_code, 400)
+
+    def test_saving_the_same_destination_twice_is_refused(self) -> None:
+        """Two identical rows in a picker are two rows a user cannot tell apart."""
+        add_bank_account(self.user, ACCOUNT)
+
+        with self.assertRaises(ServiceError) as caught:
+            add_bank_account(self.user, ACCOUNT)
+
+        self.assertEqual(caught.exception.status_code, 409)
+        self.assertEqual(BankAccount.objects.count(), 1)
+
+    def test_the_same_number_at_two_banks_is_two_accounts(self) -> None:
+        """The number is not unique on its own; the bank is part of the identity."""
+        add_bank_account(self.user, ACCOUNT)
+        add_bank_account(self.user, {**ACCOUNT, "bank_code": "BNI"})
+
+        self.assertEqual(BankAccount.objects.count(), 2)
+
+    def test_two_users_can_save_the_same_destination(self) -> None:
+        other = make_user()
+
+        add_bank_account(self.user, ACCOUNT)
+        add_bank_account(other, ACCOUNT)
+
+        self.assertEqual(BankAccount.objects.count(), 2)
+
+
+class ListTests(ThrottleIsolatedTestCase):
+    def setUp(self) -> None:
+        self.user = make_user()
+
+    def test_an_account_with_no_destinations_lists_empty(self) -> None:
+        self.assertEqual(list_bank_accounts(self.user), [])
+
+    def test_only_the_callers_accounts_are_returned(self) -> None:
+        other = make_user()
+        mine = make_bank_account(self.user)
+        make_bank_account(other, account_number="9999999999")
+
+        self.assertEqual(
+            [account.id for account in list_bank_accounts(self.user)], [mine.id]
+        )
+
+    def test_the_newest_is_first(self) -> None:
+        first = make_bank_account(self.user, account_number="1111111111")
+        second = make_bank_account(self.user, account_number="2222222222")
+
+        self.assertEqual(
+            [account.id for account in list_bank_accounts(self.user)],
+            [second.id, first.id],
+        )
+
+
+class DeleteTests(ThrottleIsolatedTestCase):
+    def setUp(self) -> None:
+        self.user = make_user()
+        fund(self.user, "1000000")
+
+    def test_a_saved_account_can_be_removed(self) -> None:
+        account = make_bank_account(self.user)
+
+        delete_bank_account(self.user, account.id)
+
+        self.assertFalse(BankAccount.objects.filter(pk=account.id).exists())
+
+    def test_someone_elses_account_is_not_found(self) -> None:
+        other = make_user()
+        account = make_bank_account(other)
+
+        with self.assertRaises(ServiceError) as caught:
+            delete_bank_account(self.user, account.id)
+
+        self.assertEqual(caught.exception.status_code, 404)
+        self.assertTrue(BankAccount.objects.filter(pk=account.id).exists())
+
+    def test_deleting_leaves_the_payout_that_used_it_intact(self) -> None:
+        """The whole reason the destination is copied rather than referenced.
+
+        A user tidying up their saved accounts must not rewrite where money
+        already went, and a payout must stay readable after the account is gone.
+        """
+        account = make_bank_account(self.user)
+        with patch.object(xendit, "create_payout", return_value=PAYOUT):
+            withdrawal = withdrawal_service.request_withdrawal(
+                self.user, {"amount": 100000, "bank_account_id": str(account.id)}
+            )
+
+        delete_bank_account(self.user, account.id)
+
+        withdrawal.refresh_from_db()
+        self.assertIsNone(getattr(withdrawal, "bank_account_id", None))
+        self.assertEqual(withdrawal.bank_code, "BCA")
+        self.assertEqual(withdrawal.account_number, "1234567890")
+        self.assertEqual(withdrawal.account_holder_name, LEGAL_NAME)
+
+    def test_editing_the_saved_account_cannot_change_a_past_payout(self) -> None:
+        account = make_bank_account(self.user)
+        with patch.object(xendit, "create_payout", return_value=PAYOUT):
+            withdrawal = withdrawal_service.request_withdrawal(
+                self.user, {"amount": 100000, "bank_account_id": str(account.id)}
+            )
+
+        account.account_number = "9999999999"
+        account.save()
+
+        withdrawal.refresh_from_db()
+        self.assertEqual(withdrawal.account_number, "1234567890")
+
+
+class EndpointTests(ThrottleIsolatedTestCase):
+    def setUp(self) -> None:
+        self.api = APIClient()
+        self.user = make_user()
+        self.api.force_authenticate(self.user)
+
+    def post(self, data: dict[str, Any]) -> HttpResponse:
+        return cast(
+            HttpResponse,
+            self.api.post("/api/wallet/bank-accounts/", data, format="json"),
+        )
+
+    def test_saving_requires_authentication(self) -> None:
+        self.api.force_authenticate(None)
+
+        self.assertEqual(self.post(ACCOUNT).status_code, 401)
+
+    def test_saving_returns_the_account_with_a_masked_number(self) -> None:
+        response = self.post(ACCOUNT)
+
+        self.assertEqual(response.status_code, 201)
+        data = json.loads(response.content)["data"]
+        self.assertEqual(data["bank_code"], "BCA")
+        self.assertEqual(data["account_number"], "******7890")
+        self.assertEqual(data["name_checked_by"], "identity")
+        self.assertNotIn("1234567890", response.content.decode())
+
+    def test_a_mismatched_name_answers_403(self) -> None:
+        response = self.post({**ACCOUNT, "account_holder_name": "Someone Else"})
+
+        self.assertEqual(response.status_code, 403)
+
+    def test_a_duplicate_answers_409(self) -> None:
+        self.post(ACCOUNT)
+
+        self.assertEqual(self.post(ACCOUNT).status_code, 409)
+
+    def test_the_list_returns_the_callers_accounts(self) -> None:
+        self.post(ACCOUNT)
+
+        response = cast(HttpResponse, self.api.get("/api/wallet/bank-accounts/"))
+
+        self.assertEqual(response.status_code, 200)
+        results = json.loads(response.content)["data"]["results"]
+        self.assertEqual(len(results), 1)
+        self.assertEqual(results[0]["account_number"], "******7890")
+
+    def test_deleting_returns_the_id(self) -> None:
+        created = json.loads(self.post(ACCOUNT).content)["data"]
+
+        response = cast(
+            HttpResponse,
+            self.api.delete(f"/api/wallet/bank-accounts/{created['id']}/"),
+        )
+
+        self.assertEqual(response.status_code, 200)
+        self.assertEqual(json.loads(response.content)["data"]["id"], created["id"])
+        self.assertFalse(BankAccount.objects.exists())
+
+    def test_deleting_someone_elses_account_answers_404(self) -> None:
+        other = make_user()
+        account = make_bank_account(other)
+
+        response = cast(
+            HttpResponse, self.api.delete(f"/api/wallet/bank-accounts/{account.id}/")
+        )
+
+        self.assertEqual(response.status_code, 404)
+
+    def test_an_unknown_id_answers_404(self) -> None:
+        response = cast(
+            HttpResponse,
+            self.api.delete(
+                "/api/wallet/bank-accounts/00000000-0000-4000-8000-000000000000/"
+            ),
+        )
+
+        self.assertEqual(response.status_code, 404)

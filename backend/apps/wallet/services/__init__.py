@@ -1,5 +1,10 @@
 """Wallet use cases."""
 
+from apps.wallet.enums import SUPPORTED_BANKS
+
+from .bank_accounts import add as add_bank_account
+from .bank_accounts import delete as delete_bank_account
+from .bank_accounts import list_for_user as list_bank_accounts
 from .escrow import (
     COMMISSION_ACCOUNT_CODE,
     Release,
@@ -36,13 +41,6 @@ from .topup import (
     simulate_payment,
 )
 from .withdrawals import (
-    SUPPORTED_BANKS,
-    read_withdrawal,
-    recent_withdrawals,
-    request_withdrawal,
-    simulate_payout,
-)
-from .withdrawals import (
     apply_callback as apply_withdrawal_callback,
 )
 from .withdrawals import (
@@ -50,6 +48,12 @@ from .withdrawals import (
 )
 from .withdrawals import (
     find_for_callback as find_withdrawal_for_callback,
+)
+from .withdrawals import (
+    read_withdrawal,
+    recent_withdrawals,
+    request_withdrawal,
+    simulate_payout,
 )
 from .withdrawals import (
     settle as settle_withdrawal,
@@ -65,12 +69,14 @@ __all__ = [
     "Statement",
     "StatementRow",
     "account_for",
+    "add_bank_account",
     "apply_callback",
     "apply_withdrawal_callback",
     "balance_for",
     "commission_account",
     "create_top_up",
     "credit",
+    "delete_bank_account",
     "escrow_account",
     "expire",
     "external_account",
@@ -80,6 +86,7 @@ __all__ = [
     "global_sum",
     "held_balance",
     "hold_for_quest",
+    "list_bank_accounts",
     "post",
     "read_statement",
     "read_top_up",

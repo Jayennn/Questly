@@ -1,0 +1,56 @@
+info:
+  name: List Bank Accounts
+  type: http
+  seq: 6
+  tags:
+    - withdrawal
+
+http:
+  method: GET
+  url: "{{baseUrl}}/api/wallet/bank-accounts/"
+  auth:
+    type: bearer
+    token: "{{verifiedAccessToken}}"
+
+runtime:
+  scripts:
+    - type: tests
+      code: |-
+        test("returns 200", function () {
+          expect(res.getStatus()).to.equal(200);
+        });
+        test("the account just saved is here", function () {
+          const ids = res.getBody().data.results.map((row) => row.id);
+          expect(ids).to.include(bru.getVar("bankAccountId"));
+        });
+        test("no full account number is returned", function () {
+          // A picker needs to know which account is which, not its number.
+          expect(JSON.stringify(res.getBody())).to.not.include("1234567890");
+        });
+        test("each row says how the name was checked", function () {
+          const row = res.getBody().data.results.find(
+            (entry) => entry.id === bru.getVar("bankAccountId"),
+          );
+          expect(row.name_checked_by).to.equal("identity");
+        });
+
+docs: |-
+  The caller's saved destinations (`GET /api/wallet/bank-accounts/`).
+  Authenticated.
+
+  Unpaginated on purpose: a person saves a handful, and a picker that pages is
+  worse than a list that is slightly long.
+
+  Each row carries the masked number, the bank, the holder name and
+  `name_checked_by`. There is no `is_default` — the user selects the account for
+  each withdrawal, and nothing here designates one.
+
+  Expected: 200 with `results`, newest first.
+  Errors: 401.
+
+settings:
+  encodeUrl: true
+  timeout: 0
+  followRedirects: true
+  maxRedirects: 5
+  forwardAuthorizationHeader: false

@@ -1,7 +1,15 @@
 import { useMutation, useQuery, useQueryClient } from "@tanstack/react-query";
 
 import { request } from "./api";
-import type { QuestPage, TopUp, User, Wallet, Withdrawal } from "./types";
+import type {
+  BankAccount,
+  BankAccountList,
+  QuestPage,
+  TopUp,
+  User,
+  Wallet,
+  Withdrawal,
+} from "./types";
 
 /**
  * Server state, one hook per read or write.
@@ -18,6 +26,7 @@ export const queryKeys = {
   // would make every poll trigger the next one, forever.
   wallet: ["wallet", "balance"] as const,
   topUp: (id: string) => ["wallet", "top-ups", id] as const,
+  bankAccounts: ["wallet", "bank-accounts"] as const,
   withdrawal: (id: string) => ["wallet", "withdrawals", id] as const,
   myQuests: ["quests", "mine"] as const,
   guild: (latitude: number, longitude: number) =>
@@ -163,12 +172,80 @@ export function useSimulateTopUp() {
   });
 }
 
-/** What a withdrawal needs from the caller. The server re-validates all of it. */
+/** What a withdrawal needs from the caller. The server re-validates both. */
 export interface WithdrawalRequest {
   amount: number;
+  /**
+   * A saved destination, never an inline one.
+   *
+   * The account was checked when it was saved, so the request cannot carry a
+   * number the platform has never seen — which is what a mistyped inline body is.
+   */
+  bank_account_id: string;
+}
+
+/** What saving a destination needs. The server compares the name to the KTP. */
+export interface BankAccountRequest {
   bank_code: string;
   account_number: string;
   account_holder_name: string;
+}
+
+/**
+ * The caller's saved destinations.
+ *
+ * No polling: nothing in the app changes this except the two mutations below,
+ * which invalidate it. Unpaginated on the server because a person saves a
+ * handful.
+ */
+export function useBankAccounts() {
+  return useQuery({
+    queryKey: queryKeys.bankAccounts,
+    queryFn: () => request<BankAccountList>("/api/wallet/bank-accounts/"),
+    staleTime: 60_000,
+  });
+}
+
+/**
+ * Save a destination, checked against the verified legal name.
+ *
+ * A name that does not match is refused here rather than at withdrawal time, so
+ * the user finds out while they can still correct it — instead of after the funds
+ * have been reserved and the gateway has been asked.
+ */
+export function useCreateBankAccount() {
+  const queryClient = useQueryClient();
+
+  return useMutation({
+    mutationFn: (body: BankAccountRequest) =>
+      request<BankAccount>("/api/wallet/bank-accounts/", {
+        method: "POST",
+        body,
+      }),
+    onSuccess: () => {
+      void queryClient.invalidateQueries({ queryKey: queryKeys.bankAccounts });
+    },
+  });
+}
+
+/**
+ * Remove a saved destination.
+ *
+ * Safe at any time: a payout copied the destination onto itself when it was
+ * created, so deleting the saved account cannot rewrite where money went.
+ */
+export function useDeleteBankAccount() {
+  const queryClient = useQueryClient();
+
+  return useMutation({
+    mutationFn: (id: string) =>
+      request<{ id: string }>(`/api/wallet/bank-accounts/${id}/`, {
+        method: "DELETE",
+      }),
+    onSuccess: () => {
+      void queryClient.invalidateQueries({ queryKey: queryKeys.bankAccounts });
+    },
+  });
 }
 
 /**
