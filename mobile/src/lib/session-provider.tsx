@@ -53,7 +53,7 @@ export function SessionProvider({ children }: { children: ReactNode }) {
         // A stored pair is only useful if it still identifies somebody, so it is
         // verified rather than trusted. This also seeds the cache, so the first
         // screen render has the user already.
-        const me = await request<User>("/api/users/me/");
+        const me = await request<User>("/users/me/");
         queryClient.setQueryData(queryKeys.me, me);
         if (!cancelled) {
           setStatus("signedIn");
@@ -79,7 +79,7 @@ export function SessionProvider({ children }: { children: ReactNode }) {
 
   const signIn = useCallback(
     async (email: string, password: string) => {
-      const result = await request<LoginResponse>("/api/auth/login/", {
+      const result = await request<LoginResponse>("/auth/login/", {
         method: "POST",
         body: { email, password },
         authenticated: false,
@@ -98,7 +98,7 @@ export function SessionProvider({ children }: { children: ReactNode }) {
     try {
       const tokens = await loadTokens();
       if (tokens) {
-        await request<void>("/api/auth/logout/", {
+        await request<void>("/auth/logout/", {
           method: "POST",
           body: { refresh: tokens.refresh },
         });

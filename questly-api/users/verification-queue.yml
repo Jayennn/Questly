@@ -7,7 +7,7 @@ info:
 
 http:
   method: GET
-  url: "{{baseUrl}}/api/admin/verifications/?status=pending"
+  url: "{{baseUrl}}/api/v1/admin/verifications/?status=pending"
   auth:
     type: bearer
     token: "{{adminAccessToken}}"
@@ -48,7 +48,7 @@ runtime:
         });
 
 docs: |-
-  The review queue (`GET /api/admin/verifications/`). **Admin only.**
+  The review queue (`GET /api/v1/admin/verifications/`). **Admin only.**
 
   Ordered **oldest first**, the opposite of every other listing here. A queue
   sorted newest-first is one where a steady stream of new submissions means the

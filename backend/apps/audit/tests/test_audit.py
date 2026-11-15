@@ -177,18 +177,18 @@ class AuditEndpointTests(QuestApiMixin):
         self.user = make_user()
 
     def test_authentication_is_required(self) -> None:
-        self.assertEqual(self.get("/api/admin/audit-logs/").status_code, 401)
+        self.assertEqual(self.get("/api/v1/admin/audit-logs/").status_code, 401)
 
     def test_an_ordinary_account_is_refused(self) -> None:
         self.authenticate(self.user)
 
-        self.assertEqual(self.get("/api/admin/audit-logs/").status_code, 403)
+        self.assertEqual(self.get("/api/v1/admin/audit-logs/").status_code, 403)
 
     def test_an_admin_reads_the_log(self) -> None:
         suspend(self.admin, self.user.id, {"reason": REASON})
         self.authenticate(self.admin)
 
-        response = self.get("/api/admin/audit-logs/")
+        response = self.get("/api/v1/admin/audit-logs/")
 
         self.assertEqual(response.status_code, 200)
         data = self.body(response)["data"]
@@ -200,14 +200,14 @@ class AuditEndpointTests(QuestApiMixin):
         suspend(self.admin, self.user.id, {"reason": REASON})
         self.authenticate(self.admin)
 
-        response = self.get("/api/admin/audit-logs/?action=user_suspended")
+        response = self.get("/api/v1/admin/audit-logs/?action=user_suspended")
 
         self.assertEqual(self.body(response)["data"]["count"], 1)
 
     def test_a_bad_filter_is_a_validation_error(self) -> None:
         self.authenticate(self.admin)
 
-        response = self.get("/api/admin/audit-logs/?action=nope")
+        response = self.get("/api/v1/admin/audit-logs/?action=nope")
 
         self.assertEqual(response.status_code, 400)
         body = self.body(response)["error"]
@@ -223,7 +223,7 @@ class SanctionEndpointsTests(QuestApiMixin):
 
     def suspend(self, body=None):
         return self.post(
-            f"/api/admin/users/{self.user.id}/suspend/",
+            f"/api/v1/admin/users/{self.user.id}/suspend/",
             body if body is not None else {"reason": REASON},
         )
 
@@ -252,7 +252,7 @@ class SanctionEndpointsTests(QuestApiMixin):
         self.authenticate(self.admin)
 
         response = self.post(
-            f"/api/admin/users/{self.user.id}/ban/", {"reason": REASON}
+            f"/api/v1/admin/users/{self.user.id}/ban/", {"reason": REASON}
         )
 
         self.assertEqual(response.status_code, 200)
@@ -266,7 +266,7 @@ class SanctionEndpointsTests(QuestApiMixin):
         self.suspend()
 
         response = self.post(
-            f"/api/admin/users/{self.user.id}/sanction/lift/",
+            f"/api/v1/admin/users/{self.user.id}/sanction/lift/",
             {
                 "reason": "The appeal was accepted after review.",
                 "sanction_reason_code": "appeal_accepted",
@@ -294,7 +294,7 @@ class SanctionEndpointsTests(QuestApiMixin):
         self.authenticate(self.admin)
 
         response = self.post(
-            f"/api/admin/users/{uuid.uuid4()}/suspend/", {"reason": REASON}
+            f"/api/v1/admin/users/{uuid.uuid4()}/suspend/", {"reason": REASON}
         )
 
         self.assertEqual(response.status_code, 404)

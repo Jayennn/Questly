@@ -5,7 +5,7 @@ info:
 
 http:
   method: POST
-  url: "{{baseUrl}}/api/admin/reports/{{userReportId}}/reject/"
+  url: "{{baseUrl}}/api/v1/admin/reports/{{userReportId}}/reject/"
   auth:
     type: bearer
     token: "{{adminAccessToken}}"
@@ -35,7 +35,7 @@ runtime:
         });
 
 docs: |-
-  Judge a report unfounded (`POST /api/admin/reports/{id}/reject/`).
+  Judge a report unfounded (`POST /api/v1/admin/reports/{id}/reject/`).
   **Admin only.**
 
   Used both for an unfounded report and as the "no violation" verdict after

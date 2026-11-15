@@ -5,7 +5,7 @@ info:
 
 http:
   method: GET
-  url: "{{baseUrl}}/api/admin/audit-logs/?action=user_suspended"
+  url: "{{baseUrl}}/api/v1/admin/audit-logs/?action=user_suspended"
   auth:
     type: bearer
     token: "{{adminAccessToken}}"
@@ -38,7 +38,7 @@ runtime:
         });
 
 docs: |-
-  Read the audit log (`GET /api/admin/audit-logs/`). **Admin only.**
+  Read the audit log (`GET /api/v1/admin/audit-logs/`). **Admin only.**
 
   Append-only: no endpoint updates or deletes an entry, including Admin ones. That
   is the property that makes the log worth reading.

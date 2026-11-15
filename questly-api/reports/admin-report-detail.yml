@@ -5,7 +5,7 @@ info:
 
 http:
   method: GET
-  url: "{{baseUrl}}/api/admin/reports/{{questReportId}}/"
+  url: "{{baseUrl}}/api/v1/admin/reports/{{questReportId}}/"
   auth:
     type: bearer
     token: "{{adminAccessToken}}"
@@ -32,7 +32,7 @@ runtime:
         });
 
 docs: |-
-  One report (`GET /api/admin/reports/{id}/`). **Admin only.**
+  One report (`GET /api/v1/admin/reports/{id}/`). **Admin only.**
 
   The full object plus the reporter's identity and history — `reports_submitted`
   and `reports_upheld` — and the moderation actions already taken on it. That is

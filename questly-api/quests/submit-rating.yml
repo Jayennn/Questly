@@ -5,7 +5,7 @@ info:
 
 http:
   method: POST
-  url: "{{baseUrl}}/api/quests/{{questId}}/rating/"
+  url: "{{baseUrl}}/api/v1/quests/{{questId}}/rating/"
   auth:
     type: bearer
     token: "{{verifiedAccessToken}}"
@@ -47,7 +47,7 @@ runtime:
         });
 
 docs: |-
-  Rate the counterparty on a paid quest (`POST /api/quests/{id}/rating/`).
+  Rate the counterparty on a paid quest (`POST /api/v1/quests/{id}/rating/`).
 
   **The reviewee is implied, not supplied.** If the caller is the Quest Giver the
   reviewee is the Adventurer, and the reverse. A client that could name a

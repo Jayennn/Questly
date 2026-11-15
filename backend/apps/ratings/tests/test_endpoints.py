@@ -48,7 +48,7 @@ class SubmitRatingEndpointTests(QuestApiMixin):
 
     def rate(self, body=None, *, quest_id=None):
         return self.post(
-            f"/api/quests/{quest_id or self.quest.id}/rating/",
+            f"/api/v1/quests/{quest_id or self.quest.id}/rating/",
             body if body is not None else {"score": 5},
         )
 
@@ -161,7 +161,7 @@ class ReadRatingsEndpointTests(QuestApiMixin):
         self.quest = paid_quest(self.giver, self.adventurer)
 
     def read(self, *, quest_id=None):
-        return self.get(f"/api/quests/{quest_id or self.quest.id}/ratings/")
+        return self.get(f"/api/v1/quests/{quest_id or self.quest.id}/ratings/")
 
     def test_a_participant_reads_an_empty_list_before_any_rating(self) -> None:
         self.authenticate(self.adventurer)
@@ -176,9 +176,9 @@ class ReadRatingsEndpointTests(QuestApiMixin):
 
     def test_both_directions_are_listed_oldest_first(self) -> None:
         self.authenticate(self.giver)
-        self.post(f"/api/quests/{self.quest.id}/rating/", {"score": 5})
+        self.post(f"/api/v1/quests/{self.quest.id}/rating/", {"score": 5})
         self.authenticate(self.adventurer)
-        self.post(f"/api/quests/{self.quest.id}/rating/", {"score": 3})
+        self.post(f"/api/v1/quests/{self.quest.id}/rating/", {"score": 3})
 
         data = self.body(self.read())["data"]
 
@@ -187,7 +187,7 @@ class ReadRatingsEndpointTests(QuestApiMixin):
 
     def test_the_reviewer_carries_no_contact_details(self) -> None:
         self.authenticate(self.giver)
-        self.post(f"/api/quests/{self.quest.id}/rating/", {"score": 5})
+        self.post(f"/api/v1/quests/{self.quest.id}/rating/", {"score": 5})
 
         reviewer = self.body(self.read())["data"]["results"][0]["reviewer"]
 

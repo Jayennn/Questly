@@ -7,7 +7,7 @@ info:
 
 http:
   method: POST
-  url: "{{baseUrl}}/api/quests/{{questId}}/apply/"
+  url: "{{baseUrl}}/api/v1/quests/{{questId}}/apply/"
   body:
     type: json
     data: |-
@@ -40,7 +40,7 @@ runtime:
 
 docs: |-
   Apply for the SAME quest as a second verified account
-  (`POST /api/quests/{id}/apply/`).
+  (`POST /api/v1/quests/{id}/apply/`).
 
   Runs as `budi.verified@questly.app`, a seeded verified account: applying to
   your own quest answers 403, and the quest published earlier belongs to

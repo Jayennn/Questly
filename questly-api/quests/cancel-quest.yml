@@ -5,7 +5,7 @@ info:
 
 http:
   method: POST
-  url: "{{baseUrl}}/api/quests/{{cancelQuestId}}/cancel/"
+  url: "{{baseUrl}}/api/v1/quests/{{cancelQuestId}}/cancel/"
   body:
     type: json
     data: |-
@@ -30,7 +30,7 @@ runtime:
         });
 
 docs: |-
-  Cancel a quest (`POST /api/quests/{id}/cancel/`). Quest Giver only, and only
+  Cancel a quest (`POST /api/v1/quests/{id}/cancel/`). Quest Giver only, and only
   while nobody has been accepted.
 
   A quest with an accepted Adventurer answers **409**, and that is deliberate:

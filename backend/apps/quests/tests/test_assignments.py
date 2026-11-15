@@ -472,7 +472,7 @@ class WithdrawEndpointTests(QuestApiMixin):
 
     def withdraw(self, body=None):
         return self.post(
-            f"/api/quests/{self.quest.id}/application/cancel/",
+            f"/api/v1/quests/{self.quest.id}/application/cancel/",
             body if body is not None else {},
         )
 
@@ -521,6 +521,6 @@ class WithdrawEndpointTests(QuestApiMixin):
         )
         self.authenticate(self.adventurer)
 
-        response = self.post(f"/api/quests/{quest.id}/application/cancel/", {})
+        response = self.post(f"/api/v1/quests/{quest.id}/application/cancel/", {})
 
         self.assertEqual(response.status_code, 404)

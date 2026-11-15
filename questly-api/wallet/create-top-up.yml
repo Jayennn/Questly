@@ -7,7 +7,7 @@ info:
 
 http:
   method: POST
-  url: "{{baseUrl}}/api/wallet/top-ups/"
+  url: "{{baseUrl}}/api/v1/wallet/top-ups/"
   auth:
     type: bearer
     token: "{{verifiedAccessToken}}"
@@ -46,12 +46,12 @@ runtime:
         bru.setVar("topUpId", res.getBody().data.id);
 
 docs: |-
-  Open a top-up (`POST /api/wallet/top-ups/`). Authenticated.
+  Open a top-up (`POST /api/v1/wallet/top-ups/`). Authenticated.
 
   **This does not credit the wallet.** It asks Xendit for a QRIS payment request
   and returns the code itself, so the app draws it rather than sending the payer
   to a page Xendit hosts. The balance changes only when Xendit calls
-  `POST /api/wallet/top-ups/webhook/` — or, if that callback is lost, when
+  `POST /api/v1/wallet/top-ups/webhook/` — or, if that callback is lost, when
   `manage.py reconcile_top_ups` asks Xendit what happened.
 
   That split is the whole security model: a client that could credit itself
@@ -76,7 +76,7 @@ docs: |-
 
   The sandbox returns a placeholder QR string that no scanner can read — `scannable`
   is `false` there, and a client must not tell the user to scan it. To reach
-  `paid` in development call `POST /api/wallet/top-ups/{id}/simulate/` (test mode
+  `paid` in development call `POST /api/v1/wallet/top-ups/{id}/simulate/` (test mode
   only), which settles the top-up and credits the wallet in one request.
 
 settings:

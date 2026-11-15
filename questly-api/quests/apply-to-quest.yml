@@ -7,7 +7,7 @@ info:
 
 http:
   method: POST
-  url: "{{baseUrl}}/api/quests/{{questId}}/apply/"
+  url: "{{baseUrl}}/api/v1/quests/{{questId}}/apply/"
   body:
     type: json
     data: |-
@@ -41,7 +41,7 @@ runtime:
         });
 
 docs: |-
-  Apply for a quest (`POST /api/quests/{id}/apply/`). Authenticated, and the
+  Apply for a quest (`POST /api/v1/quests/{id}/apply/`). Authenticated, and the
   account must be `verification_status = verified`.
 
   Runs as `budi.verified@questly.app`, a seeded verified account: applying to

@@ -47,7 +47,7 @@ class StartWorkTests(QuestApiMixin):
         self.quest, self.application = accepted_quest(self.giver, self.adventurer)
 
     def start(self, quest_id=None):
-        return self.post(f"/api/quests/{quest_id or self.quest.id}/start/", {})
+        return self.post(f"/api/v1/quests/{quest_id or self.quest.id}/start/", {})
 
     def test_the_assigned_adventurer_starts_the_work(self) -> None:
         self.authenticate(self.adventurer)
@@ -136,7 +136,7 @@ class CompleteWorkTests(QuestApiMixin):
         self.quest.save()
 
     def complete(self):
-        return self.post(f"/api/quests/{self.quest.id}/complete/", {})
+        return self.post(f"/api/v1/quests/{self.quest.id}/complete/", {})
 
     def test_the_assigned_adventurer_completes_the_work(self) -> None:
         self.authenticate(self.adventurer)
@@ -193,7 +193,7 @@ class ConfirmCompletionTests(QuestApiMixin):
         self.quest.save()
 
     def confirm(self):
-        return self.post(f"/api/quests/{self.quest.id}/confirm/", {})
+        return self.post(f"/api/v1/quests/{self.quest.id}/confirm/", {})
 
     def test_the_quest_giver_confirms_and_the_quest_is_paid(self) -> None:
         self.authenticate(self.giver)
@@ -250,7 +250,7 @@ class CancelQuestTests(QuestApiMixin):
 
     def cancel(self, reason=None):
         body = {} if reason is None else {"reason": reason}
-        return self.post(f"/api/quests/{self.quest.id}/cancel/", body)
+        return self.post(f"/api/v1/quests/{self.quest.id}/cancel/", body)
 
     def test_cancelling_an_open_quest(self) -> None:
         self.authenticate(self.giver)
@@ -281,7 +281,7 @@ class CancelQuestTests(QuestApiMixin):
         quest, _ = accepted_quest(self.giver, self.adventurer)
         self.authenticate(self.giver)
 
-        response = self.post(f"/api/quests/{quest.id}/cancel/", {})
+        response = self.post(f"/api/v1/quests/{quest.id}/cancel/", {})
 
         self.assertEqual(response.status_code, 409)
         self.assertEqual(
@@ -306,7 +306,7 @@ class CancelQuestTests(QuestApiMixin):
 
         viewer = make_user()
         self.authenticate(viewer)
-        response = self.get("/api/quests/?latitude=-7.771234&longitude=110.377890")
+        response = self.get("/api/v1/quests/?latitude=-7.771234&longitude=110.377890")
 
         self.assertEqual(self.body(response)["data"]["count"], 0)
 
@@ -334,32 +334,32 @@ class FullLifecycleTests(QuestApiMixin):
 
         self.authenticate(giver)
         # The adventurer is level 1, and publish_body defaults to requiring 2.
-        published = self.post("/api/quests/", publish_body(minimum_level=1))
+        published = self.post("/api/v1/quests/", publish_body(minimum_level=1))
         self.assertEqual(published.status_code, 201)
         quest_id = self.body(published)["data"]["id"]
 
         self.authenticate(adventurer)
-        applied = self.post(f"/api/quests/{quest_id}/apply/", {})
+        applied = self.post(f"/api/v1/quests/{quest_id}/apply/", {})
         self.assertEqual(applied.status_code, 201)
         application_id = self.body(applied)["data"]["application"]["id"]
 
         self.authenticate(giver)
         approved = self.post(
-            f"/api/quests/{quest_id}/approve/", {"application_id": application_id}
+            f"/api/v1/quests/{quest_id}/approve/", {"application_id": application_id}
         )
         self.assertEqual(approved.status_code, 200)
 
         self.authenticate(adventurer)
         self.assertEqual(
-            self.post(f"/api/quests/{quest_id}/start/", {}).status_code, 200
+            self.post(f"/api/v1/quests/{quest_id}/start/", {}).status_code, 200
         )
         self.assertEqual(
-            self.post(f"/api/quests/{quest_id}/complete/", {}).status_code, 200
+            self.post(f"/api/v1/quests/{quest_id}/complete/", {}).status_code, 200
         )
 
         self.authenticate(giver)
         self.assertEqual(
-            self.post(f"/api/quests/{quest_id}/confirm/", {}).status_code, 200
+            self.post(f"/api/v1/quests/{quest_id}/confirm/", {}).status_code, 200
         )
 
         quest = Quest.objects.get(id=quest_id)

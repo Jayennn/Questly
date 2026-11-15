@@ -5,7 +5,7 @@ info:
 
 http:
   method: POST
-  url: "{{baseUrl}}/api/quests/{{questId}}/reject/"
+  url: "{{baseUrl}}/api/v1/quests/{{questId}}/reject/"
   body:
     type: json
     data: |-
@@ -34,7 +34,7 @@ runtime:
         });
 
 docs: |-
-  Reject one applicant (`POST /api/quests/{id}/reject/`). Quest Giver only.
+  Reject one applicant (`POST /api/v1/quests/{id}/reject/`). Quest Giver only.
 
   Runs before `quests/Approve Applicant` on purpose: rejecting the first
   candidate leaves the quest `applied`, which is the state approval requires.

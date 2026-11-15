@@ -5,7 +5,7 @@ info:
 
 http:
   method: GET
-  url: "{{baseUrl}}/api/admin/verifications/{{submissionId}}/"
+  url: "{{baseUrl}}/api/v1/admin/verifications/{{submissionId}}/"
   auth:
     type: bearer
     token: "{{adminAccessToken}}"
@@ -49,7 +49,7 @@ runtime:
 
 docs: |-
   One submission, for the Admin holding the claim
-  (`GET /api/admin/verifications/{id}/`). **Admin only, and only with the claim.**
+  (`GET /api/v1/admin/verifications/{id}/`). **Admin only, and only with the claim.**
 
   Returns the full identity number — the queue listing deliberately does not, so
   that a queue cannot be scraped for national IDs in one request.

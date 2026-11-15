@@ -5,7 +5,7 @@ info:
 
 http:
   method: PATCH
-  url: "{{baseUrl}}/api/users/me/"
+  url: "{{baseUrl}}/api/v1/users/me/"
   body:
     type: json
     data: |-
@@ -31,7 +31,7 @@ runtime:
         });
 
 docs: |-
-  Update the caller's own profile (`PATCH /api/users/me/`). Authenticated.
+  Update the caller's own profile (`PATCH /api/v1/users/me/`). Authenticated.
 
   Editable: `username` (2–150 characters, trimmed) and `phone_number` (E.164,
   `+` and 10–15 digits, unique). Both are optional on `PATCH`; `PUT` accepts the

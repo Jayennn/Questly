@@ -5,7 +5,7 @@ info:
 
 http:
   method: GET
-  url: "{{baseUrl}}/api/admin/users/{{applicantOneId}}/moderation/"
+  url: "{{baseUrl}}/api/v1/admin/users/{{applicantOneId}}/moderation/"
   auth:
     type: bearer
     token: "{{adminAccessToken}}"
@@ -46,9 +46,9 @@ runtime:
 
 docs: |-
   One account, as an Admin judging a report against it sees it
-  (`GET /api/admin/users/{id}/moderation/`). **Admin only.**
+  (`GET /api/v1/admin/users/{id}/moderation/`). **Admin only.**
 
-  The path carries `/moderation/` because `/api/admin/users/{id}/` is the
+  The path carries `/moderation/` because `/api/v1/admin/users/{id}/` is the
   suspend/ban prefix, and a bare GET there would read as an account-edit surface
   that does not exist.
 

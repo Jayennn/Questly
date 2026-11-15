@@ -38,7 +38,7 @@ class ApiTestMixin(ThrottleIsolatedTestCase):
 
     def login(self, email: str | None = None) -> dict[str, str]:
         response = self.post(
-            "/api/auth/login/",
+            "/api/v1/auth/login/",
             {"email": email or self.user.email, "password": PASSWORD},
         )
         self.assertEqual(response.status_code, 200)

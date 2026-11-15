@@ -5,7 +5,7 @@ info:
 
 http:
   method: GET
-  url: "{{baseUrl}}/api/quests/{{questId}}/ratings/"
+  url: "{{baseUrl}}/api/v1/quests/{{questId}}/ratings/"
   auth:
     type: bearer
     token: "{{verifiedAccessToken}}"
@@ -41,7 +41,7 @@ runtime:
         });
 
 docs: |-
-  The ratings on one quest (`GET /api/quests/{id}/ratings/`), oldest first.
+  The ratings on one quest (`GET /api/v1/quests/{id}/ratings/`), oldest first.
 
   At most two: one per direction. A bounded array, so no cursor — the bound is
   the rule, not a page size.

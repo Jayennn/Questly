@@ -5,7 +5,7 @@ info:
 
 http:
   method: POST
-  url: "{{baseUrl}}/api/auth/logout/"
+  url: "{{baseUrl}}/api/v1/auth/logout/"
   body:
     type: json
     data: |-
@@ -30,7 +30,7 @@ runtime:
         });
 
 docs: |-
-  End the session (`POST /api/auth/logout/`). Authenticated by the access token.
+  End the session (`POST /api/v1/auth/logout/`). Authenticated by the access token.
 
   REQUIRES BOTH CREDENTIALS: the `Authorization: Bearer` header names the caller,
   and the body carries the refresh token. Sending only the header answers 400,

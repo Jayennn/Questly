@@ -7,7 +7,7 @@ info:
 
 http:
   method: GET
-  url: "{{baseUrl}}/api/wallet/withdrawals/{{withdrawalId}}/"
+  url: "{{baseUrl}}/api/v1/wallet/withdrawals/{{withdrawalId}}/"
   auth:
     type: bearer
     token: "{{verifiedAccessToken}}"
@@ -28,7 +28,7 @@ runtime:
         });
 
 docs: |-
-  One withdrawal (`GET /api/wallet/withdrawals/{id}/`). Authenticated.
+  One withdrawal (`GET /api/v1/wallet/withdrawals/{id}/`). Authenticated.
 
   The app polls this while a payout is in flight. `processing` means the funds are
   committed to clearing and the bank has not answered; `succeeded` means they left

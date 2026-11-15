@@ -2,7 +2,7 @@ name: questly
 variables:
   - name: baseUrl
     value: http://127.0.0.1:8000
-    description: Django development server. Run `manage.py runserver` from backend/. Every route lives under /api/ and ends with a trailing slash.
+    description: Django development server. Run `manage.py runserver` from backend/. Every route lives under /api/v1/ and ends with a trailing slash.
   - name: accessToken
     value: ""
     description: Set by auth/Login or auth/Refresh. Do not fill by hand.

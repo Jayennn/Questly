@@ -46,7 +46,7 @@ class ReportEndpointTests(QuestApiMixin):
             "reason": REASON,
         }
         payload.update(body or {})
-        return self.post("/api/reports/", payload)
+        return self.post("/api/v1/reports/", payload)
 
     def test_authentication_is_required(self) -> None:
         response = self.report()
@@ -110,7 +110,7 @@ class ReportAdminEndpointTests(QuestApiMixin):
         self.quest = make_quest(make_user())
         self.authenticate(self.reporter)
         self.post(
-            "/api/reports/",
+            "/api/v1/reports/",
             {
                 "target_type": "quest",
                 "target_id": str(self.quest.id),
@@ -124,12 +124,12 @@ class ReportAdminEndpointTests(QuestApiMixin):
         self.authenticate(self.reporter)
 
         for path in (
-            "/api/admin/reports/",
-            f"/api/admin/reports/{self.report_id}/",
-            "/api/admin/quests/reported/",
-            f"/api/admin/quests/{self.quest.id}/",
-            "/api/admin/users/reported/",
-            f"/api/admin/users/{self.reporter.id}/moderation/",
+            "/api/v1/admin/reports/",
+            f"/api/v1/admin/reports/{self.report_id}/",
+            "/api/v1/admin/quests/reported/",
+            f"/api/v1/admin/quests/{self.quest.id}/",
+            "/api/v1/admin/users/reported/",
+            f"/api/v1/admin/users/{self.reporter.id}/moderation/",
         ):
             with self.subTest(path=path):
                 response = self.get(path)
@@ -141,7 +141,7 @@ class ReportAdminEndpointTests(QuestApiMixin):
     def test_the_queue_lists_the_report_with_counts(self) -> None:
         self.authenticate(self.admin)
 
-        response = self.get("/api/admin/reports/")
+        response = self.get("/api/v1/admin/reports/")
 
         self.assertEqual(response.status_code, 200)
         data = self.body(response)["data"]
@@ -165,7 +165,7 @@ class ReportAdminEndpointTests(QuestApiMixin):
         long_ago = (timezone.now() - timedelta(days=30)).strftime("%Y-%m-%dT%H:%M:%SZ")
 
         def count(query: str) -> int:
-            response = self.get(f"/api/admin/reports/?{query}")
+            response = self.get(f"/api/v1/admin/reports/?{query}")
             return cast(int, self.body(response)["data"]["count"])
 
         self.assertEqual(count(""), 1, "the report is in the queue")
@@ -185,7 +185,7 @@ class ReportAdminEndpointTests(QuestApiMixin):
     def test_a_malformed_date_is_refused(self) -> None:
         self.authenticate(self.admin)
 
-        response = self.get("/api/admin/reports/?created_from=yesterday")
+        response = self.get("/api/v1/admin/reports/?created_from=yesterday")
 
         self.assertEqual(response.status_code, 400)
         body = self.body(response)["error"]
@@ -195,7 +195,7 @@ class ReportAdminEndpointTests(QuestApiMixin):
     def test_the_detail_carries_the_reporter_history(self) -> None:
         self.authenticate(self.admin)
 
-        data = self.body(self.get(f"/api/admin/reports/{self.report_id}/"))["data"]
+        data = self.body(self.get(f"/api/v1/admin/reports/{self.report_id}/"))["data"]
 
         self.assertEqual(data["reporter"]["reports_submitted"], 1)
         self.assertEqual(data["reporter"]["reports_upheld"], 0)
@@ -204,7 +204,7 @@ class ReportAdminEndpointTests(QuestApiMixin):
         self.authenticate(self.admin)
 
         response = self.post(
-            f"/api/admin/reports/{self.report_id}/forward/",
+            f"/api/v1/admin/reports/{self.report_id}/forward/",
             {"destination": "quest_moderation"},
         )
 
@@ -213,15 +213,35 @@ class ReportAdminEndpointTests(QuestApiMixin):
         self.assertEqual(data["report"]["status"], "forwarded")
         self.assertEqual(
             data["next_action"]["resource"],
-            f"/api/admin/quests/{self.quest.id}",
+            f"/api/v1/admin/quests/{self.quest.id}/",
         )
         self.assertEqual(data["next_action"]["required_report_id"], str(self.report_id))
+
+    def test_the_link_back_resolves_instead_of_404ing(self) -> None:
+        """The reason the link is built with `reverse` and not by hand.
+
+        A hand-written path is a second copy of the URLconf that nothing compares
+        against, and this one had drifted twice: no trailing slash (so
+        `APPEND_SLASH` answered a 301 the client could not follow with the
+        method), and `.../users/{id}` for a route that is `.../moderation/`.
+        Following the link is the assertion; the string is not.
+        """
+        self.authenticate(self.admin)
+        response = self.post(
+            f"/api/v1/admin/reports/{self.report_id}/forward/",
+            {"destination": "quest_moderation"},
+        )
+        resource = self.body(response)["data"]["next_action"]["resource"]
+
+        followed = self.get(resource)
+
+        self.assertEqual(followed.status_code, 200, resource)
 
     def test_a_report_can_be_rejected(self) -> None:
         self.authenticate(self.admin)
 
         response = self.post(
-            f"/api/admin/reports/{self.report_id}/reject/",
+            f"/api/v1/admin/reports/{self.report_id}/reject/",
             {"reason": "The quest is legitimate; no violation here."},
         )
 
@@ -231,7 +251,7 @@ class ReportAdminEndpointTests(QuestApiMixin):
     def test_an_unknown_report_is_not_found(self) -> None:
         self.authenticate(self.admin)
 
-        response = self.get(f"/api/admin/reports/{uuid.uuid4()}/")
+        response = self.get(f"/api/v1/admin/reports/{uuid.uuid4()}/")
 
         self.assertEqual(response.status_code, 404)
         self.assertEqual(
@@ -251,7 +271,7 @@ class QuestModerationEndpointTests(QuestApiMixin):
     def test_the_detail_hides_the_precise_point(self) -> None:
         self.authenticate(self.admin)
 
-        data = self.body(self.get(f"/api/admin/quests/{self.quest.id}/"))["data"]
+        data = self.body(self.get(f"/api/v1/admin/quests/{self.quest.id}/"))["data"]
 
         self.assertEqual(data["location"]["precision"], "fuzzy")
         self.assertNotIn("point", data["location"])
@@ -263,7 +283,7 @@ class QuestModerationEndpointTests(QuestApiMixin):
         response = cast(
             HttpResponse,
             self.api.delete(
-                f"/api/admin/quests/{self.quest.id}/",
+                f"/api/v1/admin/quests/{self.quest.id}/",
                 {"reason": DELETE_REASON},
                 format="json",
             ),
@@ -279,14 +299,14 @@ class QuestModerationEndpointTests(QuestApiMixin):
         cast(
             HttpResponse,
             self.api.delete(
-                f"/api/admin/quests/{self.quest.id}/",
+                f"/api/v1/admin/quests/{self.quest.id}/",
                 {"reason": DELETE_REASON},
                 format="json",
             ),
         )
 
         self.authenticate(self.giver)
-        self.assertEqual(self.get(f"/api/quests/{self.quest.id}/").status_code, 404)
+        self.assertEqual(self.get(f"/api/v1/quests/{self.quest.id}/").status_code, 404)
 
     def test_a_paid_quest_is_a_conflict_and_the_refusal_is_audited(self) -> None:
         paid = make_quest(self.giver, status=QuestStatus.PAID)
@@ -296,7 +316,7 @@ class QuestModerationEndpointTests(QuestApiMixin):
         response = cast(
             HttpResponse,
             self.api.delete(
-                f"/api/admin/quests/{paid.id}/",
+                f"/api/v1/admin/quests/{paid.id}/",
                 {"reason": DELETE_REASON},
                 format="json",
             ),
@@ -315,7 +335,7 @@ class QuestModerationEndpointTests(QuestApiMixin):
     def test_an_unknown_quest_is_not_found(self) -> None:
         self.authenticate(self.admin)
 
-        response = self.get(f"/api/admin/quests/{uuid.uuid4()}/")
+        response = self.get(f"/api/v1/admin/quests/{uuid.uuid4()}/")
 
         self.assertEqual(response.status_code, 404)
         self.assertEqual(
@@ -330,7 +350,7 @@ class ReportedUserEndpointTests(QuestApiMixin):
         self.target = make_user()
         self.authenticate(make_user())
         self.post(
-            "/api/reports/",
+            "/api/v1/reports/",
             {
                 "target_type": "user",
                 "target_id": str(self.target.id),
@@ -342,7 +362,7 @@ class ReportedUserEndpointTests(QuestApiMixin):
     def test_the_queue_lists_the_account(self) -> None:
         self.authenticate(self.admin)
 
-        data = self.body(self.get("/api/admin/users/reported/"))["data"]
+        data = self.body(self.get("/api/v1/admin/users/reported/"))["data"]
 
         self.assertEqual(data["count"], 1)
         self.assertEqual(data["results"][0]["user"]["id"], str(self.target.id))
@@ -350,7 +370,7 @@ class ReportedUserEndpointTests(QuestApiMixin):
     def test_the_detail_carries_identity_and_totals(self) -> None:
         self.authenticate(self.admin)
 
-        data = self.body(self.get(f"/api/admin/users/{self.target.id}/moderation/"))[
+        data = self.body(self.get(f"/api/v1/admin/users/{self.target.id}/moderation/"))[
             "data"
         ]
 
@@ -361,7 +381,7 @@ class ReportedUserEndpointTests(QuestApiMixin):
     def test_an_unknown_user_is_not_found(self) -> None:
         self.authenticate(self.admin)
 
-        response = self.get(f"/api/admin/users/{uuid.uuid4()}/moderation/")
+        response = self.get(f"/api/v1/admin/users/{uuid.uuid4()}/moderation/")
 
         self.assertEqual(response.status_code, 404)
         self.assertEqual(self.body(response)["error"]["code"], ErrorCode.USER_NOT_FOUND)

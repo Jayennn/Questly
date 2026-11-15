@@ -7,7 +7,7 @@ info:
 
 http:
   method: POST
-  url: "{{baseUrl}}/api/admin/verifications/{{submissionId}}/approve/"
+  url: "{{baseUrl}}/api/v1/admin/verifications/{{submissionId}}/approve/"
   auth:
     type: bearer
     token: "{{adminAccessToken}}"
@@ -45,7 +45,7 @@ runtime:
         });
 
 docs: |-
-  Approve a submission (`POST /api/admin/verifications/{id}/approve/`). **Admin only.**
+  Approve a submission (`POST /api/v1/admin/verifications/{id}/approve/`). **Admin only.**
 
   Sets the submission to `approved` and the account's `verification_status` to
   `verified`, in one transaction. Two rows describing the same decision is how

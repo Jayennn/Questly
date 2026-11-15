@@ -7,7 +7,7 @@ info:
 
 http:
   method: GET
-  url: "{{baseUrl}}/api/wallet/"
+  url: "{{baseUrl}}/api/v1/wallet/"
   auth:
     type: bearer
     token: "{{verifiedAccessToken}}"
@@ -37,7 +37,7 @@ runtime:
         });
 
 docs: |-
-  The caller's balance (`GET /api/wallet/`). Authenticated.
+  The caller's balance (`GET /api/v1/wallet/`). Authenticated.
 
   Runs as the verified account, after both quests have finished: one was
   confirmed, one was cancelled. `held_balance` is therefore `0.00` because the

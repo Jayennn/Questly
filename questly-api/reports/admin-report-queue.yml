@@ -5,7 +5,7 @@ info:
 
 http:
   method: GET
-  url: "{{baseUrl}}/api/admin/reports/"
+  url: "{{baseUrl}}/api/v1/admin/reports/"
   auth:
     type: bearer
     token: "{{adminAccessToken}}"
@@ -35,7 +35,7 @@ runtime:
         });
 
 docs: |-
-  The report queue (`GET /api/admin/reports/`). **Admin only.**
+  The report queue (`GET /api/v1/admin/reports/`). **Admin only.**
 
   | Param | Default | Rules |
   |---|---|---|

@@ -7,7 +7,7 @@ info:
 
 http:
   method: GET
-  url: "{{baseUrl}}/api/users/me/verification/"
+  url: "{{baseUrl}}/api/v1/users/me/verification/"
   auth:
     type: bearer
     token: "{{accessToken}}"
@@ -28,7 +28,7 @@ runtime:
         });
 
 docs: |-
-  The caller's latest verification request (`GET /api/users/me/verification/`).
+  The caller's latest verification request (`GET /api/v1/users/me/verification/`).
 
   Answers `data: null` when the account has never submitted, rather than 404:
   "no request yet" is a state a client renders, not a missing resource.

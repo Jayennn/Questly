@@ -432,7 +432,7 @@ class TopUpEndpointTests(TestCase):
     def post(self, body: dict[str, Any]) -> HttpResponse:
         return cast(
             HttpResponse,
-            self.api.post("/api/wallet/top-ups/", body, format="json"),
+            self.api.post("/api/v1/wallet/top-ups/", body, format="json"),
         )
 
     def test_creating_requires_authentication(self) -> None:
@@ -457,14 +457,18 @@ class TopUpEndpointTests(TestCase):
     def test_sandbox_codes_are_marked_unscannable(self) -> None:
         """The payload is a placeholder there, so the client must not say "scan it"."""
         top_up = create(self.user, 50000)
-        response = cast(HttpResponse, self.api.get(f"/api/wallet/top-ups/{top_up.id}/"))
+        response = cast(
+            HttpResponse, self.api.get(f"/api/v1/wallet/top-ups/{top_up.id}/")
+        )
 
         self.assertFalse(self.body(response)["data"]["scannable"])
 
     def test_the_rendered_image_is_a_real_png(self) -> None:
         """A data URI that does not decode is an image the app cannot draw."""
         top_up = create(self.user, 50000)
-        response = cast(HttpResponse, self.api.get(f"/api/wallet/top-ups/{top_up.id}/"))
+        response = cast(
+            HttpResponse, self.api.get(f"/api/v1/wallet/top-ups/{top_up.id}/")
+        )
         uri = self.body(response)["data"]["qr_image"]
 
         raw = base64.b64decode(uri.split(",", 1)[1])
@@ -476,7 +480,9 @@ class TopUpEndpointTests(TestCase):
         top_up = create(self.user, 50000)
         topup_service.settle(top_up.id, paid_amount=50000)
 
-        response = cast(HttpResponse, self.api.get(f"/api/wallet/top-ups/{top_up.id}/"))
+        response = cast(
+            HttpResponse, self.api.get(f"/api/v1/wallet/top-ups/{top_up.id}/")
+        )
         data = self.body(response)["data"]
 
         self.assertEqual(data["status"], "paid")
@@ -495,7 +501,9 @@ class TopUpEndpointTests(TestCase):
     def test_a_top_up_can_be_read_back_by_its_owner(self) -> None:
         top_up = create(self.user, 50000)
 
-        response = cast(HttpResponse, self.api.get(f"/api/wallet/top-ups/{top_up.id}/"))
+        response = cast(
+            HttpResponse, self.api.get(f"/api/v1/wallet/top-ups/{top_up.id}/")
+        )
 
         self.assertEqual(response.status_code, 200)
         self.assertEqual(self.body(response)["data"]["id"], str(top_up.id))
@@ -504,7 +512,9 @@ class TopUpEndpointTests(TestCase):
         other = make_user()
         top_up = create(other, 50000)
 
-        response = cast(HttpResponse, self.api.get(f"/api/wallet/top-ups/{top_up.id}/"))
+        response = cast(
+            HttpResponse, self.api.get(f"/api/v1/wallet/top-ups/{top_up.id}/")
+        )
 
         self.assertEqual(response.status_code, 404)
         self.assertEqual(
@@ -514,7 +524,9 @@ class TopUpEndpointTests(TestCase):
     @override_settings(XENDIT_MODE="live")
     def test_a_live_code_is_marked_scannable(self) -> None:
         top_up = create(self.user, 50000)
-        response = cast(HttpResponse, self.api.get(f"/api/wallet/top-ups/{top_up.id}/"))
+        response = cast(
+            HttpResponse, self.api.get(f"/api/v1/wallet/top-ups/{top_up.id}/")
+        )
 
         self.assertTrue(self.body(response)["data"]["scannable"])
 
@@ -523,7 +535,9 @@ class TopUpEndpointTests(TestCase):
         top_up = create(self.user, 50000)
         topup_service.settle(top_up.id, paid_amount=50000)
 
-        response = cast(HttpResponse, self.api.get(f"/api/wallet/top-ups/{top_up.id}/"))
+        response = cast(
+            HttpResponse, self.api.get(f"/api/v1/wallet/top-ups/{top_up.id}/")
+        )
 
         self.assertFalse(self.body(response)["data"]["scannable"])
 
@@ -544,7 +558,7 @@ class WebhookEndpointTests(TestCase):
         return cast(
             HttpResponse,
             self.api.post(
-                "/api/wallet/top-ups/webhook/", body, format="json", **headers
+                "/api/v1/wallet/top-ups/webhook/", body, format="json", **headers
             ),
         )
 
@@ -703,7 +717,7 @@ class SimulateEndpointTests(TestCase):
     def simulate(self, top_up: TopUp) -> HttpResponse:
         return cast(
             HttpResponse,
-            self.api.post(f"/api/wallet/top-ups/{top_up.id}/simulate/"),
+            self.api.post(f"/api/v1/wallet/top-ups/{top_up.id}/simulate/"),
         )
 
     def test_simulating_settles_the_top_up_and_credits_it(self) -> None:

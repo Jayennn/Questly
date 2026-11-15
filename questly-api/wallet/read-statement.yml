@@ -5,7 +5,7 @@ info:
 
 http:
   method: GET
-  url: "{{baseUrl}}/api/wallet/transactions/"
+  url: "{{baseUrl}}/api/v1/wallet/transactions/"
   auth:
     type: bearer
     token: "{{verifiedAccessToken}}"
@@ -38,12 +38,12 @@ runtime:
         });
 
 docs: |-
-  The ledger statement (`GET /api/wallet/transactions/`). Authenticated.
+  The ledger statement (`GET /api/v1/wallet/transactions/`). Authenticated.
 
   Every row is one ledger entry: `direction` is `debit` or `credit`, `amount` is
   always positive, and `signed_amount` carries the sign. `balance_after` is the
   balance once that entry was posted, so the newest row equals what
-  `GET /api/wallet/` reports — a reader can reconcile the statement by eye.
+  `GET /api/v1/wallet/` reports — a reader can reconcile the statement by eye.
 
   By the time this runs, the verified account has been through the whole
   lifecycle, so the statement contains its side of every posting: two

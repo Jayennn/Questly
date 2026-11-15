@@ -7,7 +7,7 @@ info:
 
 http:
   method: POST
-  url: "{{baseUrl}}/api/users/me/verification/"
+  url: "{{baseUrl}}/api/v1/users/me/verification/"
   auth:
     type: bearer
     token: "{{accessToken}}"
@@ -62,13 +62,13 @@ runtime:
         bru.setVar("submissionId", res.getBody().data.id);
 
 docs: |-
-  Ask to be verified (`POST /api/users/me/verification/`). Authenticated.
+  Ask to be verified (`POST /api/v1/users/me/verification/`). Authenticated.
 
   **This does not verify anything.** It opens a request and puts the account in
   the review queue. `verification_status` becomes `pending_review`; only
   `admin/Approve Verification` can make it `verified`.
 
-  That split is the whole point: `POST /api/quests/` and the apply endpoints both
+  That split is the whole point: `POST /api/v1/quests/` and the apply endpoints both
   require `verified`, and before this existed no HTTP path set it — every account
   registered through the API could browse and nothing else.
 

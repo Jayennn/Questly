@@ -5,7 +5,7 @@ info:
 
 http:
   method: POST
-  url: "{{baseUrl}}/api/quests/{{withdrawQuestId}}/application/cancel/"
+  url: "{{baseUrl}}/api/v1/quests/{{withdrawQuestId}}/application/cancel/"
   auth:
     type: bearer
     token: "{{applicantOneToken}}"
@@ -38,7 +38,7 @@ runtime:
         });
 
 docs: |-
-  Give up an assignment (`POST /api/quests/{id}/application/cancel/`). The
+  Give up an assignment (`POST /api/v1/quests/{id}/application/cancel/`). The
   Adventurer of the current assignment only — **not** the Quest Giver, who has
   `/cancel/` for calling the whole quest off.
 

@@ -5,7 +5,7 @@ info:
 
 http:
   method: POST
-  url: "{{baseUrl}}/api/admin/users/{{otherUserId}}/suspend/"
+  url: "{{baseUrl}}/api/v1/admin/users/{{otherUserId}}/suspend/"
   auth:
     type: bearer
     token: "{{adminAccessToken}}"
@@ -38,7 +38,7 @@ runtime:
         });
 
 docs: |-
-  Suspend an account (`POST /api/admin/users/{id}/suspend/`). **Admin only.**
+  Suspend an account (`POST /api/v1/admin/users/{id}/suspend/`). **Admin only.**
 
   A suspension is reversible: the account cannot authenticate, and no quest or
   escrow is touched. That is deliberate — cancelling the user's open quests would

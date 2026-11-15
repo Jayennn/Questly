@@ -7,7 +7,7 @@ info:
 
 http:
   method: POST
-  url: "{{baseUrl}}/api/wallet/withdrawals/{{withdrawalId}}/simulate/"
+  url: "{{baseUrl}}/api/v1/wallet/withdrawals/{{withdrawalId}}/simulate/"
   auth:
     type: bearer
     token: "{{verifiedAccessToken}}"
@@ -35,7 +35,7 @@ runtime:
         });
 
 docs: |-
-  Finish a withdrawal without a real payout (`POST /api/wallet/withdrawals/{id}/simulate/`).
+  Finish a withdrawal without a real payout (`POST /api/v1/wallet/withdrawals/{id}/simulate/`).
   **Test mode only.**
 
   Exists because the sandbox account has no domestic bank payout channel enabled:

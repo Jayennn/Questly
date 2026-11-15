@@ -7,7 +7,7 @@ info:
 
 http:
   method: POST
-  url: "{{baseUrl}}/api/reports/"
+  url: "{{baseUrl}}/api/v1/reports/"
   auth:
     type: bearer
     token: "{{secondAccessToken}}"

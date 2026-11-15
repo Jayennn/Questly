@@ -10,10 +10,10 @@ impose. Now:
 
 | Endpoint | Effect |
 |---|---|
-| `POST /api/admin/users/{id}/suspend/` | `active` → `suspended`; quests and escrow untouched |
-| `POST /api/admin/users/{id}/ban/` | `→ banned`; owned quests cancelled and refunded, held assignments released, pending applications closed |
-| `POST /api/admin/users/{id}/sanction/lift/` | `→ active`; `verification_status` untouched |
-| `GET /api/admin/audit-logs/` | append-only, filterable by actor, action, object |
+| `POST /api/v1/admin/users/{id}/suspend/` | `active` → `suspended`; quests and escrow untouched |
+| `POST /api/v1/admin/users/{id}/ban/` | `→ banned`; owned quests cancelled and refunded, held assignments released, pending applications closed |
+| `POST /api/v1/admin/users/{id}/sanction/lift/` | `→ active`; `verification_status` untouched |
+| `GET /api/v1/admin/audit-logs/` | append-only, filterable by actor, action, object |
 | `manage.py expire_sanctions` | restores a suspension whose period ran out |
 
 What that leaves below: the older paragraphs are kept because the reasoning still
@@ -31,8 +31,8 @@ Done:
 
 | Piece | What |
 |---|---|
-| `POST /api/admin/verifications/{id}/claim/` | exclusive, expiring lease — the authorization to read a document |
-| `GET /api/admin/verifications/{id}/` | full NIK **only** with the claim; the queue carries none |
+| `POST /api/v1/admin/verifications/{id}/claim/` | exclusive, expiring lease — the authorization to read a document |
+| `GET /api/v1/admin/verifications/{id}/` | full NIK **only** with the claim; the queue carries none |
 | `name_matches_document` | required to approve, must be `true`; may stay null on a rejection |
 | `retention_until` + policy object | 5 years from the decision, stated in E-06 and E-08 |
 | `PENDING_MAX_AGE_HOURS` expiry | an undecided submission expires; the account returns to `unverified` |
@@ -67,25 +67,25 @@ unchanged, but no run here used the exact container it names.
 
 | Endpoint | What |
 |---|---|
-| `POST /api/reports/` | file a report; the target must already be visible to the reporter |
-| `GET /api/admin/reports/` | the queue, with per-status counts |
-| `GET /api/admin/reports/{id}/` | one report, reporter history, decisions |
-| `POST /api/admin/reports/{id}/forward/` | route it to the flow that can decide |
-| `POST /api/admin/reports/{id}/reject/` | judge it unfounded |
-| `GET /api/admin/quests/reported/` | quests with live reports, grouped |
-| `GET /api/admin/quests/{id}/` | one quest, fuzzy location, `deletable` |
-| `DELETE /api/admin/quests/{id}/` | soft-delete, refund only if it still holds |
-| `GET /api/admin/users/reported/` | accounts with live reports, grouped |
-| `GET /api/admin/users/{id}/moderation/` | one account, for judging a report |
+| `POST /api/v1/reports/` | file a report; the target must already be visible to the reporter |
+| `GET /api/v1/admin/reports/` | the queue, with per-status counts |
+| `GET /api/v1/admin/reports/{id}/` | one report, reporter history, decisions |
+| `POST /api/v1/admin/reports/{id}/forward/` | route it to the flow that can decide |
+| `POST /api/v1/admin/reports/{id}/reject/` | judge it unfounded |
+| `GET /api/v1/admin/quests/reported/` | quests with live reports, grouped |
+| `GET /api/v1/admin/quests/{id}/` | one quest, fuzzy location, `deletable` |
+| `DELETE /api/v1/admin/quests/{id}/` | soft-delete, refund only if it still holds |
+| `GET /api/v1/admin/users/reported/` | accounts with live reports, grouped |
+| `GET /api/v1/admin/users/{id}/moderation/` | one account, for judging a report |
 
 Still missing from the Admin surface: message deletion (`E-46`, needs chat), the
 review claim (`E-63`), and the withdrawal reconciliation reads (`E-65`, `E-66`).
 
 ## Admin — the rest
 
-**Verification review exists.** `POST /api/users/me/verification/` opens a
-request, `GET /api/admin/verifications/` is the queue, and
-`POST /api/admin/verifications/{id}/approve|reject/` decides it. The `admin` role
+**Verification review exists.** `POST /api/v1/users/me/verification/` opens a
+request, `GET /api/v1/admin/verifications/` is the queue, and
+`POST /api/v1/admin/verifications/{id}/approve|reject/` decides it. The `admin` role
 is a field on `User`, read from the row on every request, so a demotion takes
 effect immediately rather than when the token expires.
 
@@ -105,7 +105,7 @@ the API creates cannot reach it.
 | ~~`User` has no `role` field~~ — `role` exists and gates `IsAdmin` | `apps/users/models.py` |
 | `AUTH_USER_MODEL` is unset, so `auth.User` is the only admin principal | `config/settings.py` |
 | `admin.site.register(User)` exposes the table, but `/admin/` login uses `auth.User` — still true, and now less consequential: moderation is an API surface | `apps/users/admin.py` |
-| ~~`GET /api/users/` returns email and phone to any authenticated account~~ — **fixed**: the list now serialises the public shape only | `apps/users/views.py` |
+| ~~`GET /api/v1/users/` returns email and phone to any authenticated account~~ — **fixed**: the list now serialises the public shape only | `apps/users/views.py` |
 | ~~`verification_status` exists with no submission, document, reviewer, or queue behind it~~ — done: submissions, a queue and approve/reject exist | `apps/users/enums.py` |
 | ~~`account_status` exists with no endpoint that sets it~~ — done | `apps/users/views.py` |
 | **No admin client in this repo** (only `backend/`, `mobile/`, `questly-api/`) — the whole Admin API exists and nothing consumes it | repository root |
@@ -114,8 +114,8 @@ the API creates cannot reach it.
 
 0. ~~**Verification has no way in.**~~ **Done.** The paragraph below is kept
    because it names the edge that made this the first thing worth building.
-   `POST /api/quests/` and
-   `POST /api/quests/{id}/apply/` both require `verification_status = verified`,
+   `POST /api/v1/quests/` and
+   `POST /api/v1/quests/{id}/apply/` both require `verification_status = verified`,
    and no HTTP path sets it — so every account registered through the API is
    permanently unable to publish or apply. The workaround is
    `manage.py seed_verified_users`, which seeds five verified accounts; the
@@ -129,7 +129,7 @@ the API creates cannot reach it.
    read from the row per request, not from the token, so a demotion cannot
    outlive its token.
 
-2. **How does an admin authenticate?** Same `POST /api/auth/login/` with a role in
+2. **How does an admin authenticate?** Same `POST /api/v1/auth/login/` with a role in
    the token, or a separate path? The design contract uses the same endpoint and
    a distinct response variant.
 
@@ -141,7 +141,7 @@ the API creates cannot reach it.
    Verification review is the one the product needs first; suspension is a single
    field write.
 
-4. **Should `GET /api/users/` become admin-only?** The PII leak is fixed — the
+4. **Should `GET /api/v1/users/` become admin-only?** The PII leak is fixed — the
    list returns only the public shape. What remains is that the `verification_status`
    and `account_status` filters let a caller infer moderation state from which
    accounts appear. Closing that needs an admin principal, not a serializer
@@ -162,7 +162,7 @@ the API creates cannot reach it.
 ## Gamification — the gate is open
 
 `level`, `experience` and `trust_score` were written by nothing: every account
-sat at level 1, 0 XP and a 0.00 score, while `POST /api/quests/` accepted
+sat at level 1, 0 XP and a 0.00 score, while `POST /api/v1/quests/` accepted
 `minimum_level` up to 50. A quest published with `minimum_level >= 2` therefore
 held escrow and could never be applied to by anyone — verified, not inferred.
 
@@ -174,8 +174,8 @@ Now derived from stored events:
 | `level` | highest `LEVEL_XP_THRESHOLDS` entry the total reaches |
 | `trust_score` | `round_half_up(rating_percentage * 0.6 + completion_rate * 0.4, 2)` |
 
-Done: E-52 (`GET /api/gamification/me/`), E-53 (`/leaderboard/`), E-37
-(`POST /api/quests/{id}/rating/`), E-38 (`GET /api/quests/{id}/ratings/`), and
+Done: E-52 (`GET /api/v1/gamification/me/`), E-53 (`/leaderboard/`), E-37
+(`POST /api/v1/quests/{id}/rating/`), E-38 (`GET /api/v1/quests/{id}/ratings/`), and
 `E-36` now returns the payout split and the Adventurer's XP.
 
 Still missing:
@@ -192,7 +192,7 @@ Still missing:
   backfill_xp` closes the gap and is idempotent; it is a command because it
   writes rows whose correct set is a data question, not a schema one.
 - ~~**Ratings that close the loop.**~~ Done: E-30
-  (`POST /api/quests/{id}/application/cancel/`) and the T13 assignment timeout
+  (`POST /api/v1/quests/{id}/application/cancel/`) and the T13 assignment timeout
   (`manage.py expire_assignments`) both write `withdrawn` / `timed_out`, so
   `cancelled_after_approval` is reachable and the completion half of the Trust
   Score moves. Both share `_close_assignment`, and `expire_quests` yields an
@@ -205,8 +205,8 @@ Escrow needed three triggers and all three now exist:
 
 | Trigger | Where |
 |---|---|
-| Release on confirmation | `POST /api/quests/{id}/confirm/` — `completed` → `paid` |
-| Refund on cancellation | `POST /api/quests/{id}/cancel/` — `open`/`applied` → `cancelled` |
+| Release on confirmation | `POST /api/v1/quests/{id}/confirm/` — `completed` → `paid` |
+| Refund on cancellation | `POST /api/v1/quests/{id}/cancel/` — `open`/`applied` → `cancelled` |
 | Refund on expiry | `manage.py expire_quests` — overdue → `expired` |
 
 What is missing is everything between the trigger and the money:

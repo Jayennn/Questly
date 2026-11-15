@@ -31,7 +31,7 @@ class PublishQuestTests(QuestApiMixin):
     def test_requires_authentication(self) -> None:
         self.api.credentials()
 
-        self.assertEqual(self.post("/api/quests/", publish_body()).status_code, 401)
+        self.assertEqual(self.post("/api/v1/quests/", publish_body()).status_code, 401)
 
     def test_publishing_without_funds_is_refused(self) -> None:
         # 402, not 400: publishing with money you do not have is an unfunded
@@ -39,7 +39,7 @@ class PublishQuestTests(QuestApiMixin):
         broke = make_user(verified=True)
         self.authenticate(broke)
 
-        response = self.post("/api/quests/", publish_body())
+        response = self.post("/api/v1/quests/", publish_body())
 
         self.assertEqual(response.status_code, 402)
         self.assertEqual(
@@ -51,7 +51,7 @@ class PublishQuestTests(QuestApiMixin):
         unverified = make_user(verified=False)
         self.authenticate(unverified)
 
-        response = self.post("/api/quests/", publish_body())
+        response = self.post("/api/v1/quests/", publish_body())
 
         self.assertEqual(response.status_code, 403)
         self.assertEqual(
@@ -61,7 +61,7 @@ class PublishQuestTests(QuestApiMixin):
         self.assertEqual(Quest.objects.count(), 0)
 
     def test_publishes_an_open_quest_owned_by_the_caller(self) -> None:
-        response = self.post("/api/quests/", publish_body())
+        response = self.post("/api/v1/quests/", publish_body())
 
         self.assertEqual(response.status_code, 201)
         data = self.body(response)["data"]
@@ -74,47 +74,47 @@ class PublishQuestTests(QuestApiMixin):
         self.assertEqual(quest.quest_giver_id, self.user.id)
 
     def test_the_owner_sees_the_precise_location(self) -> None:
-        response = self.post("/api/quests/", publish_body())
+        response = self.post("/api/v1/quests/", publish_body())
 
         location = self.body(response)["data"]["location"]
         self.assertEqual(location["precision"], "precise")
         self.assertEqual(location["point"]["latitude"], str(BASE_LATITUDE))
 
     def test_application_count_is_zero_for_the_owner(self) -> None:
-        response = self.post("/api/quests/", publish_body())
+        response = self.post("/api/v1/quests/", publish_body())
 
         self.assertEqual(self.body(response)["data"]["application_count"], 0)
 
     def test_rejects_a_short_title(self) -> None:
-        response = self.post("/api/quests/", publish_body(title="Buy"))
+        response = self.post("/api/v1/quests/", publish_body(title="Buy"))
 
         self.assertEqual(response.status_code, 400)
         self.assertIn("title", self.body(response)["error"]["details"])
         self.assertEqual(self.body(response)["error"]["code"], ErrorCode.QUEST_INVALID)
 
     def test_rejects_a_short_description(self) -> None:
-        response = self.post("/api/quests/", publish_body(description="too short"))
+        response = self.post("/api/v1/quests/", publish_body(description="too short"))
 
         self.assertEqual(response.status_code, 400)
         self.assertIn("description", self.body(response)["error"]["details"])
         self.assertEqual(self.body(response)["error"]["code"], ErrorCode.QUEST_INVALID)
 
     def test_rejects_an_unknown_category(self) -> None:
-        response = self.post("/api/quests/", publish_body(category="dog_walking"))
+        response = self.post("/api/v1/quests/", publish_body(category="dog_walking"))
 
         self.assertEqual(response.status_code, 400)
         self.assertIn("category", self.body(response)["error"]["details"])
         self.assertEqual(self.body(response)["error"]["code"], ErrorCode.QUEST_INVALID)
 
     def test_rejects_payment_below_the_floor(self) -> None:
-        response = self.post("/api/quests/", publish_body(payment_amount=9_999))
+        response = self.post("/api/v1/quests/", publish_body(payment_amount=9_999))
 
         self.assertEqual(response.status_code, 400)
         self.assertIn("payment_amount", self.body(response)["error"]["details"])
         self.assertEqual(self.body(response)["error"]["code"], ErrorCode.QUEST_INVALID)
 
     def test_rejects_payment_above_the_ceiling(self) -> None:
-        response = self.post("/api/quests/", publish_body(payment_amount=5_000_001))
+        response = self.post("/api/v1/quests/", publish_body(payment_amount=5_000_001))
 
         self.assertEqual(response.status_code, 400)
         self.assertIn("payment_amount", self.body(response)["error"]["details"])
@@ -123,7 +123,7 @@ class PublishQuestTests(QuestApiMixin):
     def test_rejects_a_start_by_in_the_past(self) -> None:
         now = timezone.now()
         response = self.post(
-            "/api/quests/",
+            "/api/v1/quests/",
             publish_body(
                 start_by=(now - timedelta(hours=1)).isoformat(),
                 expires_at=(now + timedelta(days=1)).isoformat(),
@@ -137,7 +137,7 @@ class PublishQuestTests(QuestApiMixin):
     def test_rejects_a_deadline_before_the_start_window(self) -> None:
         now = timezone.now()
         response = self.post(
-            "/api/quests/",
+            "/api/v1/quests/",
             publish_body(
                 start_by=(now + timedelta(days=2)).isoformat(),
                 expires_at=(now + timedelta(days=1)).isoformat(),
@@ -151,7 +151,7 @@ class PublishQuestTests(QuestApiMixin):
     def test_rejects_a_deadline_beyond_fourteen_days(self) -> None:
         now = timezone.now()
         response = self.post(
-            "/api/quests/",
+            "/api/v1/quests/",
             publish_body(
                 start_by=(now + timedelta(hours=2)).isoformat(),
                 expires_at=(now + timedelta(days=15)).isoformat(),
@@ -164,7 +164,7 @@ class PublishQuestTests(QuestApiMixin):
 
     def test_rejects_coordinates_outside_the_globe(self) -> None:
         response = self.post(
-            "/api/quests/",
+            "/api/v1/quests/",
             publish_body(location={"latitude": "91", "longitude": "0"}),
         )
 
@@ -176,7 +176,7 @@ class PublishQuestTests(QuestApiMixin):
         body = publish_body()
         del body["location"]
 
-        response = self.post("/api/quests/", body)
+        response = self.post("/api/v1/quests/", body)
 
         self.assertEqual(response.status_code, 400)
         self.assertIn("location", self.body(response)["error"]["details"])
@@ -192,16 +192,16 @@ class BrowseQuestTests(QuestApiMixin):
 
     def guild_url(self, **params: object) -> str:
         query = "&".join(f"{k}={v}" for k, v in params.items())
-        base = f"/api/quests/?latitude={BASE_LATITUDE}&longitude={BASE_LONGITUDE}"
+        base = f"/api/v1/quests/?latitude={BASE_LATITUDE}&longitude={BASE_LONGITUDE}"
         return f"{base}&{query}" if query else base
 
     def test_requires_authentication(self) -> None:
         self.api.credentials()
 
-        self.assertEqual(self.get("/api/quests/").status_code, 401)
+        self.assertEqual(self.get("/api/v1/quests/").status_code, 401)
 
     def test_guild_requires_coordinates(self) -> None:
-        response = self.get("/api/quests/")
+        response = self.get("/api/v1/quests/")
 
         self.assertEqual(response.status_code, 400)
         self.assertIn("latitude", self.body(response)["error"]["details"])
@@ -386,7 +386,7 @@ class BrowseQuestTests(QuestApiMixin):
         make_quest(self.viewer, title="Mine applied", status=QuestStatus.APPLIED)
         make_quest(self.giver, title="Someone else's")
 
-        response = self.get("/api/quests/?scope=mine")
+        response = self.get("/api/v1/quests/?scope=mine")
 
         data = self.body(response)["data"]
         self.assertEqual(data["count"], 2)
@@ -399,14 +399,14 @@ class BrowseQuestTests(QuestApiMixin):
         make_quest(self.viewer, title="Mine open")
         make_quest(self.viewer, title="Mine applied", status=QuestStatus.APPLIED)
 
-        response = self.get("/api/quests/?scope=mine&status=applied")
+        response = self.get("/api/v1/quests/?scope=mine&status=applied")
 
         results = self.body(response)["data"]["results"]
         self.assertEqual(len(results), 1)
         self.assertEqual(results[0]["title"], "Mine applied")
 
     def test_scope_assigned_is_not_available_yet(self) -> None:
-        response = self.get("/api/quests/?scope=assigned")
+        response = self.get("/api/v1/quests/?scope=assigned")
 
         self.assertEqual(response.status_code, 400)
         self.assertIn("scope", self.body(response)["error"]["details"])
@@ -441,12 +441,12 @@ class ReadQuestTests(QuestApiMixin):
         self.quest = make_quest(self.giver)
 
     def test_requires_authentication(self) -> None:
-        self.assertEqual(self.get(f"/api/quests/{self.quest.id}/").status_code, 401)
+        self.assertEqual(self.get(f"/api/v1/quests/{self.quest.id}/").status_code, 401)
 
     def test_a_participant_sees_the_precise_location(self) -> None:
         self.authenticate(self.giver)
 
-        response = self.get(f"/api/quests/{self.quest.id}/")
+        response = self.get(f"/api/v1/quests/{self.quest.id}/")
 
         self.assertEqual(response.status_code, 200)
         location = self.body(response)["data"]["location"]
@@ -456,7 +456,7 @@ class ReadQuestTests(QuestApiMixin):
     def test_a_non_participant_sees_only_the_fuzzy_area(self) -> None:
         self.authenticate(self.viewer)
 
-        response = self.get(f"/api/quests/{self.quest.id}/")
+        response = self.get(f"/api/v1/quests/{self.quest.id}/")
 
         self.assertEqual(response.status_code, 200)
         location = self.body(response)["data"]["location"]
@@ -470,7 +470,7 @@ class ReadQuestTests(QuestApiMixin):
         self.quest.save()
         self.authenticate(self.viewer)
 
-        response = self.get(f"/api/quests/{self.quest.id}/")
+        response = self.get(f"/api/v1/quests/{self.quest.id}/")
 
         self.assertEqual(response.status_code, 404)
         self.assertEqual(
@@ -482,12 +482,12 @@ class ReadQuestTests(QuestApiMixin):
         self.quest.save()
         self.authenticate(self.giver)
 
-        self.assertEqual(self.get(f"/api/quests/{self.quest.id}/").status_code, 200)
+        self.assertEqual(self.get(f"/api/v1/quests/{self.quest.id}/").status_code, 200)
 
     def test_an_unknown_quest_is_not_found(self) -> None:
         self.authenticate(self.viewer)
 
-        response = self.get("/api/quests/00000000-0000-4000-8000-000000000000/")
+        response = self.get("/api/v1/quests/00000000-0000-4000-8000-000000000000/")
 
         self.assertEqual(response.status_code, 404)
         self.assertEqual(

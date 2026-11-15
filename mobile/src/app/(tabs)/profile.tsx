@@ -13,7 +13,7 @@ import type { User } from "@/lib/types";
 /**
  * The caller's own profile, read from the API.
  *
- * Every field shown here comes from `GET /api/users/me/`; nothing is a
+ * Every field shown here comes from `GET /api/v1/users/me/`; nothing is a
  * placeholder. That is deliberate — this screen is the proof that the session,
  * the token refresh, and the error envelope all work end to end.
  */

@@ -7,7 +7,7 @@ info:
 
 http:
   method: POST
-  url: "{{baseUrl}}/api/auth/register/"
+  url: "{{baseUrl}}/api/v1/auth/register/"
   body:
     type: json
     data: |-
@@ -57,7 +57,7 @@ docs: |-
   with a single account that request could only ever demonstrate the 404. This
   request provides the one thing missing: an id that is not the caller's.
 
-  It calls the same `POST /api/auth/register/` as `auth/Register`, with two
+  It calls the same `POST /api/v1/auth/register/` as `auth/Register`, with two
   deliberate differences: it does not touch `accessToken`, so the caller stays
   logged in, and it stores the new id in `otherUserId`.
 

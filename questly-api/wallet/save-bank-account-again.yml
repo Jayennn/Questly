@@ -7,7 +7,7 @@ info:
 
 http:
   method: POST
-  url: "{{baseUrl}}/api/wallet/bank-accounts/"
+  url: "{{baseUrl}}/api/v1/wallet/bank-accounts/"
   auth:
     type: bearer
     token: "{{verifiedAccessToken}}"
@@ -32,7 +32,7 @@ runtime:
         });
 
 docs: |-
-  The same destination, twice (`POST /api/wallet/bank-accounts/`). Expected: **409**.
+  The same destination, twice (`POST /api/v1/wallet/bank-accounts/`). Expected: **409**.
 
   Saved twice it would appear in the picker as two rows a user cannot tell apart,
   and choosing either would be the same payout — so the second is refused rather

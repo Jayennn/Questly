@@ -7,7 +7,7 @@ info:
 
 http:
   method: POST
-  url: "{{baseUrl}}/api/auth/login/"
+  url: "{{baseUrl}}/api/v1/auth/login/"
   body:
     type: json
     data: |-
@@ -41,7 +41,7 @@ docs: |-
   `users/Register Second Account` and captures its token as
   `secondAccessToken`.
 
-  It exists because `GET /api/quests/` excludes the caller's own quests: with a
+  It exists because `GET /api/v1/quests/` excludes the caller's own quests: with a
   single account the Guild is always empty, so `quests/Browse Guild` would only
   ever prove that an empty list is empty. Reading the Guild as somebody else is
   what makes that request mean anything.

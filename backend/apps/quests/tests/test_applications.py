@@ -29,12 +29,12 @@ class ApplyTests(QuestApiMixin):
     def test_requires_authentication(self) -> None:
         self.api.credentials()
 
-        response = self.post(f"/api/quests/{self.quest.id}/apply/", {})
+        response = self.post(f"/api/v1/quests/{self.quest.id}/apply/", {})
 
         self.assertEqual(response.status_code, 401)
 
     def test_applying_moves_the_quest_to_applied(self) -> None:
-        response = self.post(f"/api/quests/{self.quest.id}/apply/", {})
+        response = self.post(f"/api/v1/quests/{self.quest.id}/apply/", {})
 
         self.assertEqual(response.status_code, 201)
         data = self.body(response)["data"]
@@ -46,20 +46,20 @@ class ApplyTests(QuestApiMixin):
         self.assertEqual(self.quest.status, QuestStatus.APPLIED)
 
     def test_an_application_removes_the_quest_from_the_guild(self) -> None:
-        self.post(f"/api/quests/{self.quest.id}/apply/", {})
+        self.post(f"/api/v1/quests/{self.quest.id}/apply/", {})
 
         other = make_user()
         self.authenticate(other)
-        response = self.get("/api/quests/?latitude=-7.771234&longitude=110.377890")
+        response = self.get("/api/v1/quests/?latitude=-7.771234&longitude=110.377890")
 
         self.assertEqual(self.body(response)["data"]["count"], 0)
 
     def test_a_second_adventurer_can_still_apply(self) -> None:
-        self.post(f"/api/quests/{self.quest.id}/apply/", {})
+        self.post(f"/api/v1/quests/{self.quest.id}/apply/", {})
 
         other = make_user()
         self.authenticate(other)
-        response = self.post(f"/api/quests/{self.quest.id}/apply/", {})
+        response = self.post(f"/api/v1/quests/{self.quest.id}/apply/", {})
 
         self.assertEqual(response.status_code, 201)
         self.assertEqual(QuestApplication.objects.count(), 2)
@@ -68,7 +68,7 @@ class ApplyTests(QuestApiMixin):
 
     def test_an_optional_message_is_stored(self) -> None:
         response = self.post(
-            f"/api/quests/{self.quest.id}/apply/",
+            f"/api/v1/quests/{self.quest.id}/apply/",
             {"message": "I live nearby and can do this in 20 minutes."},
         )
 
@@ -78,7 +78,7 @@ class ApplyTests(QuestApiMixin):
 
     def test_a_message_over_the_limit_is_rejected(self) -> None:
         response = self.post(
-            f"/api/quests/{self.quest.id}/apply/", {"message": "x" * 301}
+            f"/api/v1/quests/{self.quest.id}/apply/", {"message": "x" * 301}
         )
 
         self.assertEqual(response.status_code, 400)
@@ -90,7 +90,7 @@ class ApplyTests(QuestApiMixin):
     def test_cannot_apply_to_your_own_quest(self) -> None:
         self.authenticate(self.giver)
 
-        response = self.post(f"/api/quests/{self.quest.id}/apply/", {})
+        response = self.post(f"/api/v1/quests/{self.quest.id}/apply/", {})
 
         self.assertEqual(response.status_code, 403)
         self.assertEqual(
@@ -101,7 +101,7 @@ class ApplyTests(QuestApiMixin):
     def test_an_unverified_adventurer_cannot_apply(self) -> None:
         self.authenticate(make_user(verified=False))
 
-        response = self.post(f"/api/quests/{self.quest.id}/apply/", {})
+        response = self.post(f"/api/v1/quests/{self.quest.id}/apply/", {})
 
         self.assertEqual(response.status_code, 403)
         self.assertEqual(
@@ -113,7 +113,7 @@ class ApplyTests(QuestApiMixin):
         self.adventurer.account_status = AccountStatus.SUSPENDED
         self.adventurer.save()
 
-        response = self.post(f"/api/quests/{self.quest.id}/apply/", {})
+        response = self.post(f"/api/v1/quests/{self.quest.id}/apply/", {})
 
         # 401, not the 403 the contract specifies: this build refuses a
         # suspended account at authentication rather than letting it read and
@@ -126,7 +126,7 @@ class ApplyTests(QuestApiMixin):
         self.quest.minimum_level = 9
         self.quest.save()
 
-        response = self.post(f"/api/quests/{self.quest.id}/apply/", {})
+        response = self.post(f"/api/v1/quests/{self.quest.id}/apply/", {})
 
         self.assertEqual(response.status_code, 403)
         self.assertEqual(
@@ -135,9 +135,9 @@ class ApplyTests(QuestApiMixin):
         )
 
     def test_applying_twice_is_refused(self) -> None:
-        self.post(f"/api/quests/{self.quest.id}/apply/", {})
+        self.post(f"/api/v1/quests/{self.quest.id}/apply/", {})
 
-        response = self.post(f"/api/quests/{self.quest.id}/apply/", {})
+        response = self.post(f"/api/v1/quests/{self.quest.id}/apply/", {})
 
         self.assertEqual(response.status_code, 409)
         self.assertEqual(
@@ -149,7 +149,7 @@ class ApplyTests(QuestApiMixin):
         self.quest.status = QuestStatus.ACCEPTED
         self.quest.save()
 
-        response = self.post(f"/api/quests/{self.quest.id}/apply/", {})
+        response = self.post(f"/api/v1/quests/{self.quest.id}/apply/", {})
 
         self.assertEqual(response.status_code, 409)
         self.assertEqual(
@@ -163,14 +163,14 @@ class ApplyTests(QuestApiMixin):
         self.quest.expires_at = now - timedelta(hours=1)
         self.quest.save()
 
-        response = self.post(f"/api/quests/{self.quest.id}/apply/", {})
+        response = self.post(f"/api/v1/quests/{self.quest.id}/apply/", {})
 
         self.assertEqual(response.status_code, 409)
         self.assertEqual(self.body(response)["error"]["code"], ErrorCode.QUEST_EXPIRED)
 
     def test_an_unknown_quest_is_not_found(self) -> None:
         response = self.post(
-            "/api/quests/00000000-0000-4000-8000-000000000000/apply/", {}
+            "/api/v1/quests/00000000-0000-4000-8000-000000000000/apply/", {}
         )
 
         self.assertEqual(response.status_code, 404)
@@ -181,9 +181,9 @@ class ApplyTests(QuestApiMixin):
     def test_the_applicant_can_still_read_the_quest_after_it_leaves_the_guild(
         self,
     ) -> None:
-        self.post(f"/api/quests/{self.quest.id}/apply/", {})
+        self.post(f"/api/v1/quests/{self.quest.id}/apply/", {})
 
-        response = self.get(f"/api/quests/{self.quest.id}/")
+        response = self.get(f"/api/v1/quests/{self.quest.id}/")
 
         self.assertEqual(response.status_code, 200)
         data = self.body(response)["data"]
@@ -206,14 +206,14 @@ class ApplicantListTests(QuestApiMixin):
         self.quest.save()
 
     def test_requires_authentication(self) -> None:
-        response = self.get(f"/api/quests/{self.quest.id}/applicants/")
+        response = self.get(f"/api/v1/quests/{self.quest.id}/applicants/")
 
         self.assertEqual(response.status_code, 401)
 
     def test_the_owner_sees_every_applicant(self) -> None:
         self.authenticate(self.giver)
 
-        response = self.get(f"/api/quests/{self.quest.id}/applicants/")
+        response = self.get(f"/api/v1/quests/{self.quest.id}/applicants/")
 
         self.assertEqual(response.status_code, 200)
         data = self.body(response)["data"]
@@ -223,7 +223,7 @@ class ApplicantListTests(QuestApiMixin):
     def test_a_non_owner_is_forbidden(self) -> None:
         self.authenticate(self.first)
 
-        response = self.get(f"/api/quests/{self.quest.id}/applicants/")
+        response = self.get(f"/api/v1/quests/{self.quest.id}/applicants/")
 
         self.assertEqual(response.status_code, 403)
         self.assertEqual(
@@ -233,7 +233,7 @@ class ApplicantListTests(QuestApiMixin):
     def test_the_list_carries_moderation_state_for_each_candidate(self) -> None:
         self.authenticate(self.giver)
 
-        response = self.get(f"/api/quests/{self.quest.id}/applicants/")
+        response = self.get(f"/api/v1/quests/{self.quest.id}/applicants/")
 
         row = self.body(response)["data"]["results"][0]
         self.assertIn("account_status", row["adventurer"])
@@ -245,7 +245,7 @@ class ApplicantListTests(QuestApiMixin):
         )
         self.authenticate(self.giver)
 
-        response = self.get(f"/api/quests/{self.quest.id}/applicants/")
+        response = self.get(f"/api/v1/quests/{self.quest.id}/applicants/")
 
         data = self.body(response)["data"]
         self.assertEqual(len(data["results"]), 1)
@@ -257,14 +257,16 @@ class ApplicantListTests(QuestApiMixin):
         )
         self.authenticate(self.giver)
 
-        response = self.get(f"/api/quests/{self.quest.id}/applicants/?status=rejected")
+        response = self.get(
+            f"/api/v1/quests/{self.quest.id}/applicants/?status=rejected"
+        )
 
         self.assertEqual(len(self.body(response)["data"]["results"]), 1)
 
     def test_an_unknown_status_filter_is_rejected(self) -> None:
         self.authenticate(self.giver)
 
-        response = self.get(f"/api/quests/{self.quest.id}/applicants/?status=maybe")
+        response = self.get(f"/api/v1/quests/{self.quest.id}/applicants/?status=maybe")
 
         self.assertEqual(response.status_code, 400)
         self.assertEqual(
@@ -290,7 +292,7 @@ class ApproveTests(QuestApiMixin):
 
     def approve(self, application_id):
         return self.post(
-            f"/api/quests/{self.quest.id}/approve/",
+            f"/api/v1/quests/{self.quest.id}/approve/",
             {"application_id": str(application_id)},
         )
 
@@ -319,7 +321,7 @@ class ApproveTests(QuestApiMixin):
         self.approve(self.chosen_app.id)
 
         self.authenticate(self.chosen)
-        response = self.get(f"/api/quests/{self.quest.id}/")
+        response = self.get(f"/api/v1/quests/{self.quest.id}/")
 
         data = self.body(response)["data"]
         self.assertEqual(data["my_role"], "accepted_adventurer")
@@ -398,7 +400,7 @@ class ApproveTests(QuestApiMixin):
     def test_a_missing_application_id_is_a_validation_error(self) -> None:
         self.authenticate(self.giver)
 
-        response = self.post(f"/api/quests/{self.quest.id}/approve/", {})
+        response = self.post(f"/api/v1/quests/{self.quest.id}/approve/", {})
 
         self.assertEqual(response.status_code, 400)
         self.assertIn("application_id", self.body(response)["error"]["details"])
@@ -425,7 +427,7 @@ class RejectTests(QuestApiMixin):
 
     def reject(self, application_id):
         return self.post(
-            f"/api/quests/{self.quest.id}/reject/",
+            f"/api/v1/quests/{self.quest.id}/reject/",
             {"application_id": str(application_id)},
         )
 
@@ -466,7 +468,7 @@ class RejectTests(QuestApiMixin):
 
         viewer = make_user()
         self.authenticate(viewer)
-        response = self.get("/api/quests/?latitude=-7.771234&longitude=110.377890")
+        response = self.get("/api/v1/quests/?latitude=-7.771234&longitude=110.377890")
 
         self.assertEqual(self.body(response)["data"]["count"], 1)
 
@@ -496,7 +498,7 @@ class RejectTests(QuestApiMixin):
         self.reject(self.first_app.id)
 
         self.authenticate(self.first)
-        response = self.post(f"/api/quests/{self.quest.id}/apply/", {})
+        response = self.post(f"/api/v1/quests/{self.quest.id}/apply/", {})
 
         # The partial unique index only covers live applications, so a rejected
         # one does not lock the Adventurer out of a reopened quest.
@@ -510,7 +512,7 @@ class FullFlowTests(QuestApiMixin):
         fund(giver)
         self.authenticate(giver)
 
-        published = self.post("/api/quests/", publish_body())
+        published = self.post("/api/v1/quests/", publish_body())
         self.assertEqual(published.status_code, 201)
         quest_id = self.body(published)["data"]["id"]
 
@@ -518,13 +520,13 @@ class FullFlowTests(QuestApiMixin):
         adventurer.level = 2  # publish_body's default minimum_level
         adventurer.save()
         self.authenticate(adventurer)
-        applied = self.post(f"/api/quests/{quest_id}/apply/", {})
+        applied = self.post(f"/api/v1/quests/{quest_id}/apply/", {})
         self.assertEqual(applied.status_code, 201)
         application_id = self.body(applied)["data"]["application"]["id"]
 
         self.authenticate(giver)
         approved = self.post(
-            f"/api/quests/{quest_id}/approve/",
+            f"/api/v1/quests/{quest_id}/approve/",
             {"application_id": application_id},
         )
         self.assertEqual(approved.status_code, 200)

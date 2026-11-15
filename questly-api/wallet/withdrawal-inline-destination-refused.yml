@@ -7,7 +7,7 @@ info:
 
 http:
   method: POST
-  url: "{{baseUrl}}/api/wallet/withdrawals/"
+  url: "{{baseUrl}}/api/v1/wallet/withdrawals/"
   auth:
     type: bearer
     token: "{{verifiedAccessToken}}"
@@ -37,7 +37,7 @@ runtime:
 
 docs: |-
   The body shape from before saved accounts existed
-  (`POST /api/wallet/withdrawals/`). Expected: **400**.
+  (`POST /api/v1/wallet/withdrawals/`). Expected: **400**.
 
   A destination typed into the request is one the platform has never checked —
   there is no row saying a reviewer compared its holder name to an identity. The

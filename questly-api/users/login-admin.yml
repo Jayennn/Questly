@@ -7,7 +7,7 @@ info:
 
 http:
   method: POST
-  url: "{{baseUrl}}/api/auth/login/"
+  url: "{{baseUrl}}/api/v1/auth/login/"
   body:
     type: json
     data: |-
@@ -31,7 +31,7 @@ runtime:
         bru.setVar("adminAccessToken", res.getBody().data.tokens.access);
 
 docs: |-
-  Sign in as the administrator (`POST /api/auth/login/`).
+  Sign in as the administrator (`POST /api/v1/auth/login/`).
 
   The account comes from `manage.py seed_admin`, which creates
   `admin@questly.app` with the `admin` role. There is no HTTP path to becoming an
@@ -40,7 +40,7 @@ docs: |-
 
   `role` appears in the caller's own profile so a client can decide whether to
   offer the review screens. It is deliberately absent from
-  `GET /api/users/{id}/` and from the account list — who is an admin is not
+  `GET /api/v1/users/{id}/` and from the account list — who is an admin is not
   something a stranger needs to learn.
 
 settings:

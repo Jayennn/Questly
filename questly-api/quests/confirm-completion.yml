@@ -5,7 +5,7 @@ info:
 
 http:
   method: POST
-  url: "{{baseUrl}}/api/quests/{{questId}}/confirm/"
+  url: "{{baseUrl}}/api/v1/quests/{{questId}}/confirm/"
   auth:
     type: bearer
     token: "{{verifiedAccessToken}}"
@@ -39,7 +39,7 @@ runtime:
         });
 
 docs: |-
-  Accept the completed work (`POST /api/quests/{id}/confirm/`). Quest Giver only.
+  Accept the completed work (`POST /api/v1/quests/{id}/confirm/`). Quest Giver only.
 
   **This is where the money moves.** One transaction: the escrow hold goes
   `held -> released`, the Adventurer's available balance is credited their net,

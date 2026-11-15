@@ -5,7 +5,7 @@ info:
 
 http:
   method: POST
-  url: "{{baseUrl}}/api/quests/{{questId}}/complete/"
+  url: "{{baseUrl}}/api/v1/quests/{{questId}}/complete/"
   auth:
     type: bearer
     token: "{{applicantTwoToken}}"
@@ -39,11 +39,11 @@ runtime:
         });
 
 docs: |-
-  Mark the work done (`POST /api/quests/{id}/complete/`). Only the accepted
+  Mark the work done (`POST /api/v1/quests/{id}/complete/`). Only the accepted
   Adventurer, and only while the quest is `in_progress`.
 
   THERE IS NO EVIDENCE UPLOAD IN THIS BUILD. The design contract reaches
-  `completed` through `POST /api/quests/{id}/proof`, a moderated photo held in
+  `completed` through `POST /api/v1/quests/{id}/proof`, a moderated photo held in
   private storage. Neither object storage nor image moderation exists here, so
   the Adventurer states the work is done instead — and the Quest Giver is asked
   to confirm on that statement alone. Recorded in README.md.

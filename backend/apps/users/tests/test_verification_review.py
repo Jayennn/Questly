@@ -397,7 +397,7 @@ class ClaimEndpointTests(VerificationApiMixin):
     def test_claiming_returns_the_lease(self) -> None:
         self.authenticate(self.admin)
 
-        response = self.post(f"/api/admin/verifications/{self.submission_id}/claim/")
+        response = self.post(f"/api/v1/admin/verifications/{self.submission_id}/claim/")
 
         self.assertEqual(response.status_code, 200)
         data = self.body(response)["data"]
@@ -406,16 +406,16 @@ class ClaimEndpointTests(VerificationApiMixin):
 
     def test_claiming_does_not_decide(self) -> None:
         self.authenticate(self.admin)
-        self.post(f"/api/admin/verifications/{self.submission_id}/claim/")
+        self.post(f"/api/v1/admin/verifications/{self.submission_id}/claim/")
 
         submission = VerificationSubmission.objects.get(pk=self.submission_id)
         self.assertEqual(submission.status, VerificationDecision.PENDING)
 
     def test_the_detail_read_returns_the_full_number_and_the_policy(self) -> None:
         self.authenticate(self.admin)
-        self.post(f"/api/admin/verifications/{self.submission_id}/claim/")
+        self.post(f"/api/v1/admin/verifications/{self.submission_id}/claim/")
 
-        response = self.get(f"/api/admin/verifications/{self.submission_id}/")
+        response = self.get(f"/api/v1/admin/verifications/{self.submission_id}/")
 
         self.assertEqual(response.status_code, 200)
         data = self.body(response)["data"]
@@ -431,9 +431,9 @@ class ClaimEndpointTests(VerificationApiMixin):
         # The fact is recorded, the URL never is: a signed URL is a bearer token
         # for one identity document.
         self.authenticate(self.admin)
-        self.post(f"/api/admin/verifications/{self.submission_id}/claim/")
+        self.post(f"/api/v1/admin/verifications/{self.submission_id}/claim/")
 
-        self.get(f"/api/admin/verifications/{self.submission_id}/")
+        self.get(f"/api/v1/admin/verifications/{self.submission_id}/")
 
         entry = AuditLog.objects.filter(action=AuditAction.KTP_DOCUMENT_VIEWED).first()
         self.assertIsNotNone(entry)
@@ -444,7 +444,7 @@ class ClaimEndpointTests(VerificationApiMixin):
     def test_the_detail_read_without_the_claim_issues_no_url(self) -> None:
         self.authenticate(self.admin)
 
-        response = self.get(f"/api/admin/verifications/{self.submission_id}/")
+        response = self.get(f"/api/v1/admin/verifications/{self.submission_id}/")
 
         self.assertEqual(response.status_code, 403)
         self.assertEqual(
@@ -457,7 +457,7 @@ class ClaimEndpointTests(VerificationApiMixin):
     def test_the_detail_read_without_a_claim_is_forbidden(self) -> None:
         self.authenticate(self.admin)
 
-        response = self.get(f"/api/admin/verifications/{self.submission_id}/")
+        response = self.get(f"/api/v1/admin/verifications/{self.submission_id}/")
 
         self.assertEqual(response.status_code, 403)
         self.assertEqual(
@@ -467,7 +467,7 @@ class ClaimEndpointTests(VerificationApiMixin):
     def test_an_ordinary_account_cannot_claim(self) -> None:
         self.authenticate(self.user)
 
-        response = self.post(f"/api/admin/verifications/{self.submission_id}/claim/")
+        response = self.post(f"/api/v1/admin/verifications/{self.submission_id}/claim/")
 
         self.assertEqual(response.status_code, 403)
         self.assertEqual(
@@ -477,7 +477,7 @@ class ClaimEndpointTests(VerificationApiMixin):
     def test_the_my_verification_read_reports_the_policy(self) -> None:
         self.authenticate(self.user)
 
-        data = self.body(self.get("/api/users/me/verification/"))["data"]
+        data = self.body(self.get("/api/v1/users/me/verification/"))["data"]
 
         self.assertEqual(data["verification_status"], "pending_review")
         self.assertEqual(data["account_status"], "active")

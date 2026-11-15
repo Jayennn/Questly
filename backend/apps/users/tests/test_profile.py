@@ -26,7 +26,7 @@ class ProfileTests(ApiTestMixin):
         self.use(self.login())
 
     def test_me_returns_own_profile(self) -> None:
-        response = self.get("/api/users/me/")
+        response = self.get("/api/v1/users/me/")
 
         self.assertEqual(response.status_code, 200)
         data = self.body(response)["data"]
@@ -37,10 +37,10 @@ class ProfileTests(ApiTestMixin):
     def test_me_requires_authentication(self) -> None:
         self.api.credentials()
 
-        self.assertEqual(self.get("/api/users/me/").status_code, 401)
+        self.assertEqual(self.get("/api/v1/users/me/").status_code, 401)
 
     def test_patch_updates_username(self) -> None:
-        response = self.patch("/api/users/me/", {"username": "hero_two"})
+        response = self.patch("/api/v1/users/me/", {"username": "hero_two"})
 
         self.assertEqual(response.status_code, 200)
         self.assertEqual(self.body(response)["data"]["username"], "hero_two")
@@ -48,7 +48,7 @@ class ProfileTests(ApiTestMixin):
         self.assertEqual(self.user.username, "hero_two")
 
     def test_patch_updates_phone_number(self) -> None:
-        response = self.patch("/api/users/me/", {"phone_number": "+6280000000099"})
+        response = self.patch("/api/v1/users/me/", {"phone_number": "+6280000000099"})
 
         self.assertEqual(response.status_code, 200)
         self.user.refresh_from_db()
@@ -56,7 +56,7 @@ class ProfileTests(ApiTestMixin):
 
     def test_put_updates_profile(self) -> None:
         response = self.put(
-            "/api/users/me/",
+            "/api/v1/users/me/",
             {"username": "hero_three", "phone_number": "+6280000000098"},
         )
 
@@ -66,7 +66,7 @@ class ProfileTests(ApiTestMixin):
         self.assertEqual(self.user.phone_number, "+6280000000098")
 
     def test_update_rejects_email(self) -> None:
-        response = self.patch("/api/users/me/", {"email": "new@questly.app"})
+        response = self.patch("/api/v1/users/me/", {"email": "new@questly.app"})
 
         self.assertEqual(response.status_code, 400)
         self.assertIn("email", self.body(response)["error"]["details"])
@@ -78,7 +78,7 @@ class ProfileTests(ApiTestMixin):
 
     def test_update_rejects_duplicate_phone_number(self) -> None:
         response = self.patch(
-            "/api/users/me/", {"phone_number": self.other.phone_number}
+            "/api/v1/users/me/", {"phone_number": self.other.phone_number}
         )
 
         self.assertEqual(response.status_code, 409)
@@ -89,7 +89,7 @@ class ProfileTests(ApiTestMixin):
         self.assertEqual(self.user.phone_number, "+6280000000001")
 
     def test_update_rejects_malformed_phone_number(self) -> None:
-        response = self.patch("/api/users/me/", {"phone_number": "0812345678"})
+        response = self.patch("/api/v1/users/me/", {"phone_number": "0812345678"})
 
         self.assertEqual(response.status_code, 400)
         self.assertIn("phone_number", self.body(response)["error"]["details"])
@@ -98,7 +98,7 @@ class ProfileTests(ApiTestMixin):
         )
 
     def test_update_rejects_too_short_username(self) -> None:
-        response = self.patch("/api/users/me/", {"username": "x"})
+        response = self.patch("/api/v1/users/me/", {"username": "x"})
 
         self.assertEqual(response.status_code, 400)
         self.assertIn("username", self.body(response)["error"]["details"])
@@ -107,7 +107,7 @@ class ProfileTests(ApiTestMixin):
         )
 
     def test_public_profile_hides_private_fields(self) -> None:
-        response = self.get(f"/api/users/{self.other.id}/")
+        response = self.get(f"/api/v1/users/{self.other.id}/")
 
         self.assertEqual(response.status_code, 200)
         data = self.body(response)["data"]
@@ -119,7 +119,7 @@ class ProfileTests(ApiTestMixin):
         self.assertNotIn("phone_number", data)
 
     def test_public_profile_of_self_is_not_found(self) -> None:
-        response = self.get(f"/api/users/{self.user.id}/")
+        response = self.get(f"/api/v1/users/{self.user.id}/")
 
         self.assertEqual(response.status_code, 404)
         self.assertEqual(
@@ -127,7 +127,7 @@ class ProfileTests(ApiTestMixin):
         )
 
     def test_public_profile_unknown_id_is_not_found(self) -> None:
-        response = self.get("/api/users/00000000-0000-4000-8000-000000000000/")
+        response = self.get("/api/v1/users/00000000-0000-4000-8000-000000000000/")
 
         self.assertEqual(response.status_code, 404)
         self.assertEqual(self.body(response)["error"]["code"], ErrorCode.USER_NOT_FOUND)
@@ -135,10 +135,10 @@ class ProfileTests(ApiTestMixin):
     def test_list_requires_authentication(self) -> None:
         self.api.credentials()
 
-        self.assertEqual(self.get("/api/users/").status_code, 401)
+        self.assertEqual(self.get("/api/v1/users/").status_code, 401)
 
     def test_list_returns_every_account_with_a_count(self) -> None:
-        response = self.get("/api/users/")
+        response = self.get("/api/v1/users/")
 
         self.assertEqual(response.status_code, 200)
         data = self.body(response)["data"]
@@ -153,7 +153,7 @@ class ProfileTests(ApiTestMixin):
         into a harvestable contact book. Another user's contact details are not
         needed to see that they exist.
         """
-        response = self.get("/api/users/")
+        response = self.get("/api/v1/users/")
 
         for row in self.body(response)["data"]["results"]:
             self.assertNotIn("email", row)
@@ -161,7 +161,7 @@ class ProfileTests(ApiTestMixin):
 
     def test_the_listed_row_still_identifies_the_account(self) -> None:
         """Removing PII must not remove the fields a client renders."""
-        response = self.get("/api/users/")
+        response = self.get("/api/v1/users/")
 
         rows = self.body(response)["data"]["results"]
         self.assertEqual({row["username"] for row in rows}, {"hero", "rival"})
@@ -170,7 +170,7 @@ class ProfileTests(ApiTestMixin):
             self.assertIn("level", row)
 
     def test_list_never_exposes_the_password_hash(self) -> None:
-        response = self.get("/api/users/")
+        response = self.get("/api/v1/users/")
 
         for row in self.body(response)["data"]["results"]:
             self.assertNotIn("password", row)
@@ -179,7 +179,7 @@ class ProfileTests(ApiTestMixin):
         self.other.verification_status = VerificationStatus.VERIFIED
         self.other.save()
 
-        response = self.get("/api/users/?verification_status=verified")
+        response = self.get("/api/v1/users/?verification_status=verified")
 
         data = self.body(response)["data"]
         self.assertEqual(data["count"], 1)
@@ -189,15 +189,15 @@ class ProfileTests(ApiTestMixin):
         self.other.account_status = AccountStatus.BANNED
         self.other.save()
 
-        response = self.get("/api/users/?account_status=banned")
+        response = self.get("/api/v1/users/?account_status=banned")
 
         data = self.body(response)["data"]
         self.assertEqual(data["count"], 1)
         self.assertEqual(data["results"][0]["id"], str(self.other.id))
 
     def test_list_search_matches_username_and_email(self) -> None:
-        by_username = self.get("/api/users/?search=rival")
-        by_email = self.get("/api/users/?search=hero@questly.app")
+        by_username = self.get("/api/v1/users/?search=rival")
+        by_email = self.get("/api/v1/users/?search=hero@questly.app")
 
         self.assertEqual(self.body(by_username)["data"]["count"], 1)
         self.assertEqual(self.body(by_email)["data"]["count"], 1)
@@ -206,19 +206,19 @@ class ProfileTests(ApiTestMixin):
         )
 
     def test_list_paginates(self) -> None:
-        response = self.get("/api/users/?page_size=1")
+        response = self.get("/api/v1/users/?page_size=1")
 
         data = self.body(response)["data"]
         self.assertEqual(data["count"], 2)
         self.assertEqual(len(data["results"]), 1)
         self.assertEqual(data["page_size"], 1)
 
-        second = self.body(self.get("/api/users/?page_size=1&page=2"))["data"]
+        second = self.body(self.get("/api/v1/users/?page_size=1&page=2"))["data"]
         self.assertEqual(second["page"], 2)
         self.assertNotEqual(second["results"][0]["id"], data["results"][0]["id"])
 
     def test_list_rejects_an_unknown_status_filter(self) -> None:
-        response = self.get("/api/users/?verification_status=bogus")
+        response = self.get("/api/v1/users/?verification_status=bogus")
 
         self.assertEqual(response.status_code, 400)
         self.assertIn("verification_status", self.body(response)["error"]["details"])
@@ -227,7 +227,7 @@ class ProfileTests(ApiTestMixin):
         )
 
     def test_list_rejects_a_page_past_the_end(self) -> None:
-        response = self.get("/api/users/?page=99")
+        response = self.get("/api/v1/users/?page=99")
 
         self.assertEqual(response.status_code, 404)
         self.assertEqual(

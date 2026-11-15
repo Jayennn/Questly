@@ -521,12 +521,12 @@ class EndpointTests(ThrottleIsolatedTestCase):
         self.api.force_authenticate(None)
 
         self.assertEqual(
-            self.post("/api/wallet/withdrawals/", body(self.user)).status_code, 401
+            self.post("/api/v1/wallet/withdrawals/", body(self.user)).status_code, 401
         )
 
     def test_a_request_returns_the_withdrawal(self) -> None:
         with patch.object(xendit, "create_payout", return_value=PAYOUT):
-            response = self.post("/api/wallet/withdrawals/", body(self.user))
+            response = self.post("/api/v1/wallet/withdrawals/", body(self.user))
 
         self.assertEqual(response.status_code, 201)
         data = json.loads(response.content)["data"]
@@ -542,7 +542,7 @@ class EndpointTests(ThrottleIsolatedTestCase):
 
     def test_the_account_number_is_masked(self) -> None:
         with patch.object(xendit, "create_payout", return_value=PAYOUT):
-            response = self.post("/api/wallet/withdrawals/", body(self.user))
+            response = self.post("/api/v1/wallet/withdrawals/", body(self.user))
 
         data = json.loads(response.content)["data"]
         self.assertEqual(data["account_number"], "******7890")
@@ -553,7 +553,7 @@ class EndpointTests(ThrottleIsolatedTestCase):
         fund(poor, "50000")
         self.api.force_authenticate(poor)
 
-        response = self.post("/api/wallet/withdrawals/", body(poor, amount=100000))
+        response = self.post("/api/v1/wallet/withdrawals/", body(poor, amount=100000))
 
         self.assertEqual(response.status_code, 402)
         self.assertEqual(
@@ -566,7 +566,7 @@ class EndpointTests(ThrottleIsolatedTestCase):
         account = make_bank_account(other)
 
         response = self.post(
-            "/api/wallet/withdrawals/",
+            "/api/v1/wallet/withdrawals/",
             {"amount": 100000, "bank_account_id": str(account.id)},
         )
 
@@ -579,7 +579,7 @@ class EndpointTests(ThrottleIsolatedTestCase):
     def test_an_inline_destination_is_not_accepted(self) -> None:
         """The old body shape must fail loudly, not silently pick something."""
         response = self.post(
-            "/api/wallet/withdrawals/",
+            "/api/v1/wallet/withdrawals/",
             {
                 "amount": 100000,
                 "bank_code": "BCA",
@@ -602,7 +602,7 @@ class EndpointTests(ThrottleIsolatedTestCase):
         self.api.force_authenticate(unverified)
 
         response = self.post(
-            "/api/wallet/withdrawals/",
+            "/api/v1/wallet/withdrawals/",
             {"amount": 100000, "bank_account_id": str(account.id)},
         )
 
@@ -616,7 +616,7 @@ class EndpointTests(ThrottleIsolatedTestCase):
         withdrawal = request_withdrawal(self.user)
 
         response = cast(
-            HttpResponse, self.api.get(f"/api/wallet/withdrawals/{withdrawal.id}/")
+            HttpResponse, self.api.get(f"/api/v1/wallet/withdrawals/{withdrawal.id}/")
         )
 
         self.assertEqual(response.status_code, 200)
@@ -628,7 +628,7 @@ class EndpointTests(ThrottleIsolatedTestCase):
         withdrawal = request_withdrawal(other)
 
         response = cast(
-            HttpResponse, self.api.get(f"/api/wallet/withdrawals/{withdrawal.id}/")
+            HttpResponse, self.api.get(f"/api/v1/wallet/withdrawals/{withdrawal.id}/")
         )
 
         self.assertEqual(response.status_code, 404)
@@ -655,7 +655,7 @@ class WebhookEndpointTests(ThrottleIsolatedTestCase):
         return cast(
             HttpResponse,
             self.api.post(
-                "/api/wallet/withdrawals/webhook/", payload, format="json", **headers
+                "/api/v1/wallet/withdrawals/webhook/", payload, format="json", **headers
             ),
         )
 
@@ -699,7 +699,7 @@ class SimulateTests(ThrottleIsolatedTestCase):
         return cast(
             HttpResponse,
             self.api.post(
-                f"/api/wallet/withdrawals/{self.withdrawal.id}/simulate/",
+                f"/api/v1/wallet/withdrawals/{self.withdrawal.id}/simulate/",
                 data,
                 format="json",
             ),

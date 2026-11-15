@@ -98,7 +98,7 @@ class StatusMapTests(TestCase):
 class EnvelopeTests(TestCase):
     def test_a_refusal_uses_the_standard_envelope(self) -> None:
         """An unauthenticated call is refused before any view runs."""
-        response: Any = APIClient().get("/api/wallet/")
+        response: Any = APIClient().get("/api/v1/wallet/")
 
         self.assertEqual(response.status_code, 401)
         body = response.json()

@@ -7,7 +7,7 @@ info:
 
 http:
   method: POST
-  url: "{{baseUrl}}/api/quests/"
+  url: "{{baseUrl}}/api/v1/quests/"
   body:
     type: json
     data: |-
@@ -65,7 +65,7 @@ runtime:
         });
 
 docs: |-
-  Publish a quest (`POST /api/quests/`). Authenticated, and the account must be
+  Publish a quest (`POST /api/v1/quests/`). Authenticated, and the account must be
   `verification_status = verified`.
 
   | Field | Rules |

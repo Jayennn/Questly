@@ -5,7 +5,7 @@ info:
 
 http:
   method: POST
-  url: "{{baseUrl}}/api/reports/"
+  url: "{{baseUrl}}/api/v1/reports/"
   auth:
     type: bearer
     token: "{{secondAccessToken}}"
@@ -44,7 +44,7 @@ runtime:
         });
 
 docs: |-
-  File a report (`POST /api/reports/`). Any authenticated account, at any
+  File a report (`POST /api/v1/reports/`). Any authenticated account, at any
   standing — a suspended account may still report, because the endpoint is not a
   transaction.
 

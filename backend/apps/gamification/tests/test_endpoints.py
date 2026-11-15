@@ -45,12 +45,12 @@ class GamificationProfileEndpointTests(QuestApiMixin):
         self.user = make_user()
 
     def test_authentication_is_required(self) -> None:
-        self.assertEqual(self.get("/api/gamification/me/").status_code, 401)
+        self.assertEqual(self.get("/api/v1/gamification/me/").status_code, 401)
 
     def test_a_fresh_account_reports_zero(self) -> None:
         self.authenticate(self.user)
 
-        data = self.body(self.get("/api/gamification/me/"))["data"]
+        data = self.body(self.get("/api/v1/gamification/me/"))["data"]
 
         self.assertEqual(data["xp"], 0)
         self.assertEqual(data["level"], 1)
@@ -62,7 +62,7 @@ class GamificationProfileEndpointTests(QuestApiMixin):
         paid_quest(make_user(), adventurer)
         self.authenticate(adventurer)
 
-        data = self.body(self.get("/api/gamification/me/"))["data"]
+        data = self.body(self.get("/api/v1/gamification/me/"))["data"]
 
         # One completion, no ratings yet: 0% * 0.6 + 100% * 0.4
         self.assertEqual(data["trust_score"], "40.00")
@@ -76,7 +76,7 @@ class GamificationProfileEndpointTests(QuestApiMixin):
         quest = paid_quest(make_user(), adventurer)
         self.authenticate(adventurer)
 
-        history = self.body(self.get("/api/gamification/me/"))["data"]["xp_history"]
+        history = self.body(self.get("/api/v1/gamification/me/"))["data"]["xp_history"]
 
         self.assertEqual(history["results"][0]["quest_id"], str(quest.id))
         self.assertEqual(history["results"][0]["reason"], "quest_paid")
@@ -90,12 +90,12 @@ class LeaderboardEndpointTests(QuestApiMixin):
         self.user = make_user()
 
     def test_authentication_is_required(self) -> None:
-        self.assertEqual(self.get("/api/gamification/leaderboard/").status_code, 401)
+        self.assertEqual(self.get("/api/v1/gamification/leaderboard/").status_code, 401)
 
     def test_the_default_is_the_current_week(self) -> None:
         self.authenticate(self.user)
 
-        data = self.body(self.get("/api/gamification/leaderboard/"))["data"]
+        data = self.body(self.get("/api/v1/gamification/leaderboard/"))["data"]
 
         self.assertEqual(data["period"], "weekly")
         self.assertEqual(data["window"]["timezone"], "Asia/Jakarta")
@@ -106,7 +106,9 @@ class LeaderboardEndpointTests(QuestApiMixin):
         paid_quest(make_user(), adventurer)
         self.authenticate(self.user)
 
-        rows = self.body(self.get("/api/gamification/leaderboard/"))["data"]["results"]
+        rows = self.body(self.get("/api/v1/gamification/leaderboard/"))["data"][
+            "results"
+        ]
 
         self.assertEqual(rows[0]["user"]["id"], str(adventurer.id))
         self.assertEqual(rows[0]["rank"], 1)
@@ -115,7 +117,7 @@ class LeaderboardEndpointTests(QuestApiMixin):
     def test_the_monthly_period_is_accepted(self) -> None:
         self.authenticate(self.user)
 
-        response = self.get("/api/gamification/leaderboard/?period=monthly")
+        response = self.get("/api/v1/gamification/leaderboard/?period=monthly")
 
         self.assertEqual(response.status_code, 200)
         self.assertEqual(self.body(response)["data"]["period"], "monthly")
@@ -123,7 +125,7 @@ class LeaderboardEndpointTests(QuestApiMixin):
     def test_an_unknown_period_is_a_validation_error(self) -> None:
         self.authenticate(self.user)
 
-        response = self.get("/api/gamification/leaderboard/?period=yearly")
+        response = self.get("/api/v1/gamification/leaderboard/?period=yearly")
 
         self.assertEqual(response.status_code, 400)
         body = self.body(response)["error"]
@@ -133,7 +135,7 @@ class LeaderboardEndpointTests(QuestApiMixin):
     def test_an_unsupported_metric_is_refused(self) -> None:
         self.authenticate(self.user)
 
-        response = self.get("/api/gamification/leaderboard/?metric=trust_score")
+        response = self.get("/api/v1/gamification/leaderboard/?metric=trust_score")
 
         self.assertEqual(response.status_code, 400)
         body = self.body(response)["error"]
@@ -145,7 +147,7 @@ class LeaderboardEndpointTests(QuestApiMixin):
 
         for value in ("0", "101", "abc", "-1"):
             with self.subTest(limit=value):
-                response = self.get(f"/api/gamification/leaderboard/?limit={value}")
+                response = self.get(f"/api/v1/gamification/leaderboard/?limit={value}")
                 self.assertEqual(response.status_code, 400)
                 self.assertEqual(
                     self.body(response)["error"]["code"],
@@ -183,7 +185,7 @@ class PaidQuestAwardsXpTests(TestCase):
         login = cast(
             HttpResponse,
             api.post(
-                "/api/auth/login/",
+                "/api/v1/auth/login/",
                 {"email": giver.email, "password": "Password123!"},
                 format="json",
             ),
@@ -193,7 +195,7 @@ class PaidQuestAwardsXpTests(TestCase):
 
         response = cast(
             HttpResponse,
-            api.post(f"/api/quests/{quest.id}/confirm/", {}, format="json"),
+            api.post(f"/api/v1/quests/{quest.id}/confirm/", {}, format="json"),
         )
 
         data = json.loads(response.content)["data"]

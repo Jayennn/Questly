@@ -7,7 +7,7 @@ info:
 
 http:
   method: POST
-  url: "{{baseUrl}}/api/quests/{{withdrawQuestId}}/apply/"
+  url: "{{baseUrl}}/api/v1/quests/{{withdrawQuestId}}/apply/"
   auth:
     type: bearer
     token: "{{applicantOneToken}}"

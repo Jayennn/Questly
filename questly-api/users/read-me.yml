@@ -7,7 +7,7 @@ info:
 
 http:
   method: GET
-  url: "{{baseUrl}}/api/users/me/"
+  url: "{{baseUrl}}/api/v1/users/me/"
   auth:
     type: bearer
     token: "{{accessToken}}"
@@ -35,7 +35,7 @@ runtime:
         });
 
 docs: |-
-  Read the authenticated caller's own profile (`GET /api/users/me/`).
+  Read the authenticated caller's own profile (`GET /api/v1/users/me/`).
   Authenticated.
 
   This is the only endpoint that returns the caller's own `email` and

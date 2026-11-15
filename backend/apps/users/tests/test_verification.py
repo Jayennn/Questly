@@ -107,7 +107,7 @@ class VerificationApiMixin(ThrottleIsolatedTestCase):
     def submit(self, **overrides: Any) -> HttpResponse:
         body = submit_body(**overrides)
         body.setdefault("file", ktp_upload())
-        return self.post_multipart("/api/users/me/verification/", body)
+        return self.post_multipart("/api/v1/users/me/verification/", body)
 
 
 class SubmissionTests(VerificationApiMixin):
@@ -165,7 +165,7 @@ class SubmissionTests(VerificationApiMixin):
         submission = VerificationSubmission.objects.get(user=self.user)
         self.authenticate(self.admin)
         self.post(
-            f"/api/admin/verifications/{submission.id}/reject/",
+            f"/api/v1/admin/verifications/{submission.id}/reject/",
             {"reason": "Blurred document"},
         )
 
@@ -202,14 +202,14 @@ class SubmissionTests(VerificationApiMixin):
         """A full national ID in a response ends up in logs and screenshots."""
         self.submit()
 
-        response = self.get("/api/users/me/verification/")
+        response = self.get("/api/v1/users/me/verification/")
 
         data = self.body(response)["data"]
         self.assertEqual(data["id_number"], "************0123")
         self.assertNotIn("3201234567890123", json.dumps(self.body(response)))
 
     def test_reading_before_submitting_returns_null(self) -> None:
-        response = self.get("/api/users/me/verification/")
+        response = self.get("/api/v1/users/me/verification/")
 
         self.assertEqual(response.status_code, 200)
         self.assertIsNone(self.body(response)["data"])
@@ -224,7 +224,7 @@ class QueueTests(VerificationApiMixin):
     def test_an_ordinary_account_cannot_read_the_queue(self) -> None:
         self.submit()
 
-        response = self.get("/api/admin/verifications/")
+        response = self.get("/api/v1/admin/verifications/")
 
         self.assertEqual(response.status_code, 403)
         self.assertEqual(
@@ -242,7 +242,7 @@ class QueueTests(VerificationApiMixin):
         second_id = self.body(second)["data"]["id"]
 
         self.authenticate(self.admin)
-        response = self.get("/api/admin/verifications/")
+        response = self.get("/api/v1/admin/verifications/")
 
         ids = [row["id"] for row in self.body(response)["data"]["results"]]
         self.assertEqual(ids, [first_id, second_id])
@@ -256,7 +256,7 @@ class QueueTests(VerificationApiMixin):
         self.submit()
 
         self.authenticate(self.admin)
-        response = self.get("/api/admin/verifications/")
+        response = self.get("/api/v1/admin/verifications/")
 
         row = self.body(response)["data"]["results"][0]
         self.assertNotIn("id_number", row)
@@ -268,9 +268,9 @@ class QueueTests(VerificationApiMixin):
         self.submit()
         submission = VerificationSubmission.objects.get()
         self.authenticate(self.admin)
-        self.post(f"/api/admin/verifications/{submission.id}/claim/")
+        self.post(f"/api/v1/admin/verifications/{submission.id}/claim/")
 
-        row = self.body(self.get("/api/admin/verifications/"))["data"]["results"][0]
+        row = self.body(self.get("/api/v1/admin/verifications/"))["data"]["results"][0]
 
         self.assertEqual(row["claimed_by"]["id"], str(self.admin.id))
         self.assertIsNotNone(row["claim_expires_at"])
@@ -279,7 +279,7 @@ class QueueTests(VerificationApiMixin):
         self.submit()
 
         self.authenticate(self.admin)
-        row = self.body(self.get("/api/admin/verifications/"))["data"]["results"][0]
+        row = self.body(self.get("/api/v1/admin/verifications/"))["data"]["results"][0]
 
         self.assertIsNone(row["claimed_by"])
         self.assertIsNone(row["claimed_at"])
@@ -287,7 +287,7 @@ class QueueTests(VerificationApiMixin):
     def test_an_unknown_status_is_refused(self) -> None:
         self.authenticate(self.admin)
 
-        response = self.get("/api/admin/verifications/?status=whatever")
+        response = self.get("/api/v1/admin/verifications/?status=whatever")
 
         self.assertEqual(response.status_code, 400)
         self.assertEqual(
@@ -304,7 +304,7 @@ class DecisionTests(VerificationApiMixin):
     def approve(self, *, name_matches_document: bool = True) -> HttpResponse:
         self.authenticate(self.admin)
         return self.post(
-            f"/api/admin/verifications/{self.submission_id}/approve/",
+            f"/api/v1/admin/verifications/{self.submission_id}/approve/",
             {"name_matches_document": name_matches_document},
         )
 
@@ -313,7 +313,7 @@ class DecisionTests(VerificationApiMixin):
     ) -> HttpResponse:
         self.authenticate(self.admin)
         return self.post(
-            f"/api/admin/verifications/{self.submission_id}/reject/",
+            f"/api/v1/admin/verifications/{self.submission_id}/reject/",
             {"reason": reason},
         )
 
@@ -350,7 +350,7 @@ class DecisionTests(VerificationApiMixin):
         # a stale attribute on a test fixture.
         self.user.refresh_from_db()
         self.authenticate(self.user)
-        response = self.post("/api/quests/", publish_body(minimum_level=1))
+        response = self.post("/api/v1/quests/", publish_body(minimum_level=1))
 
         self.assertEqual(response.status_code, 201)
 
@@ -397,7 +397,7 @@ class DecisionTests(VerificationApiMixin):
         self.authenticate(self.user)
 
         response = self.post(
-            f"/api/admin/verifications/{self.submission_id}/approve/",
+            f"/api/v1/admin/verifications/{self.submission_id}/approve/",
             {"name_matches_document": True},
         )
 
@@ -414,7 +414,7 @@ class DecisionTests(VerificationApiMixin):
         self.authenticate(self.admin)
 
         response = self.post(
-            "/api/admin/verifications/00000000-0000-4000-8000-000000000000/approve/",
+            "/api/v1/admin/verifications/00000000-0000-4000-8000-000000000000/approve/",
             {"name_matches_document": True},
         )
 
@@ -441,7 +441,7 @@ class RoleTests(VerificationApiMixin):
         self.admin.role = Role.USER
         self.admin.save()
 
-        response = self.get("/api/admin/verifications/")
+        response = self.get("/api/v1/admin/verifications/")
 
         self.assertEqual(response.status_code, 403)
         self.assertEqual(
@@ -451,18 +451,18 @@ class RoleTests(VerificationApiMixin):
     def test_the_own_profile_reports_the_role(self) -> None:
         self.authenticate(self.admin)
 
-        response = self.get("/api/users/me/")
+        response = self.get("/api/v1/users/me/")
 
         self.assertEqual(self.body(response)["data"]["role"], "admin")
 
     def test_another_accounts_profile_does_not(self) -> None:
         """Who is an admin is not something a stranger needs to learn."""
-        response = self.get(f"/api/users/{self.admin.id}/")
+        response = self.get(f"/api/v1/users/{self.admin.id}/")
 
         self.assertNotIn("role", self.body(response)["data"])
 
     def test_the_account_list_does_not_expose_roles(self) -> None:
-        response = self.get("/api/users/")
+        response = self.get("/api/v1/users/")
 
         for row in self.body(response)["data"]["results"]:
             self.assertNotIn("role", row)

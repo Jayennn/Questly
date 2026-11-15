@@ -501,17 +501,21 @@ class SanctionEnforcementTests(TestCase):
         api = APIClient()
         token = json.loads(self.login().content)["data"]["tokens"]["access"]
         api.credentials(HTTP_AUTHORIZATION=f"Bearer {token}")
-        self.assertEqual(cast(HttpResponse, api.get("/api/users/me/")).status_code, 200)
+        self.assertEqual(
+            cast(HttpResponse, api.get("/api/v1/users/me/")).status_code, 200
+        )
 
         ban(self.admin, self.user.id, {"reason": REASON})
 
-        self.assertEqual(cast(HttpResponse, api.get("/api/users/me/")).status_code, 401)
+        self.assertEqual(
+            cast(HttpResponse, api.get("/api/v1/users/me/")).status_code, 401
+        )
 
     def login(self) -> HttpResponse:
         return cast(
             HttpResponse,
             APIClient().post(
-                "/api/auth/login/",
+                "/api/v1/auth/login/",
                 {"email": self.user.email, "password": "Password123!"},
                 format="json",
             ),

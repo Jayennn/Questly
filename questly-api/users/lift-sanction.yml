@@ -5,7 +5,7 @@ info:
 
 http:
   method: POST
-  url: "{{baseUrl}}/api/admin/users/{{otherUserId}}/sanction/lift/"
+  url: "{{baseUrl}}/api/v1/admin/users/{{otherUserId}}/sanction/lift/"
   auth:
     type: bearer
     token: "{{adminAccessToken}}"
@@ -42,7 +42,7 @@ runtime:
         });
 
 docs: |-
-  Restore operating access (`POST /api/admin/users/{id}/sanction/lift/`).
+  Restore operating access (`POST /api/v1/admin/users/{id}/sanction/lift/`).
   **Admin only.**
 
   `confirm_verified` must be `true`: a lift restores `account_status` **only**.

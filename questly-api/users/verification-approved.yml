@@ -7,7 +7,7 @@ info:
 
 http:
   method: GET
-  url: "{{baseUrl}}/api/users/me/"
+  url: "{{baseUrl}}/api/v1/users/me/"
   auth:
     type: bearer
     token: "{{accessToken}}"
@@ -21,9 +21,9 @@ runtime:
         });
 
 docs: |-
-  The account's own profile after approval (`GET /api/users/me/`).
+  The account's own profile after approval (`GET /api/v1/users/me/`).
 
-  `verification_status` is `verified`. This is the gate `POST /api/quests/` and
+  `verification_status` is `verified`. This is the gate `POST /api/v1/quests/` and
   the apply endpoints read — the account can now publish a quest and apply to
   one, which it could not do at registration.
 

@@ -220,10 +220,10 @@ class ExpiredQuestVisibilityTests(QuestApiMixin):
         expire_quests()
 
         self.authenticate(adventurer)
-        guild = self.get("/api/quests/?latitude=-7.771234&longitude=110.377890")
+        guild = self.get("/api/v1/quests/?latitude=-7.771234&longitude=110.377890")
         self.assertEqual(self.body(guild)["data"]["count"], 0)
 
-        applied = self.post(f"/api/quests/{quest.id}/apply/", {})
+        applied = self.post(f"/api/v1/quests/{quest.id}/apply/", {})
         self.assertEqual(applied.status_code, 409)
 
     def test_the_owner_can_still_read_their_expired_quest(self) -> None:
@@ -233,7 +233,7 @@ class ExpiredQuestVisibilityTests(QuestApiMixin):
         expire_quests()
 
         self.authenticate(giver)
-        response = self.get(f"/api/quests/{quest.id}/")
+        response = self.get(f"/api/v1/quests/{quest.id}/")
 
         self.assertEqual(response.status_code, 200)
         self.assertEqual(self.body(response)["data"]["status"], "expired")
@@ -245,7 +245,7 @@ class ExpiredQuestVisibilityTests(QuestApiMixin):
         expire_quests()
 
         self.authenticate(giver)
-        response = self.get("/api/quests/?scope=mine")
+        response = self.get("/api/v1/quests/?scope=mine")
 
         statuses = [row["status"] for row in self.body(response)["data"]["results"]]
         self.assertIn("expired", statuses)

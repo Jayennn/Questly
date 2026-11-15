@@ -261,7 +261,7 @@ class EndpointTests(ThrottleIsolatedTestCase):
     def post(self, data: dict[str, Any]) -> HttpResponse:
         return cast(
             HttpResponse,
-            self.api.post("/api/wallet/bank-accounts/", data, format="json"),
+            self.api.post("/api/v1/wallet/bank-accounts/", data, format="json"),
         )
 
     def test_saving_requires_authentication(self) -> None:
@@ -302,7 +302,7 @@ class EndpointTests(ThrottleIsolatedTestCase):
     def test_the_list_returns_the_callers_accounts(self) -> None:
         self.post(ACCOUNT)
 
-        response = cast(HttpResponse, self.api.get("/api/wallet/bank-accounts/"))
+        response = cast(HttpResponse, self.api.get("/api/v1/wallet/bank-accounts/"))
 
         self.assertEqual(response.status_code, 200)
         results = json.loads(response.content)["data"]["results"]
@@ -314,7 +314,7 @@ class EndpointTests(ThrottleIsolatedTestCase):
 
         response = cast(
             HttpResponse,
-            self.api.delete(f"/api/wallet/bank-accounts/{created['id']}/"),
+            self.api.delete(f"/api/v1/wallet/bank-accounts/{created['id']}/"),
         )
 
         self.assertEqual(response.status_code, 200)
@@ -326,7 +326,7 @@ class EndpointTests(ThrottleIsolatedTestCase):
         account = make_bank_account(other)
 
         response = cast(
-            HttpResponse, self.api.delete(f"/api/wallet/bank-accounts/{account.id}/")
+            HttpResponse, self.api.delete(f"/api/v1/wallet/bank-accounts/{account.id}/")
         )
 
         self.assertEqual(response.status_code, 404)
@@ -339,7 +339,7 @@ class EndpointTests(ThrottleIsolatedTestCase):
         response = cast(
             HttpResponse,
             self.api.delete(
-                "/api/wallet/bank-accounts/00000000-0000-4000-8000-000000000000/"
+                "/api/v1/wallet/bank-accounts/00000000-0000-4000-8000-000000000000/"
             ),
         )
 

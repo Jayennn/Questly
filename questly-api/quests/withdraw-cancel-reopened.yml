@@ -5,7 +5,7 @@ info:
 
 http:
   method: POST
-  url: "{{baseUrl}}/api/quests/{{withdrawQuestId}}/cancel/"
+  url: "{{baseUrl}}/api/v1/quests/{{withdrawQuestId}}/cancel/"
   auth:
     type: bearer
     token: "{{verifiedAccessToken}}"
@@ -35,7 +35,7 @@ runtime:
 
 docs: |-
   Cancel the quest the withdraw flow reopened
-  (`POST /api/quests/{id}/cancel/`), as the Quest Giver.
+  (`POST /api/v1/quests/{id}/cancel/`), as the Quest Giver.
 
   This is the other half of the withdrawal: reopening a quest is only useful if
   the Quest Giver can then act on it, and cancelling is the cheapest proof that

@@ -5,7 +5,7 @@ info:
 
 http:
   method: POST
-  url: "{{baseUrl}}/api/quests/{{questId}}/approve/"
+  url: "{{baseUrl}}/api/v1/quests/{{questId}}/approve/"
   body:
     type: json
     data: |-
@@ -33,7 +33,7 @@ runtime:
         });
 
 docs: |-
-  Approve one applicant (`POST /api/quests/{id}/approve/`). Quest Giver only.
+  Approve one applicant (`POST /api/v1/quests/{id}/approve/`). Quest Giver only.
 
   Accepting one applicant **rejects every other pending application in the same
   transaction** and moves the quest to `accepted`. That is the one-Adventurer

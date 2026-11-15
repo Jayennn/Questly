@@ -7,8 +7,11 @@ import type { ApiEnvelope, ApiErrorEnvelope, TokenPair } from "./types";
  *
  * Three rules live here so no screen has to repeat them:
  *
- * 1. **Every path ends with a slash.** Django's APPEND_SLASH can only redirect a
- *    GET, so a POST to `/api/auth/login` answers 500 rather than redirecting.
+ * 1. **Callers pass a path under the API version, and it ends with a slash.**
+ *    `API_PREFIX` supplies `/api/v1`, so a caller writes `/users/me/` and the
+ *    version is not repeated in thirty places. Django's APPEND_SLASH can only
+ *    redirect a GET, so a POST without the slash answers 500 rather than
+ *    redirecting.
  * 2. **One response shape.** Success answers `{success, message, data}`; a
  *    refusal answers `{error: {code, message, details}}`. DRF's own auth errors
  *    are folded into the second server-side. A caller sees `data` or an
@@ -18,6 +21,16 @@ import type { ApiEnvelope, ApiErrorEnvelope, TokenPair } from "./types";
  */
 
 const BASE_URL = process.env.EXPO_PUBLIC_API_URL ?? "http://127.0.0.1:8000";
+
+/**
+ * The API version, in one place.
+ *
+ * The backend serves `/api/v1/` and nothing else — there is no unversioned mount
+ * to fall back on, so a mismatch here fails loudly at the first request rather
+ * than quietly answering from an older contract. Bumping this is the whole
+ * client-side change for a v2.
+ */
+const API_PREFIX = "/api/v1";
 
 export class ApiError extends Error {
   readonly status: number;
@@ -97,7 +110,7 @@ async function send(
     headers.Authorization = `Bearer ${accessToken}`;
   }
 
-  return fetch(`${BASE_URL}${withTrailingSlash(path)}`, {
+  return fetch(`${BASE_URL}${API_PREFIX}${withTrailingSlash(path)}`, {
     method: options.method ?? "GET",
     headers,
     body: options.body === undefined ? undefined : JSON.stringify(options.body),
@@ -115,7 +128,7 @@ async function refreshTokens(): Promise<TokenPair | null> {
 
   // The refresh endpoint is public and takes the token in the body; it is the
   // one call that must not try to refresh itself.
-  const response = await fetch(`${BASE_URL}/api/auth/refresh/`, {
+  const response = await fetch(`${BASE_URL}${API_PREFIX}/auth/refresh/`, {
     method: "POST",
     headers: { "Content-Type": "application/json", Accept: "application/json" },
     body: JSON.stringify({ refresh: tokens.refresh }),

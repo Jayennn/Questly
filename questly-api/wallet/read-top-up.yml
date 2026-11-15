@@ -7,7 +7,7 @@ info:
 
 http:
   method: GET
-  url: "{{baseUrl}}/api/wallet/top-ups/{{topUpId}}/"
+  url: "{{baseUrl}}/api/v1/wallet/top-ups/{{topUpId}}/"
   auth:
     type: bearer
     token: "{{verifiedAccessToken}}"
@@ -35,7 +35,7 @@ runtime:
         });
 
 docs: |-
-  The status of one top-up (`GET /api/wallet/top-ups/{id}/`). Authenticated.
+  The status of one top-up (`GET /api/v1/wallet/top-ups/{id}/`). Authenticated.
 
   The app polls this while the code is on screen. It is the only way the client
   learns the outcome, because the payment happens in the payer's bank app.

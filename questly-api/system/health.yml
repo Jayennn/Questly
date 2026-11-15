@@ -7,7 +7,7 @@ info:
 
 http:
   method: GET
-  url: "{{baseUrl}}/api/health/"
+  url: "{{baseUrl}}/api/v1/health/"
 
 runtime:
   scripts:
@@ -21,7 +21,7 @@ runtime:
         });
 
 docs: |-
-  Liveness probe (`GET /api/health/`). Public, no database query.
+  Liveness probe (`GET /api/v1/health/`). Public, no database query.
 
   The one route that does not use the `{success, message, data}` envelope: it
   returns `{"status": "ok"}` verbatim, so an uptime monitor needs no knowledge

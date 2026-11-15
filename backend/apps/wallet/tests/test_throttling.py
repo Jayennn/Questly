@@ -60,7 +60,9 @@ class TopUpThrottleTests(ThrottleIsolatedTestCase):
         with patch.object(xendit, "create_qris_payment", return_value=unique):
             response = cast(
                 HttpResponse,
-                self.api.post("/api/wallet/top-ups/", {"amount": 50000}, format="json"),
+                self.api.post(
+                    "/api/v1/wallet/top-ups/", {"amount": 50000}, format="json"
+                ),
             )
             return response.status_code
 
@@ -93,7 +95,7 @@ class TopUpThrottleTests(ThrottleIsolatedTestCase):
     def test_the_allowance_is_not_spent_by_reading_the_balance(self) -> None:
         """Cheap reads are not limited; only creating a top-up is."""
         for _ in range(20):
-            response = cast(HttpResponse, self.api.get("/api/wallet/"))
+            response = cast(HttpResponse, self.api.get("/api/v1/wallet/"))
             self.assertEqual(response.status_code, 200)
 
         self.assertEqual(self.create(), 201)
@@ -108,7 +110,7 @@ class LoginThrottleTests(ThrottleIsolatedTestCase):
         response = cast(
             HttpResponse,
             self.api.post(
-                "/api/auth/login/",
+                "/api/v1/auth/login/",
                 {"email": self.user.email, "password": password},
                 format="json",
             ),
@@ -150,7 +152,7 @@ class WebhookThrottleTests(ThrottleIsolatedTestCase):
             response = cast(
                 HttpResponse,
                 api.post(
-                    "/api/wallet/top-ups/webhook/",
+                    "/api/v1/wallet/top-ups/webhook/",
                     {"event": "payment.succeeded", "data": {}},
                     format="json",
                 ),

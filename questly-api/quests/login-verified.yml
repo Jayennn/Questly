@@ -7,7 +7,7 @@ info:
 
 http:
   method: POST
-  url: "{{baseUrl}}/api/auth/login/"
+  url: "{{baseUrl}}/api/v1/auth/login/"
   body:
     type: json
     data: |-
@@ -38,7 +38,7 @@ docs: |-
   SETUP FIXTURE, not a product endpoint. Signs in as a seeded verified account
   and captures its token as `verifiedAccessToken`.
 
-  It exists because `POST /api/quests/` requires
+  It exists because `POST /api/v1/quests/` requires
   `verification_status = verified`, and `auth/Register` creates an unverified
   account. Without this, every request in `quests/` would answer 403 — correctly,
   but that is the gate working, not the endpoints being exercised.

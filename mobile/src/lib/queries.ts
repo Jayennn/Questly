@@ -36,7 +36,7 @@ export const queryKeys = {
 export function useMe() {
   return useQuery({
     queryKey: queryKeys.me,
-    queryFn: () => request<User>("/api/users/me/"),
+    queryFn: () => request<User>("/users/me/"),
     // The session provider seeds this on sign-in, and nothing else in the app
     // changes it, so a refetch on every mount would be waste.
     staleTime: 60_000,
@@ -52,7 +52,7 @@ export function useMe() {
 export function useMyQuests() {
   return useQuery({
     queryKey: queryKeys.myQuests,
-    queryFn: () => request<QuestPage>("/api/quests/?scope=mine"),
+    queryFn: () => request<QuestPage>("/quests/?scope=mine"),
     staleTime: 30_000,
   });
 }
@@ -69,7 +69,7 @@ export function useGuild(position: { latitude: number; longitude: number } | nul
     queryKey: queryKeys.guild(position?.latitude ?? 0, position?.longitude ?? 0),
     queryFn: () =>
       request<QuestPage>(
-        `/api/quests/?latitude=${position!.latitude}&longitude=${position!.longitude}`,
+        `/quests/?latitude=${position!.latitude}&longitude=${position!.longitude}`,
       ),
     enabled: position !== null,
     staleTime: 30_000,
@@ -86,7 +86,7 @@ export function useUpdateProfile() {
 
   return useMutation({
     mutationFn: (changes: ProfileUpdate) =>
-      request<User>("/api/users/me/", { method: "PATCH", body: changes }),
+      request<User>("/users/me/", { method: "PATCH", body: changes }),
     onSuccess: (user) => {
       // The response is the updated profile, so it can replace the cache entry
       // directly instead of triggering a second read.
@@ -104,7 +104,7 @@ export function useUpdateProfile() {
 export function useWallet() {
   return useQuery({
     queryKey: queryKeys.wallet,
-    queryFn: () => request<Wallet>("/api/wallet/"),
+    queryFn: () => request<Wallet>("/wallet/"),
     staleTime: 15_000,
   });
 }
@@ -120,7 +120,7 @@ export function useWallet() {
 export function useCreateTopUp() {
   return useMutation({
     mutationFn: (amount: number) =>
-      request<TopUp>("/api/wallet/top-ups/", {
+      request<TopUp>("/wallet/top-ups/", {
         method: "POST",
         body: { amount },
       }),
@@ -140,7 +140,7 @@ export function useTopUpStatus(id: string | null) {
   return useQuery({
     queryKey: queryKeys.topUp(id ?? ""),
     queryFn: async () => {
-      const topUp = await request<TopUp>(`/api/wallet/top-ups/${id}/`);
+      const topUp = await request<TopUp>(`/wallet/top-ups/${id}/`);
       if (topUp.status === "paid") {
         // The balance changed on the server; the cached one is now wrong.
         void queryClient.invalidateQueries({ queryKey: queryKeys.wallet });
@@ -168,7 +168,7 @@ export function useTopUpStatus(id: string | null) {
 export function useSimulateTopUp() {
   return useMutation({
     mutationFn: (id: string) =>
-      request<TopUp>(`/api/wallet/top-ups/${id}/simulate/`, { method: "POST" }),
+      request<TopUp>(`/wallet/top-ups/${id}/simulate/`, { method: "POST" }),
   });
 }
 
@@ -201,7 +201,7 @@ export interface BankAccountRequest {
 export function useBankAccounts() {
   return useQuery({
     queryKey: queryKeys.bankAccounts,
-    queryFn: () => request<BankAccountList>("/api/wallet/bank-accounts/"),
+    queryFn: () => request<BankAccountList>("/wallet/bank-accounts/"),
     staleTime: 60_000,
   });
 }
@@ -218,7 +218,7 @@ export function useCreateBankAccount() {
 
   return useMutation({
     mutationFn: (body: BankAccountRequest) =>
-      request<BankAccount>("/api/wallet/bank-accounts/", {
+      request<BankAccount>("/wallet/bank-accounts/", {
         method: "POST",
         body,
       }),
@@ -239,7 +239,7 @@ export function useDeleteBankAccount() {
 
   return useMutation({
     mutationFn: (id: string) =>
-      request<{ id: string }>(`/api/wallet/bank-accounts/${id}/`, {
+      request<{ id: string }>(`/wallet/bank-accounts/${id}/`, {
         method: "DELETE",
       }),
     onSuccess: () => {
@@ -261,7 +261,7 @@ export function useCreateWithdrawal() {
 
   return useMutation({
     mutationFn: (body: WithdrawalRequest) =>
-      request<Withdrawal>("/api/wallet/withdrawals/", {
+      request<Withdrawal>("/wallet/withdrawals/", {
         method: "POST",
         body,
       }),
@@ -285,7 +285,7 @@ export function useWithdrawalStatus(id: string | null) {
     queryKey: queryKeys.withdrawal(id ?? ""),
     queryFn: async () => {
       const withdrawal = await request<Withdrawal>(
-        `/api/wallet/withdrawals/${id}/`,
+        `/wallet/withdrawals/${id}/`,
       );
       if (withdrawal.status !== "processing") {
         // The reversal or settle posting changed the balance.
@@ -319,7 +319,7 @@ export function useSimulateWithdrawal() {
       id: string;
       outcome: "succeed" | "fail";
     }) =>
-      request<Withdrawal>(`/api/wallet/withdrawals/${id}/simulate/`, {
+      request<Withdrawal>(`/wallet/withdrawals/${id}/simulate/`, {
         method: "POST",
         body: { outcome },
       }),

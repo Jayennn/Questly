@@ -5,7 +5,7 @@ info:
 
 http:
   method: POST
-  url: "{{baseUrl}}/api/admin/verifications/{{submissionId}}/claim/"
+  url: "{{baseUrl}}/api/v1/admin/verifications/{{submissionId}}/claim/"
   auth:
     type: bearer
     token: "{{adminAccessToken}}"
@@ -28,7 +28,7 @@ runtime:
         });
 
 docs: |-
-  Claim a submission for review (`POST /api/admin/verifications/{id}/claim/`).
+  Claim a submission for review (`POST /api/v1/admin/verifications/{id}/claim/`).
   **Admin only.**
 
   The claim is the authorization to read the identity document: E-08 refuses an

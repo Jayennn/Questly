@@ -110,7 +110,7 @@ class QuestApiMixin(ThrottleIsolatedTestCase):
 
     def authenticate(self, user: User) -> None:
         response = self.post(
-            "/api/auth/login/", {"email": user.email, "password": PASSWORD}
+            "/api/v1/auth/login/", {"email": user.email, "password": PASSWORD}
         )
         self.assertEqual(response.status_code, 200)
         access = self.body(response)["data"]["tokens"]["access"]

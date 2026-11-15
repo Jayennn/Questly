@@ -5,7 +5,7 @@ info:
 
 http:
   method: GET
-  url: "{{baseUrl}}/api/quests/:id/"
+  url: "{{baseUrl}}/api/v1/quests/:id/"
   params:
     - name: id
       value: "{{questId}}"
@@ -32,7 +32,7 @@ runtime:
         });
 
 docs: |-
-  Read one quest (`GET /api/quests/{id}/`). Authenticated.
+  Read one quest (`GET /api/v1/quests/{id}/`). Authenticated.
 
   What the caller sees depends on their relation to the quest:
 

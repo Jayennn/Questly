@@ -5,7 +5,7 @@ info:
 
 http:
   method: GET
-  url: "{{baseUrl}}/api/admin/quests/reported/"
+  url: "{{baseUrl}}/api/v1/admin/quests/reported/"
   auth:
     type: bearer
     token: "{{adminAccessToken}}"
@@ -40,7 +40,7 @@ runtime:
         });
 
 docs: |-
-  Quests with live reports (`GET /api/admin/quests/reported/`). **Admin only.**
+  Quests with live reports (`GET /api/v1/admin/quests/reported/`). **Admin only.**
 
   Grouped by quest, so three reports on one quest are one row with
   `report_count: 3` — a queue that listed each report separately would make an

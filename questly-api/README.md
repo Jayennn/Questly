@@ -24,81 +24,81 @@ All 69 requests and 233 assertions pass against a clean database.
 
 | Request | Endpoint | Auth | Success |
 |---|---|---|---|
-| `system/Health Check` | `GET /api/health/` | none | 200 `{"status": "ok"}` |
-| `auth/Register` | `POST /api/auth/register/` | none | 201 user |
-| `auth/Login` | `POST /api/auth/login/` | none | 200 user + token pair |
-| `auth/Refresh Access Token` | `POST /api/auth/refresh/` | refresh token in body | 200 access token |
-| `users/Read My Profile` | `GET /api/users/me/` | bearer | 200 own profile |
-| `users/Update My Profile` | `PATCH /api/users/me/` | bearer | 200 own profile |
-| `users/Register Second Account` | `POST /api/auth/register/` | none | 201 second user |
-| `users/Login Second Account` | `POST /api/auth/login/` | none | 200 second token |
-| `users/Read Public Profile` | `GET /api/users/{id}/` | bearer | 200 public profile |
-| `users/List Users` | `GET /api/users/` | bearer | 200 paginated accounts |
-| `users/Submit Verification` | `POST /api/users/me/verification/` | bearer, multipart | 201 submission + document |
-| `users/Read My Verification` | `GET /api/users/me/verification/` | bearer | 200 submission |
-| `users/Verification Queue (forbidden)` | `GET /api/admin/verifications/` | bearer (user) | 403 |
-| `users/Login Admin` | `POST /api/auth/login/` | none | 200 admin token |
-| `users/Verification Queue` | `GET /api/admin/verifications/` | bearer (admin) | 200 queue |
-| `users/Claim Verification` | `POST /api/admin/verifications/{id}/claim/` | bearer (admin) | 200 lease |
-| `users/Read Verification Detail` | `GET /api/admin/verifications/{id}/` | bearer (admin + claim) | 200 full NIK |
-| `users/Approve Verification` | `POST /api/admin/verifications/{id}/approve/` | bearer (admin) | 200 approved |
-| `users/Verification Approved` | `GET /api/users/me/` | bearer | 200 verified profile |
-| `users/Suspend User` | `POST /api/admin/users/{id}/suspend/` | bearer (admin) | 200 suspended |
-| `users/Suspended Login Is Refused` | `POST /api/auth/login/` | none | 403 |
-| `users/Lift Sanction` | `POST /api/admin/users/{id}/sanction/lift/` | bearer (admin) | 200 active |
-| `users/Audit Log` | `GET /api/admin/audit-logs/` | bearer (admin) | 200 entries |
-| `reports/Publish Reportable Quest` | `POST /api/quests/` | bearer, verified | 201 quest (setup) |
-| `reports/Create Report` | `POST /api/reports/` | bearer | 201 open report |
-| `reports/Report a User` | `POST /api/reports/` | bearer | 201 open report (setup) |
-| `reports/Admin Report Queue` | `GET /api/admin/reports/` | bearer (admin) | 200 queue + counts |
-| `reports/Admin Report Detail` | `GET /api/admin/reports/{id}/` | bearer (admin) | 200 report |
-| `reports/Admin Forward Report` | `POST /api/admin/reports/{id}/forward/` | bearer (admin) | 200 forwarded |
-| `reports/Admin Reported Quests` | `GET /api/admin/quests/reported/` | bearer (admin) | 200 grouped rows |
-| `reports/Admin Quest Detail` | `GET /api/admin/quests/{id}/` | bearer (admin) | 200 fuzzy location |
-| `reports/Admin Delete Quest` | `DELETE /api/admin/quests/{id}/` | bearer (admin) | 200 soft-deleted + refund |
-| `reports/Admin Reported Users` | `GET /api/admin/users/reported/` | bearer (admin) | 200 grouped rows |
-| `reports/Admin User Moderation` | `GET /api/admin/users/{id}/moderation/` | bearer (admin) | 200 account detail |
-| `reports/Admin Reject Report` | `POST /api/admin/reports/{id}/reject/` | bearer (admin) | 200 rejected |
-| `quests/Login Verified Account` | `POST /api/auth/login/` | none | 200 verified token |
-| `quests/Login Applicant One` | `POST /api/auth/login/` | none | 200 applicant token |
-| `quests/Login Applicant Two` | `POST /api/auth/login/` | none | 200 applicant token |
-| `quests/Publish Quest` | `POST /api/quests/` | bearer, verified | 201 quest |
-| `quests/Read My Quests` | `GET /api/quests/?scope=mine` | bearer | 200 own quests |
-| `quests/Read One Quest` | `GET /api/quests/{id}/` | bearer | 200 quest |
-| `quests/Browse Guild` | `GET /api/quests/` | bearer | 200 nearby quests |
-| `quests/Apply to Quest` | `POST /api/quests/{id}/apply/` | bearer, verified | 201 application |
-| `quests/Apply as Second Applicant` | `POST /api/quests/{id}/apply/` | bearer, verified | 201 second application |
-| `quests/List Applicants` | `GET /api/quests/{id}/applicants/` | bearer, quest giver | 200 applicants |
-| `quests/Reject Applicant` | `POST /api/quests/{id}/reject/` | bearer, quest giver | 200 |
-| `quests/Approve Applicant` | `POST /api/quests/{id}/approve/` | bearer, quest giver | 200 |
-| `quests/Start Work` | `POST /api/quests/{id}/start/` | bearer, accepted adventurer | 200 |
-| `quests/Complete Work` | `POST /api/quests/{id}/complete/` | bearer, accepted adventurer | 200 |
-| `quests/Confirm Completion` | `POST /api/quests/{id}/confirm/` | bearer, quest giver | 200 |
-| `quests/Submit Rating` | `POST /api/quests/{id}/rating/` | bearer, participant | 201 rating |
-| `quests/Read Ratings` | `GET /api/quests/{id}/ratings/` | bearer, participant | 200 bounded array |
-| `quests/Publish Quest to Cancel` | `POST /api/quests/` | bearer, verified | 201 quest |
-| `quests/Publish Quest to Withdraw From` | `POST /api/quests/` | bearer, verified | 201 quest (setup) |
-| `quests/Apply to Withdraw Quest` | `POST /api/quests/{id}/apply/` | bearer, verified | 201 application (setup) |
-| `quests/Approve Applicant to Withdraw` | `POST /api/quests/{id}/approve/` | bearer, quest giver | 200 (setup) |
-| `quests/Withdraw Application` | `POST /api/quests/{id}/application/cancel/` | bearer, assigned adventurer | 200 quest reopened |
-| `quests/Cancel the Reopened Quest` | `POST /api/quests/{id}/cancel/` | bearer, quest giver | 200 cancelled |
-| `quests/Cancel Quest` | `POST /api/quests/{id}/cancel/` | bearer, quest giver | 200 |
-| `wallet/Read My Wallet` | `GET /api/wallet/` | bearer | 200 balance |
-| `wallet/Read My Statement` | `GET /api/wallet/transactions/` | bearer | 200 entries |
-| `wallet/Create Top-Up` | `POST /api/wallet/top-ups/` | bearer | 201 pending top-up |
-| `wallet/Read Top-Up` | `GET /api/wallet/top-ups/{id}/` | bearer | 200 top-up |
-| `wallet/Create Bank Account` | `POST /api/wallet/bank-accounts/` | bearer, verified | 201 saved account |
-| `wallet/List Bank Accounts` | `GET /api/wallet/bank-accounts/` | bearer | 200 saved accounts |
-| `wallet/Save Bank Account Again` | `POST /api/wallet/bank-accounts/` | bearer, verified | 409 already saved |
-| `wallet/Create Withdrawal` | `POST /api/wallet/withdrawals/` | bearer, verified | 201 processing withdrawal |
-| `wallet/Read Withdrawal` | `GET /api/wallet/withdrawals/{id}/` | bearer | 200 withdrawal |
-| `wallet/Simulate Withdrawal` | `POST /api/wallet/withdrawals/{id}/simulate/` | bearer | 200 succeeded |
-| `wallet/Delete Bank Account` | `DELETE /api/wallet/bank-accounts/{id}/` | bearer | 200 removed |
-| `wallet/Bank Accounts After Delete` | `GET /api/wallet/bank-accounts/` | bearer | 200 without it |
-| `wallet/Withdrawal Inline Destination Refused` | `POST /api/wallet/withdrawals/` | bearer | 400 |
-| `gamification/My Gamification` | `GET /api/gamification/me/` | bearer | 200 xp, level, trust |
-| `gamification/Leaderboard` | `GET /api/gamification/leaderboard/` | bearer | 200 ranked rows |
-| `session/Logout` | `POST /api/auth/logout/` | bearer + refresh token in body | 200 |
+| `system/Health Check` | `GET /api/v1/health/` | none | 200 `{"status": "ok"}` |
+| `auth/Register` | `POST /api/v1/auth/register/` | none | 201 user |
+| `auth/Login` | `POST /api/v1/auth/login/` | none | 200 user + token pair |
+| `auth/Refresh Access Token` | `POST /api/v1/auth/refresh/` | refresh token in body | 200 access token |
+| `users/Read My Profile` | `GET /api/v1/users/me/` | bearer | 200 own profile |
+| `users/Update My Profile` | `PATCH /api/v1/users/me/` | bearer | 200 own profile |
+| `users/Register Second Account` | `POST /api/v1/auth/register/` | none | 201 second user |
+| `users/Login Second Account` | `POST /api/v1/auth/login/` | none | 200 second token |
+| `users/Read Public Profile` | `GET /api/v1/users/{id}/` | bearer | 200 public profile |
+| `users/List Users` | `GET /api/v1/users/` | bearer | 200 paginated accounts |
+| `users/Submit Verification` | `POST /api/v1/users/me/verification/` | bearer, multipart | 201 submission + document |
+| `users/Read My Verification` | `GET /api/v1/users/me/verification/` | bearer | 200 submission |
+| `users/Verification Queue (forbidden)` | `GET /api/v1/admin/verifications/` | bearer (user) | 403 |
+| `users/Login Admin` | `POST /api/v1/auth/login/` | none | 200 admin token |
+| `users/Verification Queue` | `GET /api/v1/admin/verifications/` | bearer (admin) | 200 queue |
+| `users/Claim Verification` | `POST /api/v1/admin/verifications/{id}/claim/` | bearer (admin) | 200 lease |
+| `users/Read Verification Detail` | `GET /api/v1/admin/verifications/{id}/` | bearer (admin + claim) | 200 full NIK |
+| `users/Approve Verification` | `POST /api/v1/admin/verifications/{id}/approve/` | bearer (admin) | 200 approved |
+| `users/Verification Approved` | `GET /api/v1/users/me/` | bearer | 200 verified profile |
+| `users/Suspend User` | `POST /api/v1/admin/users/{id}/suspend/` | bearer (admin) | 200 suspended |
+| `users/Suspended Login Is Refused` | `POST /api/v1/auth/login/` | none | 403 |
+| `users/Lift Sanction` | `POST /api/v1/admin/users/{id}/sanction/lift/` | bearer (admin) | 200 active |
+| `users/Audit Log` | `GET /api/v1/admin/audit-logs/` | bearer (admin) | 200 entries |
+| `reports/Publish Reportable Quest` | `POST /api/v1/quests/` | bearer, verified | 201 quest (setup) |
+| `reports/Create Report` | `POST /api/v1/reports/` | bearer | 201 open report |
+| `reports/Report a User` | `POST /api/v1/reports/` | bearer | 201 open report (setup) |
+| `reports/Admin Report Queue` | `GET /api/v1/admin/reports/` | bearer (admin) | 200 queue + counts |
+| `reports/Admin Report Detail` | `GET /api/v1/admin/reports/{id}/` | bearer (admin) | 200 report |
+| `reports/Admin Forward Report` | `POST /api/v1/admin/reports/{id}/forward/` | bearer (admin) | 200 forwarded |
+| `reports/Admin Reported Quests` | `GET /api/v1/admin/quests/reported/` | bearer (admin) | 200 grouped rows |
+| `reports/Admin Quest Detail` | `GET /api/v1/admin/quests/{id}/` | bearer (admin) | 200 fuzzy location |
+| `reports/Admin Delete Quest` | `DELETE /api/v1/admin/quests/{id}/` | bearer (admin) | 200 soft-deleted + refund |
+| `reports/Admin Reported Users` | `GET /api/v1/admin/users/reported/` | bearer (admin) | 200 grouped rows |
+| `reports/Admin User Moderation` | `GET /api/v1/admin/users/{id}/moderation/` | bearer (admin) | 200 account detail |
+| `reports/Admin Reject Report` | `POST /api/v1/admin/reports/{id}/reject/` | bearer (admin) | 200 rejected |
+| `quests/Login Verified Account` | `POST /api/v1/auth/login/` | none | 200 verified token |
+| `quests/Login Applicant One` | `POST /api/v1/auth/login/` | none | 200 applicant token |
+| `quests/Login Applicant Two` | `POST /api/v1/auth/login/` | none | 200 applicant token |
+| `quests/Publish Quest` | `POST /api/v1/quests/` | bearer, verified | 201 quest |
+| `quests/Read My Quests` | `GET /api/v1/quests/?scope=mine` | bearer | 200 own quests |
+| `quests/Read One Quest` | `GET /api/v1/quests/{id}/` | bearer | 200 quest |
+| `quests/Browse Guild` | `GET /api/v1/quests/` | bearer | 200 nearby quests |
+| `quests/Apply to Quest` | `POST /api/v1/quests/{id}/apply/` | bearer, verified | 201 application |
+| `quests/Apply as Second Applicant` | `POST /api/v1/quests/{id}/apply/` | bearer, verified | 201 second application |
+| `quests/List Applicants` | `GET /api/v1/quests/{id}/applicants/` | bearer, quest giver | 200 applicants |
+| `quests/Reject Applicant` | `POST /api/v1/quests/{id}/reject/` | bearer, quest giver | 200 |
+| `quests/Approve Applicant` | `POST /api/v1/quests/{id}/approve/` | bearer, quest giver | 200 |
+| `quests/Start Work` | `POST /api/v1/quests/{id}/start/` | bearer, accepted adventurer | 200 |
+| `quests/Complete Work` | `POST /api/v1/quests/{id}/complete/` | bearer, accepted adventurer | 200 |
+| `quests/Confirm Completion` | `POST /api/v1/quests/{id}/confirm/` | bearer, quest giver | 200 |
+| `quests/Submit Rating` | `POST /api/v1/quests/{id}/rating/` | bearer, participant | 201 rating |
+| `quests/Read Ratings` | `GET /api/v1/quests/{id}/ratings/` | bearer, participant | 200 bounded array |
+| `quests/Publish Quest to Cancel` | `POST /api/v1/quests/` | bearer, verified | 201 quest |
+| `quests/Publish Quest to Withdraw From` | `POST /api/v1/quests/` | bearer, verified | 201 quest (setup) |
+| `quests/Apply to Withdraw Quest` | `POST /api/v1/quests/{id}/apply/` | bearer, verified | 201 application (setup) |
+| `quests/Approve Applicant to Withdraw` | `POST /api/v1/quests/{id}/approve/` | bearer, quest giver | 200 (setup) |
+| `quests/Withdraw Application` | `POST /api/v1/quests/{id}/application/cancel/` | bearer, assigned adventurer | 200 quest reopened |
+| `quests/Cancel the Reopened Quest` | `POST /api/v1/quests/{id}/cancel/` | bearer, quest giver | 200 cancelled |
+| `quests/Cancel Quest` | `POST /api/v1/quests/{id}/cancel/` | bearer, quest giver | 200 |
+| `wallet/Read My Wallet` | `GET /api/v1/wallet/` | bearer | 200 balance |
+| `wallet/Read My Statement` | `GET /api/v1/wallet/transactions/` | bearer | 200 entries |
+| `wallet/Create Top-Up` | `POST /api/v1/wallet/top-ups/` | bearer | 201 pending top-up |
+| `wallet/Read Top-Up` | `GET /api/v1/wallet/top-ups/{id}/` | bearer | 200 top-up |
+| `wallet/Create Bank Account` | `POST /api/v1/wallet/bank-accounts/` | bearer, verified | 201 saved account |
+| `wallet/List Bank Accounts` | `GET /api/v1/wallet/bank-accounts/` | bearer | 200 saved accounts |
+| `wallet/Save Bank Account Again` | `POST /api/v1/wallet/bank-accounts/` | bearer, verified | 409 already saved |
+| `wallet/Create Withdrawal` | `POST /api/v1/wallet/withdrawals/` | bearer, verified | 201 processing withdrawal |
+| `wallet/Read Withdrawal` | `GET /api/v1/wallet/withdrawals/{id}/` | bearer | 200 withdrawal |
+| `wallet/Simulate Withdrawal` | `POST /api/v1/wallet/withdrawals/{id}/simulate/` | bearer | 200 succeeded |
+| `wallet/Delete Bank Account` | `DELETE /api/v1/wallet/bank-accounts/{id}/` | bearer | 200 removed |
+| `wallet/Bank Accounts After Delete` | `GET /api/v1/wallet/bank-accounts/` | bearer | 200 without it |
+| `wallet/Withdrawal Inline Destination Refused` | `POST /api/v1/wallet/withdrawals/` | bearer | 400 |
+| `gamification/My Gamification` | `GET /api/v1/gamification/me/` | bearer | 200 xp, level, trust |
+| `gamification/Leaderboard` | `GET /api/v1/gamification/leaderboard/` | bearer | 200 ranked rows |
+| `session/Logout` | `POST /api/v1/auth/logout/` | bearer + refresh token in body | 200 |
 
 ## Prerequisites
 
@@ -117,7 +117,7 @@ back. A collection run that answers **402** on `quests/Publish Quest to Cancel`
 is out of funds, not broken — credit more with a fresh `--reference`.
 
 The first seeds the verified roster the quest requests run as. The second funds
-that account: `POST /api/quests/` answers **402** when the available balance does
+that account: `POST /api/v1/quests/` answers **402** when the available balance does
 not cover `payment_amount`, which is the correct refusal rather than a broken
 request.
 
@@ -184,7 +184,7 @@ until `auth/Login` runs again. That is the endpoint working, not a broken reques
 
 ## Why step 7 registers a second account
 
-`GET /api/users/{id}/` answers **404 for the caller's own id**, deliberately: the
+`GET /api/v1/users/{id}/` answers **404 for the caller's own id**, deliberately: the
 public view is the only place another account's details can be read, and the
 private view is the only place your own `email` and `phone_number` are readable.
 Keeping one path to each means neither leaks through the other.
@@ -199,7 +199,7 @@ request has no id it can legally read:
 | another account's id | 200 |
 
 So `users/Register Second Account` is a **setup fixture**, not a product
-endpoint: it calls the same `POST /api/auth/register/` as `auth/Register` and
+endpoint: it calls the same `POST /api/v1/auth/register/` as `auth/Register` and
 captures the resulting id. It carries the `setup` tag, so it can be excluded:
 
 ```bash
@@ -249,9 +249,9 @@ account's quests and escrow.
 
 | Endpoint | Effect |
 |---|---|
-| `POST /api/admin/users/{id}/suspend/` | `active` → `suspended`; quests and escrow untouched |
-| `POST /api/admin/users/{id}/ban/` | `active`/`suspended` → `banned`; the account's obligations are resolved |
-| `POST /api/admin/users/{id}/sanction/lift/` | → `active`; `verification_status` untouched |
+| `POST /api/v1/admin/users/{id}/suspend/` | `active` → `suspended`; quests and escrow untouched |
+| `POST /api/v1/admin/users/{id}/ban/` | `active`/`suspended` → `banned`; the account's obligations are resolved |
+| `POST /api/v1/admin/users/{id}/sanction/lift/` | → `active`; `verification_status` untouched |
 | `manage.py expire_sanctions` | restores a suspension whose period ran out |
 
 **A suspension touches no money.** It is reversible, so cancelling the user's open
@@ -277,7 +277,7 @@ it cannot authenticate to move it.
 the request must carry `confirm_verified: true` — the Admin is asked to
 acknowledge that an unverified account still cannot transact.
 
-`GET /api/admin/audit-logs/` is append-only and filterable by actor, action,
+`GET /api/v1/admin/audit-logs/` is append-only and filterable by actor, action,
 object type and object. Events with no human behind them — a sweep, a callback —
 name `system` in the `actor` block.
 
@@ -301,11 +301,11 @@ decision writes only the second. What the reviewer decides is now recorded:
 
 | Endpoint | Who | What |
 |---|---|---|
-| `POST /api/users/me/verification/` | account | submit a legal name + NIK (3/day) |
-| `GET /api/users/me/verification/` | account | latest submission, NIK masked, plus `retention` |
-| `GET /api/admin/verifications/` | admin | the queue — **no identity number**, no document |
-| `POST /api/admin/verifications/{id}/claim/` | admin | take an exclusive, expiring lease |
-| `GET /api/admin/verifications/{id}/` | admin **with the claim** | full NIK, `retention` |
+| `POST /api/v1/users/me/verification/` | account | submit a legal name + NIK (3/day) |
+| `GET /api/v1/users/me/verification/` | account | latest submission, NIK masked, plus `retention` |
+| `GET /api/v1/admin/verifications/` | admin | the queue — **no identity number**, no document |
+| `POST /api/v1/admin/verifications/{id}/claim/` | admin | take an exclusive, expiring lease |
+| `GET /api/v1/admin/verifications/{id}/` | admin **with the claim** | full NIK, `retention` |
 | `POST …/approve/` | admin | `name_matches_document` required, must be `true` |
 | `POST …/reject/` | admin | reason required; the name check may stay unanswered |
 
@@ -352,7 +352,7 @@ compliance-by-design choice rather than an enforced one.
 
 ### The document
 
-`POST /api/users/me/verification/` is now `multipart/form-data` and carries the
+`POST /api/v1/users/me/verification/` is now `multipart/form-data` and carries the
 image. The procedure is the contract's §3.11, and the order is the guarantee:
 
 1. **Validate the bytes** — format, size and dimensions **from the decoded
@@ -404,16 +404,16 @@ close another's report by acting on something else (the contract's R-12).
 
 | Endpoint | Who | What |
 |---|---|---|
-| `POST /api/reports/` | any authenticated account | file a report |
-| `GET /api/admin/reports/` | admin | the queue, with per-status counts |
-| `GET /api/admin/reports/{id}/` | admin | one report, reporter history, decisions |
-| `POST /api/admin/reports/{id}/forward/` | admin | route it to the flow that can decide |
-| `POST /api/admin/reports/{id}/reject/` | admin | judge it unfounded |
-| `GET /api/admin/quests/reported/` | admin | quests with live reports, grouped |
-| `GET /api/admin/quests/{id}/` | admin | one quest, fuzzy location, deletable? |
-| `DELETE /api/admin/quests/{id}/` | admin | soft-delete, refund only if it still holds |
-| `GET /api/admin/users/reported/` | admin | accounts with live reports, grouped |
-| `GET /api/admin/users/{id}/moderation/` | admin | one account, for judging a report |
+| `POST /api/v1/reports/` | any authenticated account | file a report |
+| `GET /api/v1/admin/reports/` | admin | the queue, with per-status counts |
+| `GET /api/v1/admin/reports/{id}/` | admin | one report, reporter history, decisions |
+| `POST /api/v1/admin/reports/{id}/forward/` | admin | route it to the flow that can decide |
+| `POST /api/v1/admin/reports/{id}/reject/` | admin | judge it unfounded |
+| `GET /api/v1/admin/quests/reported/` | admin | quests with live reports, grouped |
+| `GET /api/v1/admin/quests/{id}/` | admin | one quest, fuzzy location, deletable? |
+| `DELETE /api/v1/admin/quests/{id}/` | admin | soft-delete, refund only if it still holds |
+| `GET /api/v1/admin/users/reported/` | admin | accounts with live reports, grouped |
+| `GET /api/v1/admin/users/{id}/moderation/` | admin | one account, for judging a report |
 
 **Queues are grouped by target, not by report.** Three reports on one quest are
 one row with `report_count: 3`; a queue listing each report separately makes an
@@ -511,7 +511,7 @@ the same question — does the quest reopen, or expire?
 
 | Trigger | Who | Application becomes |
 |---|---|---|
-| `POST /api/quests/{id}/application/cancel/` (E-30) | the assigned Adventurer | `withdrawn` |
+| `POST /api/v1/quests/{id}/application/cancel/` (E-30) | the assigned Adventurer | `withdrawn` |
 | `manage.py expire_assignments` (T13) | the clock, once `start_by + ASSIGNMENT_START_GRACE_HOURS` has passed | `timed_out` |
 
 Both call one function, `_close_assignment`, because they differ only in who
@@ -556,7 +556,7 @@ direnv exec . .venv/bin/python manage.py auto_release
 
 The deadline is written onto the quest when it is completed
 (`confirmation_deadline_at`), not recomputed at sweep time, so changing the
-configured window cannot move a promise already made. `POST /api/quests/{id}/complete/`
+configured window cannot move a promise already made. `POST /api/v1/quests/{id}/complete/`
 returns that deadline as `confirmation_deadline`, which is why
 `quests/Complete Work` asserts it: the block is the client's only way to know
 when the platform will step in without hard-coding 24 hours.
@@ -567,7 +567,7 @@ written, and `confirmation_deadline.auto_release_enabled` reports `false` — so
 API never promises a release the worker will not perform. A quest completed while
 the sweep was off is never paid out retroactively.
 
-The payout is the same one `POST /api/quests/{id}/confirm/` makes — both call
+The payout is the same one `POST /api/v1/quests/{id}/confirm/` makes — both call
 `_release_and_pay` — so the Adventurer's net and the platform's commission come
 out identical either way. A quest the giver confirmed first is already `paid` and
 is skipped; re-running the sweep is a no-op. A quest that fails to release is
@@ -576,12 +576,29 @@ rest of the batch.
 
 `manage.py sweep` runs this on a timer, when `AUTO_RELEASE_ENABLED` is on.
 
-## Base path and the trailing slash
+## Base path, the version, and the trailing slash
 
-Every route is mounted under `/api/` and **ends with a slash**. The slash is not
-cosmetic: `APPEND_SLASH` can only redirect a `GET`, so a `POST` to
-`/api/auth/login` (no slash) answers **500**, not a redirect. All requests here
-include it.
+Every route is mounted under **`/api/v1/`** and **ends with a slash**. The slash
+is not cosmetic: `APPEND_SLASH` can only redirect a `GET`, so a `POST` to
+`/api/v1/auth/login` (no slash) answers **500**, not a redirect. All requests
+here include it.
+
+The version is in the path, not a header: it is visible in a log line, a Bruno
+request and a `curl` command, where a header is not — and a client that forgets a
+header silently receives v1 rather than an error.
+
+**There is no unversioned route.** `/api/users/me/` answers `404`, not a
+redirect and not a copy of the v1 response. A dual mount is how a version scheme
+stops being one: if both prefixes work, nobody migrates, and the day v2 ships
+there are two ways to say everything. A client that has not migrated should fail
+loudly at its first request. `backend/apps/audit/tests/test_api_version.py`
+enforces both halves — every route under `/api/` is under `/api/v1/`, and the
+unversioned paths do not resolve.
+
+The prefix is stated once, in `backend/config/urls.py` (`API_PREFIX`); the app
+routers are version-agnostic, so a v2 is a second `include` of the same routers
+rather than an edit in eight files. The mobile client mirrors it in one constant
+(`API_PREFIX` in `mobile/src/lib/api.ts`).
 
 ## Response envelope
 
@@ -661,7 +678,7 @@ money-moving endpoint by probing it.
 
 | Variable | Set by | Meaning |
 |---|---|---|
-| `baseUrl` | you | Server root, e.g. `http://127.0.0.1:8000` |
+| `baseUrl` | you | Server root, **without** the API prefix, e.g. `http://127.0.0.1:8000`. Every request here appends `/api/v1/` itself. |
 | `email`, `phone`, `password` | `auth/Register` | Generated per run; both identifiers are unique in the database |
 | `userId` | `auth/Register`, `auth/Login` | The caller's own id |
 | `accessToken`, `refreshToken` | `auth/Login`, `auth/Refresh` | Do not fill by hand |
@@ -866,6 +883,6 @@ wrong place by someone in a hurry.
 
 The response carries `simulatable`, which is true only in test mode: that is
 where the sandbox has no domestic payout channel, so
-`POST /api/wallet/withdrawals/{id}/simulate/` (body `{"outcome": "succeed"}` or
+`POST /api/v1/wallet/withdrawals/{id}/simulate/` (body `{"outcome": "succeed"}` or
 `"fail"`) completes the row through the same settle and reversal a callback
 uses.

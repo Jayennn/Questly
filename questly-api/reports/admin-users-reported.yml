@@ -5,7 +5,7 @@ info:
 
 http:
   method: GET
-  url: "{{baseUrl}}/api/admin/users/reported/"
+  url: "{{baseUrl}}/api/v1/admin/users/reported/"
   auth:
     type: bearer
     token: "{{adminAccessToken}}"
@@ -33,7 +33,7 @@ runtime:
         });
 
 docs: |-
-  Accounts with live reports (`GET /api/admin/users/reported/`). **Admin only.**
+  Accounts with live reports (`GET /api/v1/admin/users/reported/`). **Admin only.**
 
   | Param | Default | Rules |
   |---|---|---|

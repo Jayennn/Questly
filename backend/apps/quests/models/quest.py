@@ -7,7 +7,7 @@ from apps.quests.enums import QuestCategory, QuestStatus
 from apps.users.models import User
 
 # Bounds that the database enforces. They mirror the API contract's rules for
-# POST /api/quests, and they live here as well because a rule that exists only
+# POST /api/v1/quests, and they live here as well because a rule that exists only
 # in a serializer is not a rule — it is a convention the next writer can break.
 MIN_PAYMENT_AMOUNT = 10_000
 MAX_PAYMENT_AMOUNT = 5_000_000

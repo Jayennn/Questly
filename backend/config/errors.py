@@ -35,6 +35,41 @@ would branch on and never receive — the same defect as an audit action with no
 writer. `apps/audit/tests` enforces that rule for its own catalogue; this one is
 enforced by `tests/test_error_contract.py`.
 
+## Adding a code
+
+**A new code requires a semantic review against the ones already here, before it
+is written.** The failure this prevents is not a typo — the tests catch those. It
+is a second name for a condition that already has one, which splits a client's
+branch in two and leaves the older name unreachable for that case:
+
+- Two codes for one condition: `QUEST_ALREADY_HAS_ADVENTURER` once covered every
+  non-cancellable quest, including one that had expired and never had an
+  adventurer. A client branching on it took a path that did not exist.
+- One code for two conditions: `QUEST_INVALID` named both a malformed publish
+  body (400, `details` populated) and a delete refused by state (409, no
+  `details`). A client could not tell them apart, and had nothing to render for
+  the second.
+
+The review, in order:
+
+1. **Name the condition in one sentence, without the message.** If the sentence
+   needs an "and", it is two conditions and wants two codes.
+2. **Read the catalogue for that sentence.** The enum is grouped by domain, so the
+   neighbours are the candidates. A code that already means it wins.
+3. **Check the refusals, not just the names.** Search the raise sites for the
+   candidate (`grep -rn ErrorCode apps`): they say what it actually covers, and a
+   name can be narrower than its uses — that is how the first defect above
+   happened.
+4. **Prefer changing the existing code over adding a sibling** when the two are
+   the same condition to a client — the client is what the code is for.
+5. **If the new code is right, the old one may be wrong.** A condition that was
+   misnamed is a defect to fix in the same change, not a legacy name to keep
+   beside the new one. `test_every_code_has_a_writer` fails if a code loses its
+   only writer, which is the reminder.
+
+A code that only renames a message is not a new code: `message` is prose, and the
+client never branches on it.
+
 Field-level detail travels in `details`, keyed by field name, mirroring the shape
 a serializer produces. A refusal that names the field but not the condition is
 the thing this module removes.

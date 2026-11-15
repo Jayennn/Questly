@@ -7,7 +7,7 @@ info:
 
 http:
   method: GET
-  url: "{{baseUrl}}/api/admin/verifications/"
+  url: "{{baseUrl}}/api/v1/admin/verifications/"
   auth:
     type: bearer
     token: "{{accessToken}}"
@@ -26,7 +26,7 @@ runtime:
         });
 
 docs: |-
-  The review queue, refused (`GET /api/admin/verifications/`).
+  The review queue, refused (`GET /api/v1/admin/verifications/`).
 
   Run as the freshly registered account, which is not an admin. **403 is the
   expected answer** — this request exists to prove the queue is not merely

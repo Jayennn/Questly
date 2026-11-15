@@ -205,7 +205,7 @@ class WalletEndpointTests(TestCase):
 
     def authenticate(self) -> None:
         response = self.post(
-            "/api/auth/login/",
+            "/api/v1/auth/login/",
             {"email": self.user.email, "password": PASSWORD},
         )
         access = self.body(response)["data"]["tokens"]["access"]
@@ -220,10 +220,10 @@ class WalletEndpointTests(TestCase):
     def test_requires_authentication(self) -> None:
         self.api.credentials()
 
-        self.assertEqual(self.get("/api/wallet/").status_code, 401)
+        self.assertEqual(self.get("/api/v1/wallet/").status_code, 401)
 
     def test_reports_a_zero_balance_for_a_new_account(self) -> None:
-        response = self.get("/api/wallet/")
+        response = self.get("/api/v1/wallet/")
 
         self.assertEqual(response.status_code, 200)
         data = self.body(response)["data"]
@@ -236,7 +236,7 @@ class WalletEndpointTests(TestCase):
     def test_reports_a_balance_after_a_credit(self) -> None:
         credit(self.user, Decimal("50000"), idempotency_key="top_up:1")
 
-        data = self.body(self.get("/api/wallet/"))["data"]
+        data = self.body(self.get("/api/v1/wallet/"))["data"]
 
         self.assertEqual(data["available_balance"], "50000.00")
         self.assertEqual(data["total_balance"], "50000.00")
@@ -245,12 +245,12 @@ class WalletEndpointTests(TestCase):
         # A JSON number would let a client round it differently from the ledger.
         credit(self.user, Decimal("50000"), idempotency_key="top_up:1")
 
-        data = self.body(self.get("/api/wallet/"))["data"]
+        data = self.body(self.get("/api/v1/wallet/"))["data"]
 
         self.assertIsInstance(data["available_balance"], str)
 
     def test_the_statement_is_empty_for_a_new_account(self) -> None:
-        response = self.get("/api/wallet/transactions/")
+        response = self.get("/api/v1/wallet/transactions/")
 
         self.assertEqual(response.status_code, 200)
         data = self.body(response)["data"]
@@ -261,7 +261,7 @@ class WalletEndpointTests(TestCase):
         credit(self.user, Decimal("50000"), idempotency_key="top_up:1")
         credit(self.user, Decimal("25000"), idempotency_key="top_up:2")
 
-        data = self.body(self.get("/api/wallet/transactions/"))["data"]
+        data = self.body(self.get("/api/v1/wallet/transactions/"))["data"]
 
         self.assertEqual(data["count"], 2)
         # Newest first: the most recent row carries the final balance.
@@ -272,7 +272,7 @@ class WalletEndpointTests(TestCase):
         for index in range(3):
             credit(self.user, Decimal("1000"), idempotency_key=f"top_up:{index}")
 
-        data = self.body(self.get("/api/wallet/transactions/?page_size=2"))["data"]
+        data = self.body(self.get("/api/v1/wallet/transactions/?page_size=2"))["data"]
 
         self.assertEqual(data["count"], 3)
         self.assertEqual(len(data["results"]), 2)
@@ -280,7 +280,7 @@ class WalletEndpointTests(TestCase):
     def test_a_page_past_the_end_is_not_found(self) -> None:
         credit(self.user, Decimal("1000"), idempotency_key="top_up:1")
 
-        response = self.get("/api/wallet/transactions/?page=99")
+        response = self.get("/api/v1/wallet/transactions/?page=99")
 
         self.assertEqual(response.status_code, 404)
         self.assertEqual(
@@ -292,7 +292,7 @@ class WalletEndpointTests(TestCase):
         credit(other, Decimal("999999"), idempotency_key="top_up:other")
         credit(self.user, Decimal("1000"), idempotency_key="top_up:mine")
 
-        data = self.body(self.get("/api/wallet/transactions/"))["data"]
+        data = self.body(self.get("/api/v1/wallet/transactions/"))["data"]
 
         self.assertEqual(data["count"], 1)
         self.assertEqual(data["results"][0]["amount"], "1000.00")

@@ -7,7 +7,7 @@ info:
 
 http:
   method: GET
-  url: "{{baseUrl}}/api/quests/?latitude=-7.771234&longitude=110.377890&radius_km=2&page_size=20"
+  url: "{{baseUrl}}/api/v1/quests/?latitude=-7.771234&longitude=110.377890&radius_km=2&page_size=20"
   auth:
     type: bearer
     token: "{{secondAccessToken}}"
@@ -41,7 +41,7 @@ runtime:
         });
 
 docs: |-
-  Browse the Guild (`GET /api/quests/`). Authenticated — there is no guest
+  Browse the Guild (`GET /api/v1/quests/`). Authenticated — there is no guest
   browsing.
 
   THE GUILD EXCLUDES THE CALLER'S OWN QUESTS, so this request runs as the second

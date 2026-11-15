@@ -5,7 +5,7 @@ info:
 
 http:
   method: GET
-  url: "{{baseUrl}}/api/quests/{{questId}}/applicants/"
+  url: "{{baseUrl}}/api/v1/quests/{{questId}}/applicants/"
   auth:
     type: bearer
     token: "{{verifiedAccessToken}}"
@@ -44,7 +44,7 @@ runtime:
         });
 
 docs: |-
-  List the applicants of a quest (`GET /api/quests/{id}/applicants/`).
+  List the applicants of a quest (`GET /api/v1/quests/{id}/applicants/`).
   **Quest Giver only** — a non-owner receives 403, not 404, because the quest's
   existence is already public to them.
 

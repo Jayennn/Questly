@@ -5,7 +5,7 @@ info:
 
 http:
   method: GET
-  url: "{{baseUrl}}/api/admin/quests/{{reportableQuestId}}/"
+  url: "{{baseUrl}}/api/v1/admin/quests/{{reportableQuestId}}/"
   auth:
     type: bearer
     token: "{{adminAccessToken}}"
@@ -41,7 +41,7 @@ runtime:
 
 docs: |-
   One quest, as an Admin judging a report sees it
-  (`GET /api/admin/quests/{id}/`). **Admin only.**
+  (`GET /api/v1/admin/quests/{id}/`). **Admin only.**
 
   **The location is fuzzy.** An Admin never receives a precise coordinate on any
   path; the contract removed it in v1.1 because it contradicted the

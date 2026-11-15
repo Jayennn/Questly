@@ -3,6 +3,7 @@
 import uuid
 from typing import Any, cast
 
+from django.urls import reverse
 from rest_framework import status
 from rest_framework.decorators import api_view, permission_classes
 from rest_framework.permissions import IsAuthenticated
@@ -155,12 +156,19 @@ def forward(request: Request, report_id: uuid.UUID) -> Response:
             },
             # The link back, so the Admin interface can go straight to the
             # resource the decision has to be made on.
+            #
+            # Built with `reverse` rather than by hand: a hand-written path is a
+            # second copy of the URLconf that no test compares against, and this
+            # one had already drifted — the user-moderation route is
+            # `.../moderation/`, so the old f-string pointed at a 404. `reverse`
+            # also carries the API version without being told about it.
             "next_action": {
                 "flow": flow,
-                "resource": (
-                    f"/api/admin/quests/{report.target_id}"
+                "resource": reverse(
+                    "admin-quest-moderation"
                     if flow == "quest_moderation"
-                    else f"/api/admin/users/{report.target_id}"
+                    else "admin-user-moderation",
+                    args=[report.target_id],
                 ),
                 "required_report_id": str(report.id),
             },

@@ -5,7 +5,7 @@ info:
 
 http:
   method: GET
-  url: "{{baseUrl}}/api/users/?page=1&page_size=100"
+  url: "{{baseUrl}}/api/v1/users/?page=1&page_size=100"
   auth:
     type: bearer
     token: "{{accessToken}}"
@@ -49,7 +49,7 @@ runtime:
         });
 
 docs: |-
-  List every account (`GET /api/users/`). Authenticated.
+  List every account (`GET /api/v1/users/`). Authenticated.
 
   THIS ENDPOINT IS NOT ADMIN-GATED — this build has no admin principal, because
   `User` carries no role or staff field. It therefore returns only the public

@@ -7,7 +7,7 @@ info:
 
 http:
   method: GET
-  url: "{{baseUrl}}/api/wallet/bank-accounts/"
+  url: "{{baseUrl}}/api/v1/wallet/bank-accounts/"
   auth:
     type: bearer
     token: "{{verifiedAccessToken}}"
@@ -35,7 +35,7 @@ runtime:
         });
 
 docs: |-
-  The caller's saved destinations (`GET /api/wallet/bank-accounts/`).
+  The caller's saved destinations (`GET /api/v1/wallet/bank-accounts/`).
   Authenticated.
 
   Unpaginated on purpose: a person saves a handful, and a picker that pages is

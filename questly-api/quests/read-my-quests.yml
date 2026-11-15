@@ -5,7 +5,7 @@ info:
 
 http:
   method: GET
-  url: "{{baseUrl}}/api/quests/?scope=mine"
+  url: "{{baseUrl}}/api/v1/quests/?scope=mine"
   auth:
     type: bearer
     token: "{{verifiedAccessToken}}"
@@ -30,7 +30,7 @@ runtime:
         });
 
 docs: |-
-  List the caller's own quests (`GET /api/quests/?scope=mine`). Authenticated.
+  List the caller's own quests (`GET /api/v1/quests/?scope=mine`). Authenticated.
 
   Unlike the Guild, this scope needs no coordinates and returns every status —
   `open`, `applied`, `accepted`, and the rest — because the owner is allowed to

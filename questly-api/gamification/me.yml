@@ -5,7 +5,7 @@ info:
 
 http:
   method: GET
-  url: "{{baseUrl}}/api/gamification/me/"
+  url: "{{baseUrl}}/api/v1/gamification/me/"
   auth:
     type: bearer
     token: "{{applicantTwoToken}}"
@@ -65,7 +65,7 @@ runtime:
         });
 
 docs: |-
-  The caller's XP, level and Trust Score (`GET /api/gamification/me/`).
+  The caller's XP, level and Trust Score (`GET /api/v1/gamification/me/`).
 
   **Every number here is derived, not stored.** `xp` is the sum of the account's
   XP events, `level` is the highest configured threshold that sum reaches, and

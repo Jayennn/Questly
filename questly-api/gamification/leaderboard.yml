@@ -5,7 +5,7 @@ info:
 
 http:
   method: GET
-  url: "{{baseUrl}}/api/gamification/leaderboard/?period=weekly"
+  url: "{{baseUrl}}/api/v1/gamification/leaderboard/?period=weekly"
   auth:
     type: bearer
     token: "{{applicantTwoToken}}"
@@ -43,7 +43,7 @@ runtime:
 
 docs: |-
   The current week's or month's top XP earners
-  (`GET /api/gamification/leaderboard/`).
+  (`GET /api/v1/gamification/leaderboard/`).
 
   | Param | Default | Rules |
   |---|---|---|

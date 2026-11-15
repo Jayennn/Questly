@@ -7,7 +7,7 @@ info:
 
 http:
   method: POST
-  url: "{{baseUrl}}/api/wallet/withdrawals/"
+  url: "{{baseUrl}}/api/v1/wallet/withdrawals/"
   auth:
     type: bearer
     token: "{{verifiedAccessToken}}"
@@ -55,7 +55,7 @@ runtime:
         bru.setVar("withdrawalId", res.getBody().data.id);
 
 docs: |-
-  Send money to a saved bank account (`POST /api/wallet/withdrawals/`).
+  Send money to a saved bank account (`POST /api/v1/wallet/withdrawals/`).
   Authenticated and verified.
 
   **The funds are reserved before the gateway is asked.** A payout requested

@@ -286,7 +286,7 @@ class LifecycleEscrowTests(ThrottleIsolatedTestCase):
 
     def authenticate(self, user: User) -> None:
         response = self.post(
-            "/api/auth/login/", {"email": user.email, "password": "Password123!"}
+            "/api/v1/auth/login/", {"email": user.email, "password": "Password123!"}
         )
         self.api.credentials(
             HTTP_AUTHORIZATION="Bearer "
@@ -297,19 +297,19 @@ class LifecycleEscrowTests(ThrottleIsolatedTestCase):
         from apps.quests.tests.helpers import publish_body
 
         self.authenticate(self.giver)
-        response = self.post("/api/quests/", publish_body(minimum_level=1))
+        response = self.post("/api/v1/quests/", publish_body(minimum_level=1))
         self.assertEqual(response.status_code, 201)
         return self.body(response)["data"]["id"]
 
     def accept(self, quest_id: str) -> None:
         self.authenticate(self.adventurer)
-        applied = self.post(f"/api/quests/{quest_id}/apply/", {})
+        applied = self.post(f"/api/v1/quests/{quest_id}/apply/", {})
         self.assertEqual(applied.status_code, 201)
         application_id = self.body(applied)["data"]["application"]["id"]
 
         self.authenticate(self.giver)
         approved = self.post(
-            f"/api/quests/{quest_id}/approve/", {"application_id": application_id}
+            f"/api/v1/quests/{quest_id}/approve/", {"application_id": application_id}
         )
         self.assertEqual(approved.status_code, 200)
 
@@ -328,15 +328,15 @@ class LifecycleEscrowTests(ThrottleIsolatedTestCase):
 
         self.authenticate(self.adventurer)
         self.assertEqual(
-            self.post(f"/api/quests/{quest_id}/start/", {}).status_code, 200
+            self.post(f"/api/v1/quests/{quest_id}/start/", {}).status_code, 200
         )
         self.assertEqual(
-            self.post(f"/api/quests/{quest_id}/complete/", {}).status_code, 200
+            self.post(f"/api/v1/quests/{quest_id}/complete/", {}).status_code, 200
         )
 
         self.authenticate(self.giver)
         self.assertEqual(
-            self.post(f"/api/quests/{quest_id}/confirm/", {}).status_code, 200
+            self.post(f"/api/v1/quests/{quest_id}/confirm/", {}).status_code, 200
         )
 
         self.assertEqual(
@@ -351,7 +351,7 @@ class LifecycleEscrowTests(ThrottleIsolatedTestCase):
 
         self.authenticate(self.giver)
         self.assertEqual(
-            self.post(f"/api/quests/{quest_id}/cancel/", {}).status_code, 200
+            self.post(f"/api/v1/quests/{quest_id}/cancel/", {}).status_code, 200
         )
 
         self.assertEqual(
@@ -387,7 +387,7 @@ class LifecycleEscrowTests(ThrottleIsolatedTestCase):
         self.publish()
 
         self.authenticate(self.giver)
-        response = cast(HttpResponse, self.api.get("/api/wallet/"))
+        response = cast(HttpResponse, self.api.get("/api/v1/wallet/"))
         data = self.body(response)["data"]
 
         self.assertEqual(data["available_balance"], "950000.00")

@@ -5,7 +5,7 @@ info:
 
 http:
   method: POST
-  url: "{{baseUrl}}/api/admin/reports/{{questReportId}}/forward/"
+  url: "{{baseUrl}}/api/v1/admin/reports/{{questReportId}}/forward/"
   auth:
     type: bearer
     token: "{{adminAccessToken}}"
@@ -39,7 +39,7 @@ runtime:
 
 docs: |-
   Forward a report to the flow that can decide it
-  (`POST /api/admin/reports/{id}/forward/`). **Admin only.**
+  (`POST /api/v1/admin/reports/{id}/forward/`). **Admin only.**
 
   `destination` is `quest_moderation` for a quest target or `user_moderation` for
   a user target, and a mismatch answers `409` rather than being accepted: sending
@@ -48,7 +48,7 @@ docs: |-
   this build has no messages.
 
   **How the forward is resolved.** `next_action.required_report_id` is the link:
-  `DELETE /api/admin/quests/{id}` or the suspend/ban endpoints accept `report_id`,
+  `DELETE /api/v1/admin/quests/{id}` or the suspend/ban endpoints accept `report_id`,
   and that write is what moves the report to `resolved`. A decision without
   `report_id` is allowed and resolves no report.
 
