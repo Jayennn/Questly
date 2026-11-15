@@ -23,21 +23,28 @@ runtime:
           const ids = res.getBody().data.results.map((row) => row.id);
           expect(ids).to.include(bru.getVar("submissionId"));
         });
-        test("the reviewer sees the full identity number", function () {
-          // Masked here would be useless: the point is to compare it against a
-          // document.
+        test("the queue does not carry the identity number", function () {
+          // A listing that carried national IDs could be scraped in one request.
+          // The number is in the detail read, which requires a claim.
           const row = res.getBody().data.results.find(
             (entry) => entry.id === bru.getVar("submissionId"),
           );
-          expect(row.id_number).to.equal("3201234567890123");
+          expect(row).to.not.have.property("id_number");
         });
         test("the reviewer sees who is asking", function () {
           const row = res.getBody().data.results.find(
             (entry) => entry.id === bru.getVar("submissionId"),
           );
-          expect(row.username).to.be.a("string");
-          expect(row.email).to.be.a("string");
-          expect(row.current_verification_status).to.equal("pending");
+          expect(row.user.username).to.be.a("string");
+          expect(row.user.email).to.be.a("string");
+          expect(row.user.verification_status).to.equal("pending_review");
+        });
+        test("the claim state is reported", function () {
+          const row = res.getBody().data.results.find(
+            (entry) => entry.id === bru.getVar("submissionId"),
+          );
+          expect(row).to.have.property("claimed_by");
+          expect(row).to.have.property("claim_expires_at");
         });
 
 docs: |-
@@ -53,10 +60,15 @@ docs: |-
   | `page` | 1-based, default 1 |
   | `page_size` | default 20, capped at 100 |
 
-  Each row carries the account (`username`, `email`, `phone_number`,
-  `account_status`, `current_verification_status`) and the submission
-  (`legal_name`, full `id_number`, `submitted_at`). This is the only response in
-  the project that contains a full identity number.
+  Each row carries the account (`user.id`, `username`, `email`, `account_status`,
+  `verification_status`, `previous_submissions`), the submission
+  (`status`, `document_type`, `document_state`, `submitted_at`) and the claim
+  state (`claimed_by`, `claimed_at`, `claim_expires_at`).
+
+  **No identity number, and no document.** A listing that carried national IDs
+  could be scraped in one request; the number is in
+  `users/Read Verification Detail`, which requires the claim. That separation is
+  the whole point of the E-07/E-08 pair.
 
   Expected: 200 with `count`, `page`, `page_size`, `results`.
   Errors: 400 an unknown status; 403 not an admin.

@@ -1,0 +1,56 @@
+info:
+  name: Claim Verification
+  type: http
+  seq: 12
+
+http:
+  method: POST
+  url: "{{baseUrl}}/api/admin/verifications/{{submissionId}}/claim/"
+  auth:
+    type: bearer
+    token: "{{adminAccessToken}}"
+
+runtime:
+  scripts:
+    - type: tests
+      code: |-
+        test("returns 200", function () {
+          expect(res.getStatus()).to.equal(200);
+        });
+        test("the lease names the submission and an expiry", function () {
+          const claim = res.getBody().data.claim;
+          expect(claim.verification_id).to.equal(bru.getVar("submissionId"));
+          expect(claim.expires_at).to.be.a("string");
+        });
+        test("claiming does not decide", function () {
+          // It buys the right to read the document, nothing more.
+          expect(res.getBody().data.submission.status).to.equal("pending");
+        });
+
+docs: |-
+  Claim a submission for review (`POST /api/admin/verifications/{id}/claim/`).
+  **Admin only.**
+
+  The claim is the authorization to read the identity document: E-08 refuses an
+  Admin who does not hold it. That is what stops two reviewers judging one
+  identity in parallel, and what makes the queue listing safe to hand out.
+
+  It is a **lease, not a lock**: `REVIEW_CLAIM_TTL_MINUTES` (30) later it expires
+  and any Admin may take it, so an Admin who closes the tab cannot strand a
+  submission. The same Admin calling again renews the same row.
+
+  Claiming writes `verification_review_claimed` to the audit log and changes no
+  `verification_status` — a claim is not a decision.
+
+  Errors: 401; 403 not an Admin; 404 no such submission; 409 another Admin holds
+  an unexpired claim (the holder is not named), or the submission is already
+  decided.
+
+  Expected: 200 with the lease.
+
+settings:
+  encodeUrl: true
+  timeout: 0
+  followRedirects: true
+  maxRedirects: 5
+  forwardAuthorizationHeader: false

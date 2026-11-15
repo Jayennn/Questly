@@ -20,7 +20,7 @@ file:
 bunx @usebruno/cli@latest run -r --env questly --env-var baseUrl=http://127.0.0.1:8012
 ```
 
-All 30 requests and 86 assertions pass against a clean database.
+All 69 requests and 233 assertions pass against a clean database.
 
 | Request | Endpoint | Auth | Success |
 |---|---|---|---|
@@ -34,6 +34,31 @@ All 30 requests and 86 assertions pass against a clean database.
 | `users/Login Second Account` | `POST /api/auth/login/` | none | 200 second token |
 | `users/Read Public Profile` | `GET /api/users/{id}/` | bearer | 200 public profile |
 | `users/List Users` | `GET /api/users/` | bearer | 200 paginated accounts |
+| `users/Submit Verification` | `POST /api/users/me/verification/` | bearer, multipart | 201 submission + document |
+| `users/Read My Verification` | `GET /api/users/me/verification/` | bearer | 200 submission |
+| `users/Verification Queue (forbidden)` | `GET /api/admin/verifications/` | bearer (user) | 403 |
+| `users/Login Admin` | `POST /api/auth/login/` | none | 200 admin token |
+| `users/Verification Queue` | `GET /api/admin/verifications/` | bearer (admin) | 200 queue |
+| `users/Claim Verification` | `POST /api/admin/verifications/{id}/claim/` | bearer (admin) | 200 lease |
+| `users/Read Verification Detail` | `GET /api/admin/verifications/{id}/` | bearer (admin + claim) | 200 full NIK |
+| `users/Approve Verification` | `POST /api/admin/verifications/{id}/approve/` | bearer (admin) | 200 approved |
+| `users/Verification Approved` | `GET /api/users/me/` | bearer | 200 verified profile |
+| `users/Suspend User` | `POST /api/admin/users/{id}/suspend/` | bearer (admin) | 200 suspended |
+| `users/Suspended Login Is Refused` | `POST /api/auth/login/` | none | 403 |
+| `users/Lift Sanction` | `POST /api/admin/users/{id}/sanction/lift/` | bearer (admin) | 200 active |
+| `users/Audit Log` | `GET /api/admin/audit-logs/` | bearer (admin) | 200 entries |
+| `reports/Publish Reportable Quest` | `POST /api/quests/` | bearer, verified | 201 quest (setup) |
+| `reports/Create Report` | `POST /api/reports/` | bearer | 201 open report |
+| `reports/Report a User` | `POST /api/reports/` | bearer | 201 open report (setup) |
+| `reports/Admin Report Queue` | `GET /api/admin/reports/` | bearer (admin) | 200 queue + counts |
+| `reports/Admin Report Detail` | `GET /api/admin/reports/{id}/` | bearer (admin) | 200 report |
+| `reports/Admin Forward Report` | `POST /api/admin/reports/{id}/forward/` | bearer (admin) | 200 forwarded |
+| `reports/Admin Reported Quests` | `GET /api/admin/quests/reported/` | bearer (admin) | 200 grouped rows |
+| `reports/Admin Quest Detail` | `GET /api/admin/quests/{id}/` | bearer (admin) | 200 fuzzy location |
+| `reports/Admin Delete Quest` | `DELETE /api/admin/quests/{id}/` | bearer (admin) | 200 soft-deleted + refund |
+| `reports/Admin Reported Users` | `GET /api/admin/users/reported/` | bearer (admin) | 200 grouped rows |
+| `reports/Admin User Moderation` | `GET /api/admin/users/{id}/moderation/` | bearer (admin) | 200 account detail |
+| `reports/Admin Reject Report` | `POST /api/admin/reports/{id}/reject/` | bearer (admin) | 200 rejected |
 | `quests/Login Verified Account` | `POST /api/auth/login/` | none | 200 verified token |
 | `quests/Login Applicant One` | `POST /api/auth/login/` | none | 200 applicant token |
 | `quests/Login Applicant Two` | `POST /api/auth/login/` | none | 200 applicant token |
@@ -49,10 +74,24 @@ All 30 requests and 86 assertions pass against a clean database.
 | `quests/Start Work` | `POST /api/quests/{id}/start/` | bearer, accepted adventurer | 200 |
 | `quests/Complete Work` | `POST /api/quests/{id}/complete/` | bearer, accepted adventurer | 200 |
 | `quests/Confirm Completion` | `POST /api/quests/{id}/confirm/` | bearer, quest giver | 200 |
+| `quests/Submit Rating` | `POST /api/quests/{id}/rating/` | bearer, participant | 201 rating |
+| `quests/Read Ratings` | `GET /api/quests/{id}/ratings/` | bearer, participant | 200 bounded array |
 | `quests/Publish Quest to Cancel` | `POST /api/quests/` | bearer, verified | 201 quest |
+| `quests/Publish Quest to Withdraw From` | `POST /api/quests/` | bearer, verified | 201 quest (setup) |
+| `quests/Apply to Withdraw Quest` | `POST /api/quests/{id}/apply/` | bearer, verified | 201 application (setup) |
+| `quests/Approve Applicant to Withdraw` | `POST /api/quests/{id}/approve/` | bearer, quest giver | 200 (setup) |
+| `quests/Withdraw Application` | `POST /api/quests/{id}/application/cancel/` | bearer, assigned adventurer | 200 quest reopened |
+| `quests/Cancel the Reopened Quest` | `POST /api/quests/{id}/cancel/` | bearer, quest giver | 200 cancelled |
 | `quests/Cancel Quest` | `POST /api/quests/{id}/cancel/` | bearer, quest giver | 200 |
 | `wallet/Read My Wallet` | `GET /api/wallet/` | bearer | 200 balance |
 | `wallet/Read My Statement` | `GET /api/wallet/transactions/` | bearer | 200 entries |
+| `wallet/Create Top-Up` | `POST /api/wallet/top-ups/` | bearer | 201 pending top-up |
+| `wallet/Read Top-Up` | `GET /api/wallet/top-ups/{id}/` | bearer | 200 top-up |
+| `wallet/Create Withdrawal` | `POST /api/wallet/withdrawals/` | bearer, verified | 201 processing withdrawal |
+| `wallet/Read Withdrawal` | `GET /api/wallet/withdrawals/{id}/` | bearer | 200 withdrawal |
+| `wallet/Simulate Withdrawal` | `POST /api/wallet/withdrawals/{id}/simulate/` | bearer | 200 succeeded |
+| `gamification/My Gamification` | `GET /api/gamification/me/` | bearer | 200 xp, level, trust |
+| `gamification/Leaderboard` | `GET /api/gamification/leaderboard/` | bearer | 200 ranked rows |
 | `session/Logout` | `POST /api/auth/logout/` | bearer + refresh token in body | 200 |
 
 ## Prerequisites
@@ -109,11 +148,26 @@ The collection is stateful: tokens and ids are captured as it runs. The folder
 23. `quests/Start Work` — `accepted` → `in_progress`
 24. `quests/Complete Work` — `in_progress` → `completed`
 25. `quests/Confirm Completion` — `completed` → `paid`
-26. `quests/Publish Quest to Cancel` — a fresh quest, since the first is paid
-27. `quests/Cancel Quest` — `open` → `cancelled`
-28. `wallet/Read My Wallet` — a derived balance
-29. `wallet/Read My Statement` — the entries behind it
-30. `session/Logout` — **last**: it revokes both tokens
+26. `quests/Submit Rating` — the Adventurer rates the Quest Giver on the paid quest
+27. `quests/Read Ratings` — the bounded array, both directions
+28. `gamification/My Gamification` — XP, level and the Trust Score components
+29. `gamification/Leaderboard` — the current week
+30. `quests/Publish Quest to Withdraw From` — a fresh quest (setup)
+31. `quests/Apply to Withdraw Quest` — applicant one applies (setup)
+32. `quests/Approve Applicant to Withdraw` — creates the live assignment (setup)
+33. `quests/Withdraw Application` — `accepted` → `open`, application `withdrawn`
+34. `quests/Cancel the Reopened Quest` — proves the reopen is real, and refunds
+35. `quests/Publish Quest to Cancel` — a fresh quest, since the first is paid
+36. `quests/Cancel Quest` — `open` → `cancelled`
+37. `wallet/Read My Wallet` — a derived balance
+38. `wallet/Read My Statement` — the entries behind it
+39. `session/Logout` — **last**: it revokes both tokens
+
+The sanction requests run in the `users/` folder (steps 14-17 in that folder's
+own ordering), against the second account. They must run after
+`users/Login Admin` — the suspension is an admin action — and the lifted sanction
+restores the account so the rest of the run is unaffected. `users/Suspended Login
+Is Refused` sits between them and asserts the suspension actually bites.
 
 Logout lives in its own `session/` folder for exactly this reason. Inside `auth/`
 it would have run before the `users/` folder and revoked the token those requests
@@ -169,9 +223,352 @@ direnv exec . .venv/bin/python manage.py expire_quests            # sweep
 `open`, `applied`, `accepted` and `in_progress` quests expire; `completed` does
 not, because the work is done and the Quest Giver still owes a confirmation.
 
-Nothing schedules it. Until a cron entry or a worker exists, an overdue quest
-stays visible in `scope=mine` at its old status and stays hidden from the Guild,
-which is why the collection has no request for it.
+One exception, from the contract's T13-before-T14 ordering: an `accepted` quest
+whose **start window** has also closed is skipped here and left to
+`manage.py expire_assignments`, which records the application as `timed_out`
+rather than `expired`. Both sweeps check it, so running either one alone — or
+both in any order — gives the same outcome.
+
+`manage.py sweep` runs this on a timer — see "Scheduling" below. Until the timer
+is installed, an overdue quest stays visible in `scope=mine` at its old status and
+stays hidden from the Guild, which is why the collection has no request for it.
+
+## Sanctions and the audit log
+
+`account_status` was enforced by authentication and by the apply gate from the
+start, and **no HTTP path could set it** — a ban the product checked for and could
+never reach. Three endpoints close that, and they are deliberately three rather
+than one "set account_status", because each has different consequences for the
+account's quests and escrow.
+
+| Endpoint | Effect |
+|---|---|
+| `POST /api/admin/users/{id}/suspend/` | `active` → `suspended`; quests and escrow untouched |
+| `POST /api/admin/users/{id}/ban/` | `active`/`suspended` → `banned`; the account's obligations are resolved |
+| `POST /api/admin/users/{id}/sanction/lift/` | → `active`; `verification_status` untouched |
+| `manage.py expire_sanctions` | restores a suspension whose period ran out |
+
+**A suspension touches no money.** It is reversible, so cancelling the user's open
+quests would refund escrow and erase standing for a decision an Admin may reverse
+tomorrow. The quests simply stop moving.
+
+**A ban resolves everything other people are waiting on**, in one transaction:
+
+- open and applied quests the user owns → `cancelled`, escrow refunded in full
+- assignments the user holds as the Adventurer → `cancelled_by_admin`, and the
+  quest reopens or expires by its deadline through the same transition a timeout
+  uses
+- pending applications elsewhere → `cancelled_by_admin`, so the applicant never
+  occupies a slot a Quest Giver could accept
+
+The Adventurer's completion rate is **not** reduced by a ban: `cancelled_by_admin`
+is not `withdrawn` or `timed_out`, because the Adventurer did not choose to leave.
+
+Balances are never confiscated. A banned account keeps its ledger and its money;
+it cannot authenticate to move it.
+
+**A lift is not a verification.** It restores `account_status` only, which is why
+the request must carry `confirm_verified: true` — the Admin is asked to
+acknowledge that an unverified account still cannot transact.
+
+`GET /api/admin/audit-logs/` is append-only and filterable by actor, action,
+object type and object. Events with no human behind them — a sweep, a callback —
+name `system` in the `actor` block.
+
+The catalogue is the contract's `audit_action` **minus** the values whose writers
+do not exist in this build (quest and message deletion, reports, KTP access, the
+review claim, the withdrawal submit/reconcile pair). That subtraction is
+deliberate: a filter value nothing writes returns an empty page, and an Admin
+reads it as "this never happened" — the same lie as the contract's R-17 defect,
+in the other direction. Every declared value has a writer and a test, and
+`apps/audit/tests/test_audit.py::WritersTests` fails if one loses its writer.
+
+What is audited today: escrow held, released and refunded; withdrawal reserved,
+settled and failed; assignment cancelled (all three routes — Adventurer cancel,
+timeout, ban); verification approved and rejected; and the three sanction
+actions.
+
+## Identity verification: the review process
+
+`account_status` and `verification_status` are separate, and a verification
+decision writes only the second. What the reviewer decides is now recorded:
+
+| Endpoint | Who | What |
+|---|---|---|
+| `POST /api/users/me/verification/` | account | submit a legal name + NIK (3/day) |
+| `GET /api/users/me/verification/` | account | latest submission, NIK masked, plus `retention` |
+| `GET /api/admin/verifications/` | admin | the queue — **no identity number**, no document |
+| `POST /api/admin/verifications/{id}/claim/` | admin | take an exclusive, expiring lease |
+| `GET /api/admin/verifications/{id}/` | admin **with the claim** | full NIK, `retention` |
+| `POST …/approve/` | admin | `name_matches_document` required, must be `true` |
+| `POST …/reject/` | admin | reason required; the name check may stay unanswered |
+
+**The claim is the authorization.** The queue listing carries no national ID, so
+it cannot be scraped in one request; the number is in the detail read, and that
+read refuses an Admin who does not hold the claim. The claim is a *lease* —
+`REVIEW_CLAIM_TTL_MINUTES` (30) — so an Admin who closes the tab cannot strand a
+submission, and the same Admin calling again renews rather than duplicates.
+
+**`name_matches_document` is required to approve, and required to be `true`.**
+This build stores no document yet, so the flag is the reviewer's assertion that
+the typed legal name is the name on the identity — and it is what the withdrawal's
+name-match rule rests on. Approving with `false` answers `400` rather than storing
+a check that failed. A *rejection* may leave it `null`: a blurred photograph means
+nobody compared the names, and the flag must not claim they did.
+
+**An undecided submission expires.** `manage.py sweep` expires a submission older
+than twice `PENDING_MAX_AGE_HOURS` (so 14 days by default) and returns the account
+to `unverified`. Without that the account sits at `pending_review` forever, and
+`pending_review` can neither publish nor withdraw — a lock with no key.
+
+### Retention, and why it is five years
+
+`retention_until` is written at the decision: `KTP_RETENTION_YEARS` (5) from then.
+A decision never deletes the document — that is the contract's
+`retain_after_decision` — but the period is stated, and the deadline is stored so
+a purge job is one cron entry away rather than a schema change.
+
+The number is not arbitrary:
+
+| Instrument | What it says |
+|---|---|
+| UU 8/2010 Pasal 21(2) | reporting parties keep identity records **at least 5 years** from the end of the business relationship |
+| POJK 8/2023 Pasal 63(1)(a) | financial service providers keep customer documents **at least 5 years** |
+| UU 27/2022 (PDP) Pasal 21 | the privacy notice must state the **retention period** |
+| UU 27/2022 Pasal 43 | personal data **must be deleted** once no longer needed for its purpose |
+
+Questly is not enumerated in UU 8/2010 Pasal 17, so the five-year floor does not
+bind it directly — but it would if the platform is ever treated as a payment
+service provider, and indefinite retention satisfies neither PDP obligation. Five
+years is the shortest period that satisfies all three readings. The implementing
+PP and the supervisory body are still not in place as of early 2026, so this is a
+compliance-by-design choice rather than an enforced one.
+
+### The document
+
+`POST /api/users/me/verification/` is now `multipart/form-data` and carries the
+image. The procedure is the contract's §3.11, and the order is the guarantee:
+
+1. **Validate the bytes** — format, size and dimensions **from the decoded
+   image**, never from the declared content type. A client can claim `image/png`
+   for anything, so `Pillow` opens it and the pixels decide. GIF and everything
+   else outside JPEG/PNG/WebP is `415`.
+2. **Re-encode to strip metadata.** A photograph of an identity card can carry
+   GPS coordinates, and an identity document that says where its holder lives is
+   worse than the one that was asked for. The stored bytes are a fresh encode of
+   the pixels, not the upload.
+3. **Write the object** under a server-generated key
+   (`ktp/<user>/<submission>.jpg`), never a client filename.
+4. **Commit the row.** If it fails, the object is deleted here *and* by the
+   orphan sweep — the sweep is the safety net, not the plan.
+
+The bucket is private, and nothing in the configuration can make it otherwise: no
+ACL is set on upload, no custom domain, and every read is a presigned URL valid
+for `PRESIGNED_URL_TTL_SECONDS` (600). Verified against a store that enforces it:
+the signed URL answers `200 image/jpeg`, the same path without its query string
+answers `403`, and a signature with one character changed answers `403`.
+
+**The retention deadline is kept.** `retention_until` is set at the decision, and
+`manage.py purge_expired_documents` deletes the image when it passes — the row
+survives, `document_state` becomes `purged`, and `ktp_document_purged` is written. The URL is issued only to the Admin holding
+the review claim, and every issuance writes `ktp_document_viewed` — the fact, never
+the URL, because a signed URL is a bearer token for one identity document.
+
+The submitter never receives the key or a URL: a submission response carries the
+metadata and a masked number, nothing that reads the document.
+
+**The fixture in the collection is synthetic** — a grey card with no number, no
+name and no photograph — so no real identity document is committed to this
+repository.
+
+## Reports and moderation
+
+A report is filed by anyone and decided by an Admin. Two rules shape the whole
+surface:
+
+**A target may only be reported by someone who could already see it.** A quest is
+visible when it is `open`, or the caller owns it, or the caller applied. Anything
+else answers `404`, not `403` — otherwise the report form is an existence oracle:
+POST a UUID, learn from the status whether it is real.
+
+**A decision resolves a report only when the decision names it.** An Admin may act
+on their own observation, and that decision resolves no report. A decision naming
+a report must target the same object, or `409`. Anything looser lets one Admin
+close another's report by acting on something else (the contract's R-12).
+
+| Endpoint | Who | What |
+|---|---|---|
+| `POST /api/reports/` | any authenticated account | file a report |
+| `GET /api/admin/reports/` | admin | the queue, with per-status counts |
+| `GET /api/admin/reports/{id}/` | admin | one report, reporter history, decisions |
+| `POST /api/admin/reports/{id}/forward/` | admin | route it to the flow that can decide |
+| `POST /api/admin/reports/{id}/reject/` | admin | judge it unfounded |
+| `GET /api/admin/quests/reported/` | admin | quests with live reports, grouped |
+| `GET /api/admin/quests/{id}/` | admin | one quest, fuzzy location, deletable? |
+| `DELETE /api/admin/quests/{id}/` | admin | soft-delete, refund only if it still holds |
+| `GET /api/admin/users/reported/` | admin | accounts with live reports, grouped |
+| `GET /api/admin/users/{id}/moderation/` | admin | one account, for judging a report |
+
+**Queues are grouped by target, not by report.** Three reports on one quest are
+one row with `report_count: 3`; a queue listing each report separately makes an
+Admin read the same quest three times.
+
+**`status_counts` ignores the status filter.** The page is filtered, the counts
+are not — that is what lets each dashboard tab show its own badge without four
+more calls.
+
+### Quest deletion
+
+Deletable: `open`, `applied`, `cancelled`, `expired`. Refused: `accepted`,
+`in_progress`, `completed`, `paid`.
+
+**The refund is driven by the hold's status, never by the act of deletion.** A
+`cancelled` or `expired` quest has already refunded; deleting it moves no money
+and reports `refunded_to: null`. An earlier draft of the contract refunded
+unconditionally, which would have created money (R-11). There is a test asserting
+the balance is unchanged in exactly that case.
+
+Deletion is **soft**: `deleted_at`, `deleted_by` and `deletion_reason` are set and
+the row is kept, so ledger references do not dangle and the financial history
+survives. Every read honours it through the model's default manager, which
+excludes deleted rows; the moderation endpoints opt out with `all_objects`,
+because a report outlives the quest it is about.
+
+A repeat call is not an error: `200` with the original outcome and
+`idempotent_replay: true`, because an Admin who double-clicks must not see a
+failure and must never cause a second refund.
+
+A refused deletion is audited as `quest_delete_refused` — **outside** the
+transaction that refuses it, because an audit row written inside the block that
+raised would be rolled back with it, leaving a refusal nobody can see.
+
+### Two tables, two questions
+
+Every decision writes both a `MODERATION_ACTION` and an `AUDIT_LOG` row, and they
+are not redundant: the audit log answers "what happened, in order" and the
+moderation action answers "what was decided about this report or account", which
+is what E-43 and E-58 list beside the thing it is about. A test walks the source
+tree and fails if a declared action or decision type loses its writer — the
+contract records the opposite defect (events written but unfilterable, R-17), and
+an unfilterable event and an unwritten filter are the same lie told two ways.
+
+### What an Admin never receives
+
+- **A precise coordinate.** The quest detail returns the fuzzy block any
+  authenticated viewer gets, plus a note saying why. Moderation needs to know
+  where a quest is in the aggregate, not to stand at the door.
+- **A KTP image**, except through the review-claim path.
+- **A ledger.** The user detail carries two derived totals so an Admin can see
+  that a refund exists, not so balances can be browsed.
+
+## Scheduling: the sweeps are commands, the timer is deployment
+
+Every deadline in the product is enforced by a sweep, and a sweep nobody runs is a
+deadline that is advisory. One command runs all of them, in the order the contract
+requires:
+
+```bash
+cd backend
+direnv exec . .venv/bin/python manage.py sweep --dry-run   # counts, changes nothing
+direnv exec . .venv/bin/python manage.py sweep
+```
+
+| Step | Transition | Command it wraps |
+|---|---|---|
+| 1 | `accepted` → `open`/`expired` (T13) | `expire_assignments` |
+| 2 | deadline → `expired` (T10, T14) | `expire_quests` |
+| 3 | `completed` → `paid` (T9) | `auto_release` |
+| 4 | `suspended` → `active` | `expire_sanctions` |
+
+**The order is a rule, not a convenience.** T13 runs before T14 so a quest that
+was accepted and never started records `timed_out` rather than `expired` — the two
+mean different things to the Adventurer's completion rate. Both sweeps also guard
+against each other, so either order gives the same answer; running them in the
+documented order means the guards are a safety net rather than the mechanism.
+
+Each step runs in its own try block. A stuck auto-release must not prevent a quest
+from expiring and refunding its escrow, so a failure is logged and the sweep
+continues.
+
+**Gateway reconciliation is not in the sweep.** `reconcile_top_ups` and
+`reconcile_withdrawals` make outbound calls, and a gateway outage must not be able
+to delay a quest from expiring. They have their own unit and a slower cadence.
+
+`deploy/` carries both schedules — systemd timers and a cron file — and
+`SWEEP_INTERVAL_MINUTES` / `RECONCILE_INTERVAL_MINUTES` in the settings are the
+source of truth the timers must match. A test asserts they do.
+
+## Ending an assignment before it finishes
+
+Two ways an accepted assignment ends without the work being done, and both answer
+the same question — does the quest reopen, or expire?
+
+| Trigger | Who | Application becomes |
+|---|---|---|
+| `POST /api/quests/{id}/application/cancel/` (E-30) | the assigned Adventurer | `withdrawn` |
+| `manage.py expire_assignments` (T13) | the clock, once `start_by + ASSIGNMENT_START_GRACE_HOURS` has passed | `timed_out` |
+
+Both call one function, `_close_assignment`, because they differ only in who
+decided. Reopening also clears `accepted_at` and `started_at`: those describe the
+status the quest is in, and a client reading `accepted_at` on an `open` quest
+would be told an assignment exists when it does not. The acceptance itself
+survives on the application row's `decided_at`. The branch is the same for both: if `expires_at` is still ahead the
+quest returns to `open` and the escrow hold stays `held` — the hold belongs to
+the quest, so the next Adventurer inherits it and nobody is asked to fund the
+same quest twice. If the deadline has passed the quest expires and the hold is
+refunded in full with no commission.
+
+The application status is what distinguishes them, and it matters: both count
+against the Adventurer's completion rate, but `timed_out` says "never started"
+while `withdrawn` says "walked away", and a support question about a low Trust
+Score needs that difference.
+
+**The two sweeps cannot disagree.** An `accepted` quest whose start window has
+also closed is skipped by `expire_quests`, so T13 owns that row and records
+`timed_out` rather than `expired`. Run them in either order, or only one of them,
+and the outcome is the same — the collection proves the withdraw path, and the
+tests prove the ordering.
+
+`expire_assignments --dry-run` lists what it would do without moving anything.
+
+The collection exercises the withdraw path end to end on its own quest
+(`Withdraw Application`), then cancels the reopened quest (`Cancel the Reopened
+Quest`) — which is both the proof that the reopen is genuine and the refund that
+returns the escrow, so a full run costs nothing for that flow.
+
+## Auto-release is a command too
+
+A `completed` quest waits for the Quest Giver, and a payer who stops answering
+must not leave the Adventurer's money in escrow forever. After
+`AUTO_RELEASE_HOURS` (24 by default) the platform confirms on their behalf:
+
+```bash
+cd backend
+direnv exec . .venv/bin/python manage.py auto_release --dry-run
+direnv exec . .venv/bin/python manage.py auto_release
+```
+
+The deadline is written onto the quest when it is completed
+(`confirmation_deadline_at`), not recomputed at sweep time, so changing the
+configured window cannot move a promise already made. `POST /api/quests/{id}/complete/`
+returns that deadline as `confirmation_deadline`, which is why
+`quests/Complete Work` asserts it: the block is the client's only way to know
+when the platform will step in without hard-coding 24 hours.
+
+`AUTO_RELEASE_ENABLED=false` turns the sweep off for a deployment where
+confirmation must be strictly manual. The sweep then pays nothing, no deadline is
+written, and `confirmation_deadline.auto_release_enabled` reports `false` — so the
+API never promises a release the worker will not perform. A quest completed while
+the sweep was off is never paid out retroactively.
+
+The payout is the same one `POST /api/quests/{id}/confirm/` makes — both call
+`_release_and_pay` — so the Adventurer's net and the platform's commission come
+out identical either way. A quest the giver confirmed first is already `paid` and
+is skipped; re-running the sweep is a no-op. A quest that fails to release is
+logged and left `completed` so the next run retries it, rather than stopping the
+rest of the batch.
+
+`manage.py sweep` runs this on a timer, when `AUTO_RELEASE_ENABLED` is on.
 
 ## Base path and the trailing slash
 
@@ -239,12 +636,43 @@ what this build actually does, so the differences are listed rather than hidden:
 | Password policy | 8–72 UTF-8 bytes, letter and digit, bcrypt 12 rounds | Minimum 8 characters, Django's default hasher |
 | Profile photo | `photo` upload to S3, signed `photo_url` | Not implemented |
 | Paths | No trailing slash | Trailing slash required |
+| Rating by a non-participant | `403 FORBIDDEN_RESOURCE` (E-37) | `404`, per the contract's own §3.6.3: a private resource must not confirm it exists |
+| Badges | `BADGE` catalogue with awarded codes | No catalogue; `badges` is an empty array rather than a placeholder award |
+| XP history | Cursor (`xp_cursor`, `xp_limit`) | First 20 awards plus `has_more`; cursor pagination is not built |
+| `GET /quests/{id}/ratings` on an unpaid quest | Not specified | `200` with an empty `results` and a `null` window; nothing can have been rated, and the endpoint's documented errors are only 401, 403 and 404 |
+| Ban side effects | Also revokes every session (`sessions_revoked`) | `sessions_revoked: 0`, because there is no session table: authentication refuses a non-active account on every request, so a live token stops working immediately |
+| Sanctioning yourself | Not specified | `409`; the self-lift guard exists because imposing and lifting are separate decisions, and one Admin must not be able to lock out the others |
 
-## Not implemented, therefore not documented here
+## Coverage
 
-Rate limiting, identity verification (`E-05`…`E-10`), wallet and ledger, quests,
-applications, work execution, chat, ratings, reports, notifications, gamification,
-and every Admin endpoint. A request for any of them would answer 404.
+**Present:** identity verification (`E-05`, `E-06`, and the review queue and
+decisions behind them), wallet and ledger (`E-14`…`E-19`), top-up and payout
+gateways with reconciliation, quests and applications (`E-22`…`E-29`), start,
+complete and confirm (`E-31`, `E-36`), ratings (`E-37`, `E-38`), and the
+gamification reads (`E-52`, `E-53`).
+
+Adventurer cancel after approval (`E-30`) and the assignment timeout (T13) are
+also present, with `manage.py expire_assignments` driving the timeout.
+
+Sanctions (`E-59`, `E-60`, `E-64`) and the audit log (`E-61`) are present, with
+`manage.py expire_sanctions` driving automatic suspension expiry.
+
+Reports (`E-41`…`E-45`), quest moderation (`E-54`…`E-56`) and user moderation
+(`E-57`, `E-58`) are present.
+
+Identity documents now have real storage: `E-05` takes a `multipart/form-data`
+upload, `E-08` returns a presigned URL to the claiming Admin, and `E-63` is the
+claim. `manage.py purge_orphan_objects` cleans the residue.
+
+**Absent, and a request would answer 404:** evidence upload and read (`E-34`,
+`E-35` — the storage exists now, but quest evidence also needs image moderation,
+which does not), location updates (`E-32`, `E-33`), chat and message deletion
+(`E-39`, `E-40`, `E-46`, `E-67`), notifications (`E-47`…`E-51`), escrow read
+(`E-21`), withdrawal list (`E-19`), and withdrawal reconciliation reads (`E-65`,
+`E-66`).
+
+Rate limiting **is** implemented, per scope, and overridable through
+`DJANGO_THROTTLE_*`; the earlier entry here said otherwise.
 
 ## Verification
 
@@ -279,3 +707,73 @@ publish.
 
 Documents are out of scope: there is no object storage configured, and a base64
 blob in a text column would be a worse answer than saying so.
+
+## Gamification and ratings
+
+XP, level and Trust Score are **derived from stored events**, never counters:
+
+| Value | Source |
+|---|---|
+| `xp` | sum of `XP_TRANSACTION` amounts |
+| `level` | highest configured threshold the XP total reaches (`LEVEL_XP_THRESHOLDS`, Spec §10.2) |
+| `completed_quests` | paid quests where the account was the accepted Adventurer |
+| `cancelled_after_approval` | applications in `withdrawn` or `timed_out` |
+| `rating_average` | mean of ratings received |
+| `completion_rate` | `completed / (completed + cancelled) x 100`, `0.00` when there is no history |
+| `trust_score` | `round_half_up(rating_percentage x 0.6 + completion_rate x 0.4, 2)` |
+
+The rating is normalised to a percentage before weighting. A raw 1-5 value times
+0.6 added to a 0-100 rate caps the score at 43, which is not a number anyone can
+read; both inputs on a 0-100 scale produce the 0-100 score the product documents.
+`trust_score_components` in E-52 carries the inputs and the formula string, so
+the score can be recomputed rather than trusted — the collection asserts exactly
+that.
+
+**Historical quests need one command.** XP only exists for quests paid after the
+feature shipped, so an account with seven completed quests could sit at level 1
+while a new one reached level 2 from three — and the level gates applying.
+`manage.py backfill_xp` awards the missing XP and recomputes each affected
+account; it is idempotent, and `--dry-run` lists what it would do.
+
+**XP is awarded inside the payout path.** `_release_and_pay` awards it in the
+same transaction that releases escrow, so a manual confirmation and the
+auto-release sweep earn it identically. A unique constraint on
+`(user, quest, reason)` makes a retried confirmation, or a sweep racing the Quest
+Giver, unable to pay XP twice.
+
+**Ratings are two-way, implied-reviewee, and immutable.** The body names no
+reviewee: the caller's role decides it, so a client cannot rate a stranger. One
+rating per reviewer per quest; a second submission answers `409` rather than
+editing the first. The window closes `RATING_WINDOW_DAYS` (3) after `paid_at` and
+answers `410`, not a deletion — "this participant never rated" stays observable.
+
+One deliberate deviation from E-37's error table: a non-participant receives
+`404`, not `403`. The contract's own §3.6.3 says a private resource answers
+`404`, and the general rule wins, so a stranger cannot confirm that a quest
+exists, who worked it, or that it was paid.
+
+## Withdrawals
+
+Moving money out of the system. Three ledger events:
+
+- **`withdrawal_reserve`** — debits the user's available balance and credits the
+  withdrawal clearing account (plus platform fee to commission). Taken *before*
+  the gateway is called so funds cannot be double-spent.
+- **`withdrawal_settle`** — debits clearing and credits the external gateway
+  account once the bank confirms credit.
+- **`withdrawal_reversal`** — debits clearing (or external, if already settled)
+  and returns funds and fee in full to the user's available balance.
+
+| Field | Rules |
+|---|---|
+| `amount` | whole rupiah, 10 000 – 10 000 000 |
+| `bank_code` | one of `BCA`, `BNI`, `BRI`, `MANDIRI`, `PERMATA`, `CIMB`, `BSI`, `DANAMON`, `BTN`, `OCBC`, `PANIN`, `MEGA` |
+| `account_number` | 6–20 digits, masked in read responses |
+| `account_holder_name` | **must match the verified legal name** on the approved identity, compared ignoring case and repeated spaces |
+| `fee` | Rp 2.500, charged on top and refunded when the payout does not happen |
+
+The response carries `simulatable`, which is true only in test mode: that is
+where the sandbox has no domestic payout channel, so
+`POST /api/wallet/withdrawals/{id}/simulate/` (body `{"outcome": "succeed"}` or
+`"fail"`) completes the row through the same settle and reversal a callback
+uses.

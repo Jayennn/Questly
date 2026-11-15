@@ -2,7 +2,80 @@
 
 Open decisions, not commitments. Nothing here is implemented.
 
-## Admin — partly built
+## Admin — sanctions and audit now exist
+
+`account_status` was enforced by authentication and the apply gate from the first
+commit, and nothing could set it: the product checked for a ban it could not
+impose. Now:
+
+| Endpoint | Effect |
+|---|---|
+| `POST /api/admin/users/{id}/suspend/` | `active` → `suspended`; quests and escrow untouched |
+| `POST /api/admin/users/{id}/ban/` | `→ banned`; owned quests cancelled and refunded, held assignments released, pending applications closed |
+| `POST /api/admin/users/{id}/sanction/lift/` | `→ active`; `verification_status` untouched |
+| `GET /api/admin/audit-logs/` | append-only, filterable by actor, action, object |
+| `manage.py expire_sanctions` | restores a suspension whose period ran out |
+
+What that leaves below: the older paragraphs are kept because the reasoning still
+holds for the parts that are missing — the Admin client, and the three endpoints
+that need chat or the review claim.
+
+## Identity verification — stage A done, the document still missing
+
+The gap this names honestly: **there is no KTP document.** A reviewer approves a
+legal name and a 16-digit number that the account typed, with nothing to compare
+them against. Everything below makes the *review process* correct; it does not
+make the claim evidenced.
+
+Done:
+
+| Piece | What |
+|---|---|
+| `POST /api/admin/verifications/{id}/claim/` | exclusive, expiring lease — the authorization to read a document |
+| `GET /api/admin/verifications/{id}/` | full NIK **only** with the claim; the queue carries none |
+| `name_matches_document` | required to approve, must be `true`; may stay null on a rejection |
+| `retention_until` + policy object | 5 years from the decision, stated in E-06 and E-08 |
+| `PENDING_MAX_AGE_HOURS` expiry | an undecided submission expires; the account returns to `unverified` |
+| throttle | 3/day, the contract's value (was 10/hour) |
+
+Stage B — the document — is **done**: `multipart/form-data` upload with
+decode-and-validate from the decoded image, EXIF stripped by re-encoding, a
+server-generated key, a private S3 bucket, a presigned URL for the claiming Admin
+only, `ktp_document_viewed` on every issuance, `manage.py purge_orphan_objects`
+for the residue, and `manage.py purge_expired_documents` so the retention deadline
+it reports is one it keeps.
+
+Still missing:
+
+- **The saved bank account.** A `BankAccount` the user adds once, whose holder
+  name must equal the approved `legal_name`, with `name_checked_by: provider |
+  identity` so the response says which claim it is making. Stage C.
+
+One caveat, not a gap: MinIO's images are refused by this environment's
+registries, so the storage access model was proved against `versitygw` instead —
+bare URL `403`, tampered signature `403`, expired URL `403`, signed URL
+`200 image/jpeg`. The code path is identical and `docker-compose.yml` is
+unchanged, but no run here used the exact container it names.
+
+## Reports and moderation — done
+
+| Endpoint | What |
+|---|---|
+| `POST /api/reports/` | file a report; the target must already be visible to the reporter |
+| `GET /api/admin/reports/` | the queue, with per-status counts |
+| `GET /api/admin/reports/{id}/` | one report, reporter history, decisions |
+| `POST /api/admin/reports/{id}/forward/` | route it to the flow that can decide |
+| `POST /api/admin/reports/{id}/reject/` | judge it unfounded |
+| `GET /api/admin/quests/reported/` | quests with live reports, grouped |
+| `GET /api/admin/quests/{id}/` | one quest, fuzzy location, `deletable` |
+| `DELETE /api/admin/quests/{id}/` | soft-delete, refund only if it still holds |
+| `GET /api/admin/users/reported/` | accounts with live reports, grouped |
+| `GET /api/admin/users/{id}/moderation/` | one account, for judging a report |
+
+Still missing from the Admin surface: message deletion (`E-46`, needs chat), the
+review claim (`E-63`), and the withdrawal reconciliation reads (`E-65`, `E-66`).
+
+## Admin — the rest
 
 **Verification review exists.** `POST /api/users/me/verification/` opens a
 request, `GET /api/admin/verifications/` is the queue, and
@@ -23,13 +96,13 @@ the API creates cannot reach it.
 
 | Fact | Where |
 |---|---|
-| `User` has no `role`, `is_staff`, or `is_superuser` field | `apps/users/models.py` |
+| ~~`User` has no `role` field~~ — `role` exists and gates `IsAdmin` | `apps/users/models.py` |
 | `AUTH_USER_MODEL` is unset, so `auth.User` is the only admin principal | `config/settings.py` |
-| `admin.site.register(User)` exposes the table, but `/admin/` login uses `auth.User` | `apps/users/admin.py` |
+| `admin.site.register(User)` exposes the table, but `/admin/` login uses `auth.User` — still true, and now less consequential: moderation is an API surface | `apps/users/admin.py` |
 | ~~`GET /api/users/` returns email and phone to any authenticated account~~ — **fixed**: the list now serialises the public shape only | `apps/users/views.py` |
-| `verification_status` exists with no submission, document, reviewer, or queue behind it | `apps/users/enums.py` |
-| `account_status` exists with no endpoint that sets it | `apps/users/views.py` |
-| No admin client in this repo (only `backend/`, `mobile/`, `questly-api/`) | repository root |
+| ~~`verification_status` exists with no submission, document, reviewer, or queue behind it~~ — done: submissions, a queue and approve/reject exist | `apps/users/enums.py` |
+| ~~`account_status` exists with no endpoint that sets it~~ — done | `apps/users/views.py` |
+| **No admin client in this repo** (only `backend/`, `mobile/`, `questly-api/`) — the whole Admin API exists and nothing consumes it | repository root |
 
 ### Decisions to settle first
 
@@ -80,6 +153,46 @@ the API creates cannot reach it.
 - Whether `verification_status` should be derived from a submission row instead
   of being written directly, which is what makes approve/reject auditable.
 
+## Gamification — the gate is open
+
+`level`, `experience` and `trust_score` were written by nothing: every account
+sat at level 1, 0 XP and a 0.00 score, while `POST /api/quests/` accepted
+`minimum_level` up to 50. A quest published with `minimum_level >= 2` therefore
+held escrow and could never be applied to by anyone — verified, not inferred.
+
+Now derived from stored events:
+
+| Value | Source |
+|---|---|
+| `xp` | sum of `XP_TRANSACTION` amounts, awarded 10 per paid quest |
+| `level` | highest `LEVEL_XP_THRESHOLDS` entry the total reaches |
+| `trust_score` | `round_half_up(rating_percentage * 0.6 + completion_rate * 0.4, 2)` |
+
+Done: E-52 (`GET /api/gamification/me/`), E-53 (`/leaderboard/`), E-37
+(`POST /api/quests/{id}/rating/`), E-38 (`GET /api/quests/{id}/ratings/`), and
+`E-36` now returns the payout split and the Adventurer's XP.
+
+Still missing:
+
+- **Badges.** `badges` is an empty array; there is no `BADGE` catalogue, and an
+  invented award would be worse than none.
+- **XP history cursor.** The response returns the 20 most recent awards with
+  `has_more`; `xp_cursor`/`xp_limit` are not built.
+- **The nightly reconciliation pass.** `recalculate` is the function it would
+  call, but nothing schedules it.
+- **Backfill is a command, not a migration.** Quests paid before XP existed have
+  no award, so an account with seven completed quests sat at level 1 while a new
+  one reached level 2 from three — and the level gates applying. `manage.py
+  backfill_xp` closes the gap and is idempotent; it is a command because it
+  writes rows whose correct set is a data question, not a schema one.
+- ~~**Ratings that close the loop.**~~ Done: E-30
+  (`POST /api/quests/{id}/application/cancel/`) and the T13 assignment timeout
+  (`manage.py expire_assignments`) both write `withdrawn` / `timed_out`, so
+  `cancelled_after_approval` is reachable and the completion half of the Trust
+  Score moves. Both share `_close_assignment`, and `expire_quests` yields an
+  `accepted` quest whose start window has closed to T13 so the two sweeps cannot
+  record different application statuses for the same event.
+
 ## Money — next, now that the triggers exist
 
 Escrow needed three triggers and all three now exist:
@@ -97,13 +210,19 @@ What is missing is everything between the trigger and the money:
   into the Adventurer's net and the platform's commission.
 - ~~**No balance check at publish.**~~ Done: publishing answers `402` when the
   available balance does not cover the amount.
-- **No withdrawals.** Earned money can be spent on another quest but cannot leave
-  the system.
+- ~~**No withdrawals.**~~ Done: funds are reserved into clearing before asking
+  the gateway, settled to external on success, and reversed on failure.
+  Destination name must match the verified identity.
 - ~~**No gateway.**~~ Done: Xendit QRIS payment requests drawn in the app, a
   verified callback, and `manage.py reconcile_top_ups` for a payment whose
   webhook never arrived.
-- **No auto-release.** A `completed` quest waits for the Quest Giver; the 24-hour
-  worker does not exist.
+- ~~**No auto-release.**~~ Done: `manage.py auto_release` pays a `completed`
+  quest out once its stored `confirmation_deadline_at` (`completed_at` +
+  `AUTO_RELEASE_HOURS`, 24 by default) has passed without the Quest Giver
+  confirming, through the same `_release_and_pay` the confirm endpoint uses.
+  `AUTO_RELEASE_ENABLED=false` makes confirmation strictly manual and is
+  reported to clients as `confirmation_deadline.auto_release_enabled: false`.
+  Still missing: nothing schedules it — wire the command to cron or a timer.
 
 ### Decisions to settle before building it
 
@@ -114,14 +233,18 @@ What is missing is everything between the trigger and the money:
   MVP.
 3. ~~**Top-up before gateway.**~~ Done: `manage.py credit_wallet` funds a wallet
    with no external dependency, and the webhook will reuse the same posting.
-4. **Rounding.** Whole rupiah only; the 10 percent commission on an odd amount
-  (say 25 001) must round in a stated direction, and the remainder must go
-   somewhere rather than vanishing.
+4. ~~**Rounding.**~~ Settled: `split_commission` rounds the commission half-up
+   and gives the net the remainder, so the two parts always add back to the
+   amount.
 
 ### Deliberately not in scope yet
 
-- ~~Gateway integration, webhooks, reconciliation.~~ Done for money in (Xendit).
-  Still missing: the disbursement side for withdrawals.
-- Withdrawal.
-- Escrow release on the 24-hour auto-release deadline — the worker does not
-  exist, so `completed` quests wait for the Quest Giver.
+- ~~Gateway integration, webhooks, reconciliation.~~ Done for money in (Xendit QRIS)
+  and money out (Xendit Payouts).
+- ~~Withdrawal.~~ Done.
+- ~~Escrow release on the 24-hour auto-release deadline~~ Done, as a command.
+- ~~**Scheduling.**~~ Done: `manage.py sweep` runs the four internal transitions
+  in the contract's order (T13 before T14), and `deploy/` carries systemd timers
+  plus a cron file for both cadences. The gateway reconciliation is a separate
+  unit, so an Xendit outage cannot delay a quest from expiring. The intervals are
+  settings and a test fails if the deployed timers disagree with them.

@@ -1,0 +1,92 @@
+info:
+  name: Create Withdrawal
+  type: http
+  seq: 5
+  tags:
+    - withdrawal
+
+http:
+  method: POST
+  url: "{{baseUrl}}/api/wallet/withdrawals/"
+  auth:
+    type: bearer
+    token: "{{verifiedAccessToken}}"
+  body:
+    type: json
+    data: |-
+      {
+        "amount": 50000,
+        "bank_code": "BCA",
+        "account_number": "1234567890",
+        "account_holder_name": "Alex Pratama"
+      }
+
+runtime:
+  scripts:
+    - type: tests
+      code: |-
+        test("returns 201", function () {
+          expect(res.getStatus()).to.equal(201);
+        });
+        test("it is processing, not done", function () {
+          // The bank has not answered yet; claiming success here would be a
+          // number the user could spend and the ledger did not have.
+          expect(res.getBody().data.status).to.equal("processing");
+        });
+        test("the fee is charged on top and shown", function () {
+          const data = res.getBody().data;
+          expect(data.amount).to.equal("50000.00");
+          expect(data.fee).to.equal("2500.00");
+          expect(Number(data.total_debited)).to.equal(52500);
+        });
+        test("the account number comes back masked", function () {
+          const data = res.getBody().data;
+          expect(data.account_number).to.equal("******7890");
+          expect(JSON.stringify(res.getBody())).to.not.include("1234567890");
+        });
+    - type: after-response
+      code: |-
+        bru.setVar("withdrawalId", res.getBody().data.id);
+
+docs: |-
+  Send money to a bank account (`POST /api/wallet/withdrawals/`). Authenticated.
+
+  **The funds are reserved before the gateway is asked.** A payout requested
+  before the money was committed would let the same rupiah be spent twice — once
+  as a withdrawal and once on a quest.
+
+  | Field | Meaning |
+  |---|---|
+  | `amount` | whole rupiah, 10 000 – 10 000 000; what the recipient receives |
+  | `bank_code` | one of BCA, BNI, BRI, MANDIRI, PERMATA, CIMB, BSI, DANAMON, BTN, OCBC, PANIN, MEGA |
+  | `account_number` | 6–20 digits |
+  | `account_holder_name` | must match the verified legal name |
+
+  Two rules that are not about the ledger:
+
+  - **The account must be verified.** An unverified account cannot send money out.
+  - **The destination name must match the verified identity.** A payout to a name
+    the platform has not verified is how money laundering looks from the outside.
+    Case and spacing are ignored; anything else is refused.
+
+  `fee` is charged on top of `amount` and **refunded if the payout fails**, so a
+  withdrawal that did not happen costs nothing. It exists because the gateway
+  charges per disbursement, and on a small quest the platform's commission is
+  close to the cost of sending the money.
+
+  The destination is copied onto the withdrawal, so a later edit to a saved
+  account cannot rewrite where money already went.
+
+  Expected: 201 with `id`, `amount`, `fee`, `total_debited`, `status`,
+  masked `account_number`.
+  Errors: 400 a bad bank, account number or amount; 402 the balance does not
+  cover amount plus fee; 403 unverified, or the name does not match; 409 verified
+  with no approved identity on file; 502 the gateway refused, and nothing was
+  deducted.
+
+settings:
+  encodeUrl: true
+  timeout: 0
+  followRedirects: true
+  maxRedirects: 5
+  forwardAuthorizationHeader: false

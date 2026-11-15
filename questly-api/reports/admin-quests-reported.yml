@@ -1,0 +1,73 @@
+info:
+  name: Admin Reported Quests
+  type: http
+  seq: 7
+
+http:
+  method: GET
+  url: "{{baseUrl}}/api/admin/quests/reported/"
+  auth:
+    type: bearer
+    token: "{{adminAccessToken}}"
+
+runtime:
+  scripts:
+    - type: tests
+      code: |-
+        test("returns 200", function () {
+          expect(res.getStatus()).to.equal(200);
+        });
+        test("the reported quest is queued once, not once per report", function () {
+          const data = res.getBody().data;
+          const rows = data.results.filter(
+            (row) => row.quest.id === bru.getVar("reportableQuestId"),
+          );
+          expect(rows.length).to.equal(1);
+          expect(rows[0].report_count).to.be.at.least(1);
+        });
+        test("the newest report is summarised on the row", function () {
+          const row = res.getBody().data.results.find(
+            (entry) => entry.quest.id === bru.getVar("reportableQuestId"),
+          );
+          expect(row.latest_report.id).to.be.a("string");
+          expect(row.latest_report.category).to.be.a("string");
+        });
+        test("the quest giver's standing is visible", function () {
+          const row = res.getBody().data.results.find(
+            (entry) => entry.quest.id === bru.getVar("reportableQuestId"),
+          );
+          expect(row.quest_giver.account_status).to.be.a("string");
+        });
+
+docs: |-
+  Quests with live reports (`GET /api/admin/quests/reported/`). **Admin only.**
+
+  Grouped by quest, so three reports on one quest are one row with
+  `report_count: 3` — a queue that listed each report separately would make an
+  Admin read the same quest three times.
+
+  | Param | Default | Rules |
+  |---|---|---|
+  | `status` | `open` + `forwarded` | the four report statuses |
+  | `category` | all | the six report categories |
+  | `created_from`, `created_to` | — | inclusive bounds on the newest report |
+  | `sort` | `-report_count` | `report_count`, `-report_count`, `created_at`, `-created_at` |
+  | `page`, `page_size` | 1, 20 | page-number pagination |
+
+  The default status filter is the two live ones together, which differs from the
+  report queue: a moderation queue shows everything not yet decided, not only the
+  untriaged.
+
+  A deleted quest leaves the queue, and the total is restricted before paging so
+  the count never promises rows the page cannot show.
+
+  Errors: 400 an unknown status, category or sort; 401; 403 not an Admin.
+
+  Expected: 200.
+
+settings:
+  encodeUrl: true
+  timeout: 0
+  followRedirects: true
+  maxRedirects: 5
+  forwardAuthorizationHeader: false

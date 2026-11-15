@@ -1,0 +1,59 @@
+info:
+  name: Admin Reject Report
+  type: http
+  seq: 12
+
+http:
+  method: POST
+  url: "{{baseUrl}}/api/admin/reports/{{userReportId}}/reject/"
+  auth:
+    type: bearer
+    token: "{{adminAccessToken}}"
+  body:
+    type: json
+    data: |-
+      {
+        "reason": "Reviewed the conversation history; no violation found."
+      }
+
+runtime:
+  scripts:
+    - type: tests
+      code: |-
+        test("returns 200", function () {
+          expect(res.getStatus()).to.equal(200);
+        });
+        test("the report is rejected with the no-violation resolution", function () {
+          const report = res.getBody().data.report;
+          expect(report.status).to.equal("rejected");
+          expect(report.resolution).to.equal("no_violation");
+        });
+        test("the deciding admin and the time are recorded", function () {
+          const report = res.getBody().data.report;
+          expect(report.resolved_by).to.be.a("string");
+          expect(report.resolved_at).to.be.a("string");
+        });
+
+docs: |-
+  Judge a report unfounded (`POST /api/admin/reports/{id}/reject/`).
+  **Admin only.**
+
+  Used both for an unfounded report and as the "no violation" verdict after
+  reviewing a quest or a user. The reporter is **not** notified: telling a
+  reporter their report was rejected invites retaliation or repeated filing.
+
+  The report stays visible to Admins with `status: rejected` and
+  `resolution: no_violation`, so "this was judged" is distinguishable from "this
+  was never seen".
+
+  Errors: 400 a reason outside 10-500 characters; 401; 403; 404; 409 already
+  handled.
+
+  Expected: 200.
+
+settings:
+  encodeUrl: true
+  timeout: 0
+  followRedirects: true
+  maxRedirects: 5
+  forwardAuthorizationHeader: false

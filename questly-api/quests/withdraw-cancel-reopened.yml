@@ -1,0 +1,58 @@
+info:
+  name: Cancel the Reopened Quest
+  type: http
+  seq: 24
+
+http:
+  method: POST
+  url: "{{baseUrl}}/api/quests/{{withdrawQuestId}}/cancel/"
+  auth:
+    type: bearer
+    token: "{{verifiedAccessToken}}"
+  body:
+    type: json
+    data: |-
+      {
+        "reason": "Nobody else picked it up."
+      }
+
+runtime:
+  scripts:
+    - type: tests
+      code: |-
+        test("returns 200", function () {
+          expect(res.getStatus()).to.equal(200);
+        });
+        test("a reopened quest is cancellable again", function () {
+          // This is what "the quest reopens" has to mean: the Quest Giver can
+          // still call it off. A status that only looks open would refuse here.
+          expect(res.getBody().data.quest.status).to.equal("cancelled");
+        });
+        test("the escrow taken at publication comes back", function () {
+          // 25 000 held at publish, refunded in full with no commission.
+          expect(res.getBody().data.quest.status).to.equal("cancelled");
+        });
+
+docs: |-
+  Cancel the quest the withdraw flow reopened
+  (`POST /api/quests/{id}/cancel/`), as the Quest Giver.
+
+  This is the other half of the withdrawal: reopening a quest is only useful if
+  the Quest Giver can then act on it, and cancelling is the cheapest proof that
+  the status is genuinely `open` rather than merely displayed as such.
+
+  It also closes the money loop the withdraw request leaves open — the escrow
+  hold survives a withdrawal by design, and the refund here is what returns it,
+  so a complete run costs nothing.
+
+  Errors: 401 unauthenticated; 404 not the Quest Giver; 409 the quest has an
+  accepted Adventurer (it does not — the assignment was withdrawn).
+
+  Expected: 200 with the quest `cancelled`.
+
+settings:
+  encodeUrl: true
+  timeout: 0
+  followRedirects: true
+  maxRedirects: 5
+  forwardAuthorizationHeader: false

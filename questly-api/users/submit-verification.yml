@@ -12,12 +12,21 @@ http:
     type: bearer
     token: "{{accessToken}}"
   body:
-    type: json
-    data: |-
-      {
-        "legal_name": "Budi Santoso",
-        "id_number": "3201234567890123"
-      }
+    type: multipart-form
+    data:
+      - name: document_type
+        type: text
+        value: ktp
+      - name: legal_name
+        type: text
+        value: Budi Santoso
+      - name: id_number
+        type: text
+        value: "3201234567890123"
+      - name: file
+        type: file
+        value:
+          - fixtures/ktp-sample.jpg
 
 runtime:
   scripts:
@@ -37,6 +46,17 @@ runtime:
           // the field a client would render.
           expect(JSON.stringify(res.getBody())).to.not.include("3201234567890123");
         });
+        test("the document type and state are reported", function () {
+          const data = res.getBody().data;
+          expect(data.document_type).to.equal("ktp");
+          expect(data.document_state).to.equal("retained");
+        });
+        test("the object key is never returned to the submitter", function () {
+          // A key names a stored document. The only way to read one is a signed
+          // URL issued to a claiming reviewer.
+          expect(res.getBody().data).to.not.have.property("object_key");
+          expect(JSON.stringify(res.getBody())).to.not.include("ktp/");
+        });
     - type: after-response
       code: |-
         bru.setVar("submissionId", res.getBody().data.id);
@@ -45,20 +65,44 @@ docs: |-
   Ask to be verified (`POST /api/users/me/verification/`). Authenticated.
 
   **This does not verify anything.** It opens a request and puts the account in
-  the review queue. `verification_status` becomes `pending`; only
+  the review queue. `verification_status` becomes `pending_review`; only
   `admin/Approve Verification` can make it `verified`.
 
   That split is the whole point: `POST /api/quests/` and the apply endpoints both
   require `verified`, and before this existed no HTTP path set it — every account
   registered through the API could browse and nothing else.
 
-  | Field | Meaning |
+  **`multipart/form-data`**, because the submission carries a document.
+
+  | Part | Rules |
   |---|---|
+  | `document_type` | must be `ktp`; any other value is refused with its own message |
+  | `file` | JPEG, PNG or WebP; ≤ 5 MB; ≥ 640×480 — all checked against the **decoded image**, not the declared header |
   | `legal_name` | the name on the identity document, 3–150 characters |
   | `id_number` | 16-digit national identity number (NIK) |
 
   `legal_name` is separate from `username` because the name that must match a
-  bank account is not the name a user picked for themselves.
+  bank account is not the name a user picked for themselves. Both name and number
+  are a **divergence from E-05**, which takes only `document_type` and `file`: a
+  document alone gives the reviewer nothing to compare against, and the
+  withdrawal rule needs a stored legal name.
+
+  **The upload is sanitized.** The image is decoded, checked, and re-encoded
+  without EXIF — a photograph of an identity card can carry GPS coordinates, and
+  an identity document that says where its holder lives is worse than the one
+  that was asked for.
+
+  **The object is private.** It is written under a server-generated key
+  (`ktp/<user>/<submission>.jpg`), never a client filename, and the key is not
+  returned. Reading it requires `users/Read Verification Detail`, which requires
+  the review claim.
+
+  The fixture is a synthetic image — grey card, no number, no photograph — so the
+  collection carries no real identity document.
+
+  Errors: 400 a missing part or a bad field; 401; 403 suspended; 409 already
+  verified or already pending; 413 over 5 MB; 415 not an image, an unsupported
+  format, or smaller than 640×480; 429 three submissions a day.
 
   The response masks `id_number` to its last four digits. A full national ID in a
   response ends up in logs and screenshots; the owner only needs to recognise

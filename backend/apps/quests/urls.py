@@ -45,4 +45,13 @@ urlpatterns = [
         views.cancel,
         name="quest-cancel",
     ),
+    # The Adventurer's own cancellation. `/application/cancel` rather than
+    # `/cancel`, because the two are different acts by different principals: the
+    # Quest Giver calls the quest off, the Adventurer walks away from their
+    # assignment.
+    path(
+        "quests/<uuid:quest_id>/application/cancel/",
+        views.withdraw,
+        name="quest-assignment-cancel",
+    ),
 ]

@@ -53,6 +53,22 @@ class TopUpStatus(models.TextChoices):
     FAILED = "failed"
 
 
+class WithdrawalStatus(models.TextChoices):
+    """Lifecycle of one attempt to take money out of the wallet.
+
+    `processing` is the only non-terminal state: the funds have been reserved
+    into clearing and the payout has been asked for, but the bank has not
+    answered. `succeeded` means the money left the system; `failed` and
+    `reversed` both mean it came back, and differ only in whether the bank
+    refused it outright or bounced it after crediting.
+    """
+
+    PROCESSING = "processing"
+    SUCCEEDED = "succeeded"
+    FAILED = "failed"
+    REVERSED = "reversed"
+
+
 class EscrowStatus(models.TextChoices):
     """Lifecycle of a quest's escrow hold.
 

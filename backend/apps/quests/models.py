@@ -20,6 +20,19 @@ MIN_LEVEL = 1
 MAX_LEVEL = 50
 
 
+class LiveQuestManager(models.Manager):
+    """The default manager: quests that have not been deleted.
+
+    Filtering here rather than in each read is the point. A soft delete is only
+    real if every path honours it, and a rule repeated in eight querysets is a
+    rule the ninth forgets. The moderation endpoints opt out explicitly with
+    `all_objects`, which is the only place a deleted quest needs to be found.
+    """
+
+    def get_queryset(self) -> models.QuerySet:
+        return super().get_queryset().filter(deleted_at__isnull=True)
+
+
 class Quest(models.Model):
     """A paid, hyperlocal task.
 
@@ -28,8 +41,6 @@ class Quest(models.Model):
     plain decimal degrees for now; the fuzzy area and the spatial index arrive
     with the Guild browse endpoint, which is where they are actually needed.
     """
-
-    objects = models.Manager()
 
     id = models.UUIDField(
         primary_key=True,
@@ -68,14 +79,44 @@ class Quest(models.Model):
     accepted_at = models.DateTimeField(null=True, blank=True)
     started_at = models.DateTimeField(null=True, blank=True)
     completed_at = models.DateTimeField(null=True, blank=True)
+    # Written once, at completion: `completed_at + AUTO_RELEASE_HOURS` under the
+    # policy in force then. Stored rather than derived so that changing the
+    # configured window cannot move the deadline of a quest already waiting on
+    # its Quest Giver — the promise was made when the work was finished.
+    #
+    # Null means no promise: the quest is not completed, or it was completed
+    # while the sweep was disabled. Such a quest waits for a manual confirmation.
+    confirmation_deadline_at = models.DateTimeField(null=True, blank=True)
     paid_at = models.DateTimeField(null=True, blank=True)
     cancelled_at = models.DateTimeField(null=True, blank=True)
     cancellation_reason = models.CharField(max_length=300, blank=True)
 
+    # Soft delete. The row is retained so financial and audit history stays
+    # intact and `LEDGER_ENTRY.reference_id` does not dangle; a hard delete would
+    # break both. `deleted_at` is what every read filters on, so a deleted quest
+    # disappears from the Guild and from non-participant reads without losing the
+    # record of what happened.
+    deleted_at = models.DateTimeField(null=True, blank=True)
+    deleted_by = models.ForeignKey(
+        User,
+        on_delete=models.SET_NULL,
+        null=True,
+        blank=True,
+        related_name="quests_deleted",
+    )
+    deletion_reason = models.CharField(max_length=500, blank=True)
+
     created_at = models.DateTimeField(auto_now_add=True)
     updated_at = models.DateTimeField(auto_now=True)
 
+    # Two managers, and the default is named rather than implied by declaration
+    # order: Django uses the default for related-object lookups and `in_bulk`, and
+    # a default that included deleted rows would put them back into every read.
+    all_objects = models.Manager()
+    objects = LiveQuestManager()
+
     class Meta:
+        default_manager_name = "objects"
         ordering = ("-created_at", "id")
         constraints = [
             models.CheckConstraint(
@@ -142,6 +183,12 @@ class QuestApplication(models.Model):
         default=ApplicationStatus.APPLIED,
     )
     message = models.CharField(max_length=300, blank=True)
+    # Why the Adventurer walked away, when they said. Stored on the assignment
+    # rather than on the quest: `Quest.cancellation_reason` is the Quest Giver's
+    # reason for calling the whole quest off, and the two are different events.
+    # Not `message`: overwriting what the applicant wrote when they applied would
+    # destroy the record of what the Quest Giver was shown before accepting.
+    cancellation_reason = models.CharField(max_length=300, blank=True)
 
     applied_at = models.DateTimeField(auto_now_add=True)
     decided_at = models.DateTimeField(null=True, blank=True)

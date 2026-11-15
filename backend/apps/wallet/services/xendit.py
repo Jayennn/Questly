@@ -44,6 +44,12 @@ from config.errors import ServiceError
 logger = logging.getLogger(__name__)
 
 PAYMENT_REQUESTS_PATH = "/v3/payment_requests"
+PAYOUTS_PATH = "/v3/payouts"
+
+# Payouts are versioned separately from payments: the header value differs, so
+# each call site names the version it was written against rather than one
+# constant pretending to cover both.
+PAYOUT_API_VERSION = "2025-09-01"
 
 # Xendit versions this API by header. Sending the version we were written
 # against means a later default cannot silently change a field's meaning.
@@ -56,6 +62,14 @@ CALLBACK_TOKEN_HEADER = "x-callback-token"
 # covers mobile banking and every consumer e-wallet, so one code serves almost
 # everyone. Stored per row, so adding a channel later is additive.
 CHANNEL_QRIS = "QRIS"
+
+# Payout statuses, as the gateway spells them.
+PAYOUT_ACCEPTED = "ACCEPTED"
+PAYOUT_SUCCEEDED = "SUCCEEDED"
+PAYOUT_FAILED = "FAILED"
+PAYOUT_REVERSED = "REVERSED"
+PAYOUT_REJECTED = "REJECTED"
+PAYOUT_PENDING_COMPLIANCE = "PENDING_COMPLIANCE"
 
 # Payment request statuses, as the gateway spells them.
 REQUIRES_ACTION = "REQUIRES_ACTION"
@@ -84,6 +98,9 @@ def _request(
     method: str,
     path: str,
     payload: Mapping[str, Any] | None = None,
+    *,
+    api_version: str = API_VERSION,
+    idempotency_key: str = "",
 ) -> dict[str, Any]:
     """Call the gateway and return the decoded answer.
 
@@ -99,9 +116,14 @@ def _request(
         method=method,
     )
     request.add_header("Authorization", _authorization())
-    request.add_header("api-version", API_VERSION)
+    request.add_header("api-version", api_version)
     request.add_header("Content-Type", "application/json")
     request.add_header("Accept", "application/json")
+    if idempotency_key:
+        # The gateway deduplicates on this. It is our own withdrawal id, so a
+        # retried request cannot send the money twice — which is the one mistake
+        # in this system that costs real money.
+        request.add_header("idempotency-key", idempotency_key)
 
     try:
         with urllib.request.urlopen(request, timeout=30) as response:
@@ -225,6 +247,96 @@ def callback_status(payload: Mapping[str, Any]) -> str:
 
     The status sits in `data`, not at the top level: the envelope is
     `{event, business_id, created, data}` and only `data` describes the payment.
+    """
+    data = payload.get("data")
+    if not isinstance(data, Mapping):
+        return ""
+    return str(data.get("status", "")).upper()
+
+
+def create_payout(
+    *,
+    reference_id: str,
+    amount: Any,
+    bank_code: str,
+    account_number: str,
+    account_holder_name: str,
+    description: str = "",
+) -> dict[str, Any]:
+    """Ask the gateway to send money to a bank account.
+
+    Domestic IDR, so the routing is the bank code the user typed. The holder name
+    is sent as given: the gateway checks it against the account at the bank, and
+    the service has already checked it against the verified identity.
+
+    A `reference_id` is ours, echoed on every callback and used as the
+    idempotency key, so a retried request returns the first payout instead of
+    sending twice.
+    """
+    payload: dict[str, Any] = {
+        "reference_id": reference_id,
+        "recipient": {
+            "type": "INDIVIDUAL",
+            "given_name": account_holder_name,
+            # `relationship` is required by the API and has no default; every
+            # recipient here is a customer of the platform.
+            "relationship": "CUSTOMER",
+            "account_details": {
+                "currency": "IDR",
+                "account_country": "ID",
+                "account_holder_name": account_holder_name,
+                "account_number": account_number,
+                "routing_type_1": "BANK",
+                "routing_value_1": bank_code,
+            },
+        },
+        "payout_details": {
+            "source_currency": "IDR",
+            "source_amount": int(amount),
+            "destination_currency": "IDR",
+        },
+        "source_of_fund": "BUSINESS_REVENUE",
+        "purpose_code": "SALARY",
+    }
+    if description:
+        payload["description"] = description
+
+    payout = _request(
+        "POST",
+        PAYOUTS_PATH,
+        payload,
+        api_version=PAYOUT_API_VERSION,
+        idempotency_key=reference_id,
+    )
+
+    payout_id = payout.get("payout_id") or payout.get("id")
+    if not payout_id:
+        logger.error("Xendit payout response missing an id: %s", payout)
+        raise ServiceError("The payment gateway returned an incomplete payout", 502)
+
+    return payout
+
+
+def fetch_payout(payout_id: str) -> dict[str, Any]:
+    """The gateway's own view of one payout.
+
+    Reconciliation reads this rather than trusting our row: a callback can be
+    lost, and the gateway's answer is the only one that settles the question of
+    whether the money reached the bank.
+    """
+    quoted = urllib.parse.quote(payout_id, safe="")
+    return _request(
+        "GET",
+        f"{PAYOUTS_PATH}/{quoted}",
+        api_version=PAYOUT_API_VERSION,
+    )
+
+
+def payout_status(payload: Mapping[str, Any]) -> str:
+    """The payout status a callback reports, uppercased for comparison.
+
+    The status sits in `data`, like the payment webhook: the envelope is
+    `{event, business_id, created, data}`.
     """
     data = payload.get("data")
     if not isinstance(data, Mapping):

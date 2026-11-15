@@ -1,0 +1,94 @@
+info:
+  name: My Gamification
+  type: http
+  seq: 1
+
+http:
+  method: GET
+  url: "{{baseUrl}}/api/gamification/me/"
+  auth:
+    type: bearer
+    token: "{{applicantTwoToken}}"
+
+runtime:
+  scripts:
+    - type: tests
+      code: |-
+        test("returns 200", function () {
+          expect(res.getStatus()).to.equal(200);
+        });
+        test("the adventurer earned XP for the paid quest", function () {
+          // FR-029: one award of 10 XP per paid quest. `>=` rather than `==`
+          // because each collection run confirms another quest for this
+          // account, so the total grows; the multiple of ten is what proves
+          // the award is per quest rather than per call.
+          const data = res.getBody().data;
+          expect(data.xp).to.be.at.least(10);
+          expect(data.xp % 10).to.equal(0);
+        });
+        test("the level is the highest threshold the XP reaches", function () {
+          // The table itself is asserted in the unit tests; here the invariant
+          // is the one a client relies on: the reported level sits on the
+          // threshold at or below the XP total, and the next one is above it.
+          // `>=` rather than an exact level because each run adds XP, so a
+          // later run legitimately reports a higher level.
+          const data = res.getBody().data;
+          const thresholds = data.level_thresholds;
+          expect(data.xp).to.be.at.least(thresholds.current_level_min_xp);
+          if (thresholds.next_level_min_xp !== null) {
+            expect(thresholds.next_level_min_xp).to.be.above(data.xp);
+          }
+        });
+        test("the trust score is reproducible from its own components", function () {
+          // R-13: every exposed score can be recomputed from the exposed
+          // inputs. A score that cannot be is a number nobody can defend.
+          const data = res.getBody().data;
+          const c = data.trust_score_components;
+          const recomputed =
+            Number(c.rating_percentage) * Number(c.rating_weight) +
+            Number(c.completion_rate) * Number(c.completion_weight);
+          expect(Number(data.trust_score)).to.be.closeTo(recomputed, 0.005);
+        });
+        test("a 5-star rating and a clean record scores 100", function () {
+          // Every quest this account has worked was paid and rated 5 by this
+          // collection, so both inputs are at maximum whatever the run count.
+          const data = res.getBody().data;
+          expect(data.completed_quests).to.be.at.least(1);
+          expect(data.cancelled_after_approval).to.equal(0);
+          expect(data.completion_rate).to.equal("100.00");
+          expect(data.trust_score).to.equal("100.00");
+        });
+        test("the xp history names the quest that earned it", function () {
+          const history = res.getBody().data.xp_history;
+          expect(history.results[0].reason).to.equal("quest_paid");
+          expect(history.results[0].quest_id).to.equal(bru.getVar("questId"));
+        });
+
+docs: |-
+  The caller's XP, level and Trust Score (`GET /api/gamification/me/`).
+
+  **Every number here is derived, not stored.** `xp` is the sum of the account's
+  XP events, `level` is the highest configured threshold that sum reaches, and
+  `trust_score` is arithmetic over paid quests, cancelled assignments and
+  received ratings. `trust_score_components` carries the exact inputs and the
+  formula string so the score can be recomputed rather than trusted.
+
+  The formula: `round_half_up(rating_percentage * 0.6 + completion_rate * 0.4, 2)`.
+  The rating is normalised to a percentage first — a raw 1-5 value times 0.6
+  added to a 0-100 rate would cap the score at 43, which is not a number anyone
+  can read.
+
+  `badges` is empty: no badge catalogue exists in this build, and an empty list is
+  the truthful answer rather than a placeholder award.
+
+  `xp_history` returns the 20 most recent awards with `has_more`; it has no cursor
+  because cursor pagination is not built here.
+
+  Expected: 200.
+
+settings:
+  encodeUrl: true
+  timeout: 0
+  followRedirects: true
+  maxRedirects: 5
+  forwardAuthorizationHeader: false

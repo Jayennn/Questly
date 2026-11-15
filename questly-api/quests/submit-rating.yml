@@ -1,0 +1,80 @@
+info:
+  name: Submit Rating
+  type: http
+  seq: 16
+
+http:
+  method: POST
+  url: "{{baseUrl}}/api/quests/{{questId}}/rating/"
+  auth:
+    type: bearer
+    token: "{{verifiedAccessToken}}"
+  body:
+    type: json
+    data: |-
+      {
+        "score": 5,
+        "review": "Delivered on time and kept me updated."
+      }
+
+runtime:
+  scripts:
+    - type: tests
+      code: |-
+        test("returns 201", function () {
+          expect(res.getStatus()).to.equal(201);
+        });
+        test("the rating is recorded with its score and review", function () {
+          const rating = res.getBody().data.rating;
+          expect(rating.score).to.equal(5);
+          expect(rating.review).to.be.a("string");
+        });
+        test("the reviewee is the adventurer, never chosen by the caller", function () {
+          // The body names no reviewee: it is derived from who is calling.
+          const reviewee = res.getBody().data.reviewee;
+          expect(reviewee.id).to.equal(bru.getVar("applicantTwoId"));
+        });
+        test("the response reports the trust score before and after", function () {
+          const reviewee = res.getBody().data.reviewee;
+          expect(reviewee.trust_score_before).to.be.a("string");
+          expect(reviewee.trust_score_after).to.be.a("string");
+          // 5/5 = 100% rating, one completed quest = 100% completion:
+          // 100 * 0.6 + 100 * 0.4.
+          expect(reviewee.trust_score_after).to.equal("100.00");
+        });
+        test("the window is reported as submitted", function () {
+          expect(res.getBody().data.window.rating_submitted).to.equal(true);
+        });
+
+docs: |-
+  Rate the counterparty on a paid quest (`POST /api/quests/{id}/rating/`).
+
+  **The reviewee is implied, not supplied.** If the caller is the Quest Giver the
+  reviewee is the Adventurer, and the reverse. A client that could name a
+  reviewee could rate a stranger, so the field does not exist.
+
+  One rating per reviewer per quest, immutable once submitted: a second call
+  answers `409` rather than editing the first.
+
+  The window closes `RATING_WINDOW_DAYS` (3) after `paid_at`, and a closed window
+  answers `410` rather than deleting anything — "this participant never rated" is
+  worth keeping.
+
+  Errors: 400 score outside 1-5 or not an integer, or a review over 500
+  characters; 401 unauthenticated; 403 the quest is not `paid`; 404 no such quest,
+  or the caller is not a participant; 409 already rated; 410 the window closed.
+
+  Note one deliberate deviation: E-37's table lists `403` for a non-participant,
+  which contradicts the contract's own §3.6.3 ("a private resource answers 404").
+  This build answers `404`, so a stranger cannot confirm that a quest exists,
+  who worked it, or that it was paid.
+
+  Expected: 201 with the rating, the reviewee's before/after Trust Score, and the
+  window.
+
+settings:
+  encodeUrl: true
+  timeout: 0
+  followRedirects: true
+  maxRedirects: 5
+  forwardAuthorizationHeader: false

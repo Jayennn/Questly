@@ -1,4 +1,9 @@
-import type { QuestCategory, QuestStatus } from "./types";
+import type {
+  AccountStatus,
+  QuestCategory,
+  QuestStatus,
+  VerificationStatus,
+} from "./types";
 
 /**
  * Display formatting for quest data.
@@ -33,6 +38,27 @@ export const STATUS_LABELS: Record<QuestStatus, string> = {
   paid: "Paid",
   cancelled: "Cancelled",
   expired: "Expired",
+};
+
+/**
+ * Account standing and verification state, as a person reads them.
+ *
+ * The API returns snake_case enum values; a badge that renders `pending_review`
+ * raw is showing an implementation detail. `pending_review` is spelled out
+ * rather than shortened to "Pending" because the submission row has its own
+ * `pending`, and the two mean different things.
+ */
+export const VERIFICATION_LABELS: Record<VerificationStatus, string> = {
+  verified: "Verified",
+  pending_review: "Pending review",
+  unverified: "Not verified",
+  rejected: "Rejected",
+};
+
+export const ACCOUNT_LABELS: Record<AccountStatus, string> = {
+  active: "Active",
+  suspended: "Suspended",
+  banned: "Banned",
 };
 
 /** Whole rupiah with Indonesian separators: 50000 -> "Rp 50.000". */

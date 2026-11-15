@@ -1,0 +1,19 @@
+# Questly scheduled jobs — the cron alternative to deploy/systemd/.
+#
+# Install with:  sudo cp deploy/cron/questly.cron /etc/cron.d/questly
+# The user field is required in /etc/cron.d files; adjust it to the account that
+# owns the virtualenv.
+#
+# The intervals mirror SWEEP_INTERVAL_MINUTES (5) and RECONCILE_INTERVAL_MINUTES
+# (30) in backend/config/settings.py. A test asserts the two agree.
+
+SHELL=/bin/sh
+PATH=/usr/local/bin:/usr/bin:/bin
+
+# Every 5 minutes: the internal transitions. Cheap and idempotent, so a run with
+# nothing due costs a few queries.
+*/5 * * * * questly  cd /srv/questly/backend && .venv/bin/python manage.py sweep
+
+# Every 30 minutes: the gateway reconciliation. Slower on purpose — each run makes
+# outbound calls, and a gateway outage must not delay a quest from expiring.
+*/30 * * * * questly  cd /srv/questly/backend && .venv/bin/python manage.py reconcile_top_ups && .venv/bin/python manage.py reconcile_withdrawals

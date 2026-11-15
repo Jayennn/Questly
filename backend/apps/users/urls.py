@@ -25,9 +25,37 @@ urlpatterns = [
         name="admin-verification-queue",
     ),
     path(
+        "admin/verifications/<uuid:submission_id>/claim/",
+        views.claim_verification,
+        name="admin-verification-claim",
+    ),
+    path(
+        "admin/verifications/<uuid:submission_id>/",
+        views.verification_detail,
+        name="admin-verification-detail",
+    ),
+    path(
         "admin/verifications/<uuid:submission_id>/approve/",
         views.approve_verification,
         name="admin-verification-approve",
+    ),
+    # Sanctions. Each is its own endpoint rather than one "set account_status",
+    # because a suspension, a ban and a lift are three decisions with three
+    # different consequences for the account's quests and escrow.
+    path(
+        "admin/users/<uuid:user_id>/suspend/",
+        views.suspend_user,
+        name="admin-user-suspend",
+    ),
+    path(
+        "admin/users/<uuid:user_id>/ban/",
+        views.ban_user,
+        name="admin-user-ban",
+    ),
+    path(
+        "admin/users/<uuid:user_id>/sanction/lift/",
+        views.lift_sanction,
+        name="admin-user-sanction-lift",
     ),
     path(
         "admin/verifications/<uuid:submission_id>/reject/",

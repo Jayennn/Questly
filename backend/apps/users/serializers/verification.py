@@ -6,19 +6,29 @@ returns the identity number back — a reviewer reads it to compare against the
 document, and nothing else needs to echo a national ID.
 """
 
+from django.utils import timezone
 from rest_framework import serializers
 
 from apps.users.models import VerificationSubmission
 
 
 class VerificationSubmitSerializer(serializers.Serializer):
-    """The account's own claim about who they are.
+    """The account's own claim about who they are, and the document to prove it.
 
     `legal_name` is the name on the identity document, which is why it is a
     separate field from `username`: the name that must match a bank account is
     not the name a user picked for themselves.
+
+    **Divergence from E-05**, which takes only `document_type` and `file`. This
+    build also asks for `legal_name` and `id_number`, because a document alone
+    gives the reviewer nothing to compare against and the withdrawal rule needs a
+    stored legal name. The two extra fields are what make the reviewer's
+    `name_matches_document` assertion possible at all.
     """
 
+    document_type = serializers.CharField(
+        help_text="`ktp` is the only accepted value.",
+    )
     legal_name = serializers.CharField(
         min_length=3,
         max_length=150,
@@ -32,6 +42,14 @@ class VerificationSubmitSerializer(serializers.Serializer):
         },
         help_text="16-digit national identity number (NIK).",
     )
+
+    def validate_document_type(self, value: str) -> str:
+        if value != "ktp":
+            # Its own message rather than a generic invalid choice: the contract
+            # names `UNSUPPORTED_DOCUMENT_TYPE` for exactly this, and "ktp is the
+            # only accepted value" is what the account holder needs to read.
+            raise serializers.ValidationError("Only 'ktp' is accepted in this build.")
+        return value
 
 
 class VerificationSubmissionSerializer(serializers.ModelSerializer):
@@ -51,8 +69,12 @@ class VerificationSubmissionSerializer(serializers.ModelSerializer):
             "id",
             "legal_name",
             "id_number",
+            "document_type",
+            "document_state",
             "status",
             "rejection_reason",
+            "name_matches_document",
+            "retention_until",
             "submitted_at",
             "reviewed_at",
             "reviewed_by",
@@ -89,11 +111,32 @@ class VerificationReviewSerializer(serializers.ModelSerializer):
             "current_verification_status",
             "legal_name",
             "id_number",
+            "document_type",
+            "document_state",
             "status",
             "rejection_reason",
+            "name_matches_document",
+            "retention_until",
             "submitted_at",
             "reviewed_at",
         ]
+
+
+class VerificationDecisionSerializer(serializers.Serializer):
+    """What a reviewer asserts when they decide.
+
+    `name_matches_document` is required rather than defaulted: an approval that
+    did not record the comparison would leave the withdrawal's name-match rule
+    resting on nothing, and a default would make "I checked" and "I did not
+    notice the field" indistinguishable in the audit trail.
+    """
+
+    name_matches_document = serializers.BooleanField(
+        help_text=(
+            "Whether the legal name matches the name on the identity document. "
+            "Must be true to approve."
+        ),
+    )
 
 
 class VerificationRejectSerializer(serializers.Serializer):
@@ -110,6 +153,48 @@ class VerificationRejectSerializer(serializers.Serializer):
         trim_whitespace=True,
         help_text="What was wrong, in words the account holder can act on.",
     )
+
+
+def queue_payload(submission: VerificationSubmission) -> dict[str, object]:
+    """One row of the review queue.
+
+    Deliberately without the identity number: the queue is a list, and a listing
+    that carries national IDs can be scraped in one request. The number is in
+    `reviewer_payload`, which only the claiming Admin's detail read returns.
+    """
+    claim = getattr(submission, "claim", None)
+    live = claim is not None and claim.expires_at > timezone.now()
+
+    return {
+        "id": str(submission.id),
+        "status": submission.status,
+        "document_type": submission.document_type,
+        "document_state": submission.document_state,
+        "submitted_at": submission.submitted_at.isoformat(),
+        "claimed_by": (
+            {"id": str(claim.admin.id), "username": claim.admin.username}
+            if live and claim is not None
+            else None
+        ),
+        "claimed_at": (
+            claim.claimed_at.isoformat() if live and claim is not None else None
+        ),
+        "claim_expires_at": (
+            claim.expires_at.isoformat() if live and claim is not None else None
+        ),
+        "user": {
+            "id": str(submission.user.id),
+            "username": submission.user.username,
+            "email": submission.user.email,
+            "account_status": submission.user.account_status,
+            "verification_status": submission.user.verification_status,
+            "previous_submissions": (
+                VerificationSubmission.objects.filter(user=submission.user)
+                .exclude(id=submission.id)
+                .count()
+            ),
+        },
+    }
 
 
 def reviewer_payload(submission: VerificationSubmission) -> dict[str, object]:

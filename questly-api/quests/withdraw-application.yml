@@ -1,0 +1,76 @@
+info:
+  name: Withdraw Application
+  type: http
+  seq: 23
+
+http:
+  method: POST
+  url: "{{baseUrl}}/api/quests/{{withdrawQuestId}}/application/cancel/"
+  auth:
+    type: bearer
+    token: "{{applicantOneToken}}"
+  body:
+    type: json
+    data: |-
+      {
+        "reason": "An emergency came up."
+      }
+
+runtime:
+  scripts:
+    - type: tests
+      code: |-
+        test("returns 200", function () {
+          expect(res.getStatus()).to.equal(200);
+        });
+        test("the assignment is withdrawn and the quest reopens", function () {
+          const data = res.getBody().data;
+          expect(data.application.status).to.equal("withdrawn");
+          expect(data.quest.status).to.equal("open");
+          expect(data.quest.reopened).to.equal(true);
+        });
+        test("the withdrawal counts against the completion rate", function () {
+          // Recomputed from rows, not decremented: the withdrawal is now the
+          // only attempt in the denominator, so the rate is 0.
+          const gamification = res.getBody().data.gamification;
+          expect(gamification.completion_rate).to.equal("0.00");
+          expect(gamification.trust_score).to.be.a("string");
+        });
+
+docs: |-
+  Give up an assignment (`POST /api/quests/{id}/application/cancel/`). The
+  Adventurer of the current assignment only — **not** the Quest Giver, who has
+  `/cancel/` for calling the whole quest off.
+
+  The quest reopens so the Quest Giver can re-offer the work, and the escrow hold
+  stays `held`: the hold belongs to the quest, not to the assignment, so the next
+  Adventurer inherits it and nobody is asked to fund the same quest twice.
+
+  The withdrawal counts against the Adventurer's completion rate, which is the
+  only thing that makes accepting a quest mean anything. Trust Score is
+  recomputed from stored events rather than decremented.
+
+  No conversation block in the response: chat does not exist in this build, so
+  there is nothing to close. Precise location is revoked implicitly, because it
+  is only served while the quest is `accepted` or `in_progress`.
+
+  If the quest deadline has already passed this answers `409` and does nothing —
+  expiry is the deadline sweep's transition, and performing it here would mean a
+  refused request that had already moved money.
+
+  Errors: 400 reason over 300 characters; 401 unauthenticated; 404 no such quest,
+  or the caller is not the assigned Adventurer; 409 the quest is not `accepted`
+  or `in_progress`, or its deadline has passed.
+
+  It runs against its own quest — published, applied to and approved by the
+  three `setup` requests above — because the main flow's quest is `paid` by this
+  point and a paid quest cannot be withdrawn from.
+
+  Expected: 200 with the quest reopened and the application withdrawn.
+
+settings:
+  encodeUrl: true
+  timeout: 0
+  followRedirects: true
+  maxRedirects: 5
+  forwardAuthorizationHeader: false

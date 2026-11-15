@@ -23,7 +23,11 @@ export interface User {
 }
 
 export type AccountStatus = "active" | "suspended" | "banned";
-export type VerificationStatus = "verified" | "pending" | "unverified" | "rejected";
+export type VerificationStatus =
+  | "verified"
+  | "pending_review"
+  | "unverified"
+  | "rejected";
 
 export interface TokenPair {
   access: string;
@@ -174,6 +178,39 @@ export interface TopUp {
   payment_method: string | null;
   payment_channel: string | null;
   created_at: string;
+}
+
+/** One attempt to take money out of a wallet. Mirrors the backend's `Withdrawal`. */
+export type WithdrawalStatus =
+  | "processing"
+  | "succeeded"
+  | "failed"
+  | "reversed";
+
+export interface Withdrawal {
+  id: string;
+  amount: string;
+  /** Charged on top of `amount` and refunded when the payout does not happen. */
+  fee: string;
+  /** `amount` plus `fee`: what the reserve takes out of the balance. */
+  total_debited: string;
+  status: WithdrawalStatus;
+  provider: string;
+  bank_code: string;
+  /** Masked to the last four digits by the server, not by this client. */
+  account_number: string;
+  account_holder_name: string;
+  failure_code: string | null;
+  settled_at: string | null;
+  created_at: string;
+  /**
+   * Whether `…/simulate/` exists for this row.
+   *
+   * True only in test mode, where the sandbox account has no domestic payout
+   * channel and a real payout cannot complete. Live mode answers 404 there, so
+   * the screen offers the button only when the server says it is there.
+   */
+  simulatable: boolean;
 }
 
 export interface Wallet {

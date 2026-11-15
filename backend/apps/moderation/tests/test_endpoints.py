@@ -1,0 +1,293 @@
+"""The HTTP surface of reports and Admin moderation.
+
+The service tests prove the rules; these prove the routes, the status codes, and
+that a non-Admin is refused by every one of them. A permission that exists on the
+service but not on the route is a permission nobody has.
+"""
+
+import uuid
+from typing import cast
+
+from django.http import HttpResponse
+from rest_framework.test import APIClient
+
+from apps.audit.models import AuditAction, AuditLog
+from apps.moderation.models import Report
+from apps.quests.enums import QuestStatus
+from apps.quests.tests.helpers import QuestApiMixin, fund, make_quest, make_user
+from apps.users.enums import Role
+from apps.wallet.services import hold_for_quest
+
+REASON = "This quest asks for payment outside the platform."
+DELETE_REASON = "The description solicits off-platform payment."
+
+
+def make_admin():
+    admin = make_user()
+    admin.role = Role.ADMIN
+    admin.save(update_fields=["role"])
+    return admin
+
+
+class ReportEndpointTests(QuestApiMixin):
+    def setUp(self) -> None:
+        self.api = APIClient()
+        self.reporter = make_user()
+        self.quest = make_quest(make_user())
+
+    def report(self, body=None):
+        payload = {
+            "target_type": "quest",
+            "target_id": str(self.quest.id),
+            "category": "fraud",
+            "reason": REASON,
+        }
+        payload.update(body or {})
+        return self.post("/api/reports/", payload)
+
+    def test_authentication_is_required(self) -> None:
+        self.assertEqual(self.report().status_code, 401)
+
+    def test_a_report_is_created(self) -> None:
+        self.authenticate(self.reporter)
+
+        response = self.report()
+
+        self.assertEqual(response.status_code, 201)
+        data = self.body(response)["data"]
+        self.assertEqual(data["report"]["status"], "open")
+        self.assertEqual(data["report"]["target_id"], str(self.quest.id))
+        # The reporter is not echoed back: they know it is theirs, and the field
+        # exists for Admin reads only.
+        self.assertNotIn("reporter", data["report"])
+
+    def test_a_duplicate_is_a_conflict(self) -> None:
+        self.authenticate(self.reporter)
+        self.report()
+
+        self.assertEqual(self.report().status_code, 409)
+
+    def test_a_short_reason_is_a_validation_error(self) -> None:
+        self.authenticate(self.reporter)
+
+        response = self.report({"reason": "bad"})
+
+        self.assertEqual(response.status_code, 400)
+        self.assertIn("reason", self.body(response)["errors"])
+
+    def test_an_invisible_target_is_not_found(self) -> None:
+        hidden = make_quest(make_user(), status=QuestStatus.APPLIED)
+        self.authenticate(self.reporter)
+
+        response = self.report({"target_id": str(hidden.id)})
+
+        self.assertEqual(response.status_code, 404)
+
+
+class ReportAdminEndpointTests(QuestApiMixin):
+    def setUp(self) -> None:
+        self.api = APIClient()
+        self.admin = make_admin()
+        self.reporter = make_user()
+        self.quest = make_quest(make_user())
+        self.authenticate(self.reporter)
+        self.post(
+            "/api/reports/",
+            {
+                "target_type": "quest",
+                "target_id": str(self.quest.id),
+                "category": "fraud",
+                "reason": REASON,
+            },
+        )
+        self.report_id = Report.objects.get().id
+
+    def test_every_admin_route_refuses_an_ordinary_account(self) -> None:
+        self.authenticate(self.reporter)
+
+        for path in (
+            "/api/admin/reports/",
+            f"/api/admin/reports/{self.report_id}/",
+            "/api/admin/quests/reported/",
+            f"/api/admin/quests/{self.quest.id}/",
+            "/api/admin/users/reported/",
+            f"/api/admin/users/{self.reporter.id}/moderation/",
+        ):
+            with self.subTest(path=path):
+                self.assertEqual(self.get(path).status_code, 403)
+
+    def test_the_queue_lists_the_report_with_counts(self) -> None:
+        self.authenticate(self.admin)
+
+        response = self.get("/api/admin/reports/")
+
+        self.assertEqual(response.status_code, 200)
+        data = self.body(response)["data"]
+        self.assertEqual(data["count"], 1)
+        self.assertEqual(data["status_counts"]["open"], 1)
+        self.assertEqual(data["results"][0]["reporter"]["id"], str(self.reporter.id))
+
+    def test_the_detail_carries_the_reporter_history(self) -> None:
+        self.authenticate(self.admin)
+
+        data = self.body(self.get(f"/api/admin/reports/{self.report_id}/"))["data"]
+
+        self.assertEqual(data["reporter"]["reports_submitted"], 1)
+        self.assertEqual(data["reporter"]["reports_upheld"], 0)
+
+    def test_a_report_can_be_forwarded_with_the_link_back(self) -> None:
+        self.authenticate(self.admin)
+
+        response = self.post(
+            f"/api/admin/reports/{self.report_id}/forward/",
+            {"destination": "quest_moderation"},
+        )
+
+        self.assertEqual(response.status_code, 200)
+        data = self.body(response)["data"]
+        self.assertEqual(data["report"]["status"], "forwarded")
+        self.assertEqual(
+            data["next_action"]["resource"],
+            f"/api/admin/quests/{self.quest.id}",
+        )
+        self.assertEqual(data["next_action"]["required_report_id"], str(self.report_id))
+
+    def test_a_report_can_be_rejected(self) -> None:
+        self.authenticate(self.admin)
+
+        response = self.post(
+            f"/api/admin/reports/{self.report_id}/reject/",
+            {"reason": "The quest is legitimate; no violation here."},
+        )
+
+        self.assertEqual(response.status_code, 200)
+        self.assertEqual(self.body(response)["data"]["report"]["status"], "rejected")
+
+    def test_an_unknown_report_is_not_found(self) -> None:
+        self.authenticate(self.admin)
+
+        self.assertEqual(
+            self.get(f"/api/admin/reports/{uuid.uuid4()}/").status_code, 404
+        )
+
+
+class QuestModerationEndpointTests(QuestApiMixin):
+    def setUp(self) -> None:
+        self.api = APIClient()
+        self.admin = make_admin()
+        self.giver = make_user()
+        fund(self.giver)
+        self.quest = make_quest(self.giver)
+        hold_for_quest(self.giver, self.quest)
+
+    def test_the_detail_hides_the_precise_point(self) -> None:
+        self.authenticate(self.admin)
+
+        data = self.body(self.get(f"/api/admin/quests/{self.quest.id}/"))["data"]
+
+        self.assertEqual(data["location"]["precision"], "fuzzy")
+        self.assertNotIn("point", data["location"])
+        self.assertTrue(data["deletable"])
+
+    def test_a_delete_soft_deletes_and_refunds(self) -> None:
+        self.authenticate(self.admin)
+
+        response = cast(
+            HttpResponse,
+            self.api.delete(
+                f"/api/admin/quests/{self.quest.id}/",
+                {"reason": DELETE_REASON},
+                format="json",
+            ),
+        )
+
+        self.assertEqual(response.status_code, 200)
+        data = self.body(response)["data"]
+        self.assertTrue(data["quest"]["deleted"])
+        self.assertEqual(data["escrow"]["status"], "refunded")
+
+    def test_the_quest_is_gone_from_the_normal_read(self) -> None:
+        self.authenticate(self.admin)
+        cast(
+            HttpResponse,
+            self.api.delete(
+                f"/api/admin/quests/{self.quest.id}/",
+                {"reason": DELETE_REASON},
+                format="json",
+            ),
+        )
+
+        self.authenticate(self.giver)
+        self.assertEqual(self.get(f"/api/quests/{self.quest.id}/").status_code, 404)
+
+    def test_a_paid_quest_is_a_conflict_and_the_refusal_is_audited(self) -> None:
+        paid = make_quest(self.giver, status=QuestStatus.PAID)
+        hold_for_quest(self.giver, paid)
+        self.authenticate(self.admin)
+
+        response = cast(
+            HttpResponse,
+            self.api.delete(
+                f"/api/admin/quests/{paid.id}/",
+                {"reason": DELETE_REASON},
+                format="json",
+            ),
+        )
+
+        self.assertEqual(response.status_code, 409)
+        self.assertTrue(
+            AuditLog.objects.filter(
+                action=AuditAction.QUEST_DELETE_REFUSED, object_id=paid.id
+            ).exists()
+        )
+
+    def test_an_unknown_quest_is_not_found(self) -> None:
+        self.authenticate(self.admin)
+
+        self.assertEqual(
+            self.get(f"/api/admin/quests/{uuid.uuid4()}/").status_code, 404
+        )
+
+
+class ReportedUserEndpointTests(QuestApiMixin):
+    def setUp(self) -> None:
+        self.api = APIClient()
+        self.admin = make_admin()
+        self.target = make_user()
+        self.authenticate(make_user())
+        self.post(
+            "/api/reports/",
+            {
+                "target_type": "user",
+                "target_id": str(self.target.id),
+                "category": "harassment",
+                "reason": "Sent abusive messages after the quest ended.",
+            },
+        )
+
+    def test_the_queue_lists_the_account(self) -> None:
+        self.authenticate(self.admin)
+
+        data = self.body(self.get("/api/admin/users/reported/"))["data"]
+
+        self.assertEqual(data["count"], 1)
+        self.assertEqual(data["results"][0]["user"]["id"], str(self.target.id))
+
+    def test_the_detail_carries_identity_and_totals(self) -> None:
+        self.authenticate(self.admin)
+
+        data = self.body(self.get(f"/api/admin/users/{self.target.id}/moderation/"))[
+            "data"
+        ]
+
+        self.assertEqual(data["user"]["email"], self.target.email)
+        self.assertEqual(data["activity"]["reports_received"], 1)
+        self.assertIn("available_balance", data["wallet"])
+
+    def test_an_unknown_user_is_not_found(self) -> None:
+        self.authenticate(self.admin)
+
+        self.assertEqual(
+            self.get(f"/api/admin/users/{uuid.uuid4()}/moderation/").status_code,
+            404,
+        )

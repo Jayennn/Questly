@@ -1,0 +1,61 @@
+info:
+  name: Admin Report Queue
+  type: http
+  seq: 4
+
+http:
+  method: GET
+  url: "{{baseUrl}}/api/admin/reports/"
+  auth:
+    type: bearer
+    token: "{{adminAccessToken}}"
+
+runtime:
+  scripts:
+    - type: tests
+      code: |-
+        test("returns 200", function () {
+          expect(res.getStatus()).to.equal(200);
+        });
+        test("both reports from this run are queued", function () {
+          const data = res.getBody().data;
+          const ids = data.results.map((row) => row.id);
+          expect(ids).to.include(bru.getVar("questReportId"));
+          expect(ids).to.include(bru.getVar("userReportId"));
+        });
+        test("the status counts cover every status", function () {
+          // The dashboard tabs each need their own number without another call,
+          // which is why the counts ignore the status filter the page asked for.
+          const counts = res.getBody().data.status_counts;
+          expect(counts).to.have.all.keys("open", "forwarded", "resolved", "rejected");
+          expect(counts.open).to.be.at.least(2);
+        });
+        test("the reporter is named on an Admin read", function () {
+          expect(res.getBody().data.results[0].reporter.id).to.be.a("string");
+        });
+
+docs: |-
+  The report queue (`GET /api/admin/reports/`). **Admin only.**
+
+  | Param | Default | Rules |
+  |---|---|---|
+  | `status` | `open` | `open`, `forwarded`, `resolved`, `rejected`; comma separated |
+  | `category` | all | the six report categories |
+  | `target_type` | all | `quest`, `user`, `message` |
+  | `created_from`, `created_to` | — | inclusive ISO 8601 bounds |
+  | `sort` | `created_at` | `created_at` (oldest first) or `-created_at` |
+  | `page`, `page_size` | 1, 50 | page-number pagination |
+
+  `status_counts` is computed over the same filters **except** `status` and
+  `page`, so each dashboard tab can show its own badge without four more calls.
+
+  Errors: 401; 403 not an Admin.
+
+  Expected: 200.
+
+settings:
+  encodeUrl: true
+  timeout: 0
+  followRedirects: true
+  maxRedirects: 5
+  forwardAuthorizationHeader: false

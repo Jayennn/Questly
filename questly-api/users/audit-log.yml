@@ -1,0 +1,70 @@
+info:
+  name: Audit Log
+  type: http
+  seq: 19
+
+http:
+  method: GET
+  url: "{{baseUrl}}/api/admin/audit-logs/?action=user_suspended"
+  auth:
+    type: bearer
+    token: "{{adminAccessToken}}"
+
+runtime:
+  scripts:
+    - type: tests
+      code: |-
+        test("returns 200", function () {
+          expect(res.getStatus()).to.equal(200);
+        });
+        test("the suspension from this run is here", function () {
+          const data = res.getBody().data;
+          expect(data.count).to.be.at.least(1);
+          expect(data.results[0].action).to.equal("user_suspended");
+        });
+        test("the entry names the acting admin", function () {
+          const row = res.getBody().data.results[0];
+          expect(row.actor.id).to.be.a("string");
+          expect(row.actor.username).to.be.a("string");
+        });
+        test("the entry carries the reason it was given", function () {
+          expect(res.getBody().data.results[0].metadata.reason).to.be.a("string");
+        });
+        test("the page envelope is complete", function () {
+          const data = res.getBody().data;
+          expect(data.page).to.equal(1);
+          expect(data.page_size).to.be.a("number");
+          expect(data.total_pages).to.be.a("number");
+        });
+
+docs: |-
+  Read the audit log (`GET /api/admin/audit-logs/`). **Admin only.**
+
+  Append-only: no endpoint updates or deletes an entry, including Admin ones. That
+  is the property that makes the log worth reading.
+
+  | Param | Meaning |
+  |---|---|
+  | `actor_id` | the Admin or system account that acted |
+  | `action` | any `audit_action` value |
+  | `object_type` | `quest`, `user`, `user_verification`, `report`, `payment_transaction`, `withdrawal`, `ledger_transaction`, `message` |
+  | `object_id` | one object's full history |
+  | `page`, `page_size` | default 1, 50; capped at 200 |
+
+  An unknown `action` or `object_type` answers `400` rather than an empty list: a
+  filter that silently matches nothing hides the fact that the event the caller
+  asked for does not exist.
+
+  Events written by a sweep have no human actor; those rows name `system` in the
+  `actor` block rather than leaving it blank.
+
+  Errors: 400 unknown filter value or malformed UUID; 401; 403 not an Admin.
+
+  Expected: 200 with the page envelope.
+
+settings:
+  encodeUrl: true
+  timeout: 0
+  followRedirects: true
+  maxRedirects: 5
+  forwardAuthorizationHeader: false

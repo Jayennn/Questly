@@ -5,6 +5,7 @@ from apps.wallet import views
 urlpatterns = [
     path("wallet/", views.index, name="wallet"),
     path("wallet/transactions/", views.transactions, name="wallet-statement"),
+    # Top-ups
     path("wallet/top-ups/", views.create_top_up, name="wallet-top-up-create"),
     # Before the detail route in reading order, though the UUID converter would
     # not match "webhook" either way: a reader should not have to know that.
@@ -22,5 +23,26 @@ urlpatterns = [
         "wallet/top-ups/<uuid:top_up_id>/simulate/",
         views.simulate_top_up,
         name="wallet-top-up-simulate",
+    ),
+    # Withdrawals
+    path(
+        "wallet/withdrawals/",
+        views.create_withdrawal,
+        name="wallet-withdrawal-create",
+    ),
+    path(
+        "wallet/withdrawals/webhook/",
+        views.withdrawal_webhook,
+        name="wallet-withdrawal-webhook",
+    ),
+    path(
+        "wallet/withdrawals/<uuid:withdrawal_id>/",
+        views.withdrawal_detail,
+        name="wallet-withdrawal-detail",
+    ),
+    path(
+        "wallet/withdrawals/<uuid:withdrawal_id>/simulate/",
+        views.simulate_withdrawal,
+        name="wallet-withdrawal-simulate",
     ),
 ]

@@ -1,0 +1,80 @@
+info:
+  name: Create Report
+  type: http
+  seq: 2
+
+http:
+  method: POST
+  url: "{{baseUrl}}/api/reports/"
+  auth:
+    type: bearer
+    token: "{{secondAccessToken}}"
+  body:
+    type: json
+    data: |-
+      {
+        "target_type": "quest",
+        "target_id": "{{reportableQuestId}}",
+        "category": "fraud",
+        "reason": "The description asks for payment outside the platform."
+      }
+
+runtime:
+  scripts:
+    - type: tests
+      code: |-
+        test("returns 201", function () {
+          expect(res.getStatus()).to.equal(201);
+        });
+        test("the report is open and names the quest", function () {
+          const report = res.getBody().data.report;
+          expect(report.status).to.equal("open");
+          expect(report.target_type).to.equal("quest");
+          expect(report.target_id).to.equal(bru.getVar("reportableQuestId"));
+        });
+        test("the reporter is not echoed back", function () {
+          // The field exists for Admin reads; the reporter already knows it is
+          // theirs, and a response carrying it invites a client to display it.
+          expect(res.getBody().data.report).to.not.have.property("reporter");
+        });
+        test("the report id was captured", function () {
+          const id = res.getBody().data.report.id;
+          bru.setVar("questReportId", id);
+          expect(id).to.be.a("string");
+        });
+
+docs: |-
+  File a report (`POST /api/reports/`). Any authenticated account, at any
+  standing — a suspended account may still report, because the endpoint is not a
+  transaction.
+
+  **A target may only be reported by someone who could already see it.** A quest
+  is visible when it is `open`, or the caller owns it, or the caller applied. A
+  target the caller cannot see answers `404`, not `403`: the report form must not
+  become a way to confirm whether an arbitrary UUID exists.
+
+  `target_type` accepts `message`, and a message target answers `404` in this
+  build because chat does not exist. The value is accepted rather than rejected as
+  an invalid enum, because the contract defines it and a client sending it is not
+  wrong about the vocabulary.
+
+  One live report per reporter per target: a second tap answers `409` while the
+  first is `open` or `forwarded`. A report that was resolved does not block
+  reporting the same thing again if it recurs.
+
+  The reported party is **not** notified, and no audit entry is written: informing
+  a suspect would defeat the purpose, and the audit trail starts when an Admin
+  acts.
+
+  Errors: 400 a bad field or an unknown category; 401; 403 reporting yourself;
+  404 an invisible or nonexistent target; 409 a duplicate live report; 429 ten a
+  day.
+
+  Expected: 201.
+
+settings:
+  encodeUrl: true
+  timeout: 0
+  followRedirects: true
+  maxRedirects: 5
+  forwardAuthorizationHeader: false

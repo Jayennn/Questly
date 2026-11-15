@@ -19,6 +19,8 @@ from apps.quests import services
 from apps.quests.enums import QuestStatus
 from apps.quests.serializers import (
     application_payload,
+    confirmation_deadline,
+    money,
     quest_payload,
 )
 from config.errors import ServiceError
@@ -276,6 +278,10 @@ def complete(request: Request, quest_id: uuid.UUID) -> Response:
     There is no evidence upload in this build: the contract reaches `completed`
     through a moderated photo, and neither private storage nor image moderation
     exists yet. The Adventurer states the work is done instead.
+
+    The response carries `confirmation_deadline` beside the quest, so a client
+    learns when the platform will confirm on the Quest Giver's behalf without a
+    second read or a hard-coded 24 hours.
     """
     try:
         result = services.complete_work(request.user, quest_id)
@@ -289,7 +295,8 @@ def complete(request: Request, quest_id: uuid.UUID) -> Response:
                 "id": str(result.quest.id),
                 "status": result.quest.status,
                 "completed_at": _isoformat(result.quest.completed_at),
-            }
+            },
+            "confirmation_deadline": confirmation_deadline(result.quest),
         },
     )
 
@@ -297,12 +304,20 @@ def complete(request: Request, quest_id: uuid.UUID) -> Response:
 @api_view(["POST"])
 @permission_classes([IsAuthenticated])
 def confirm(request: Request, quest_id: uuid.UUID) -> Response:
-    """Accept the completed work and close the quest."""
+    """Accept the completed work, release escrow, and award XP.
+
+    The response carries what moved, not just the status: a client that had to
+    make three more calls to learn the payout split and whether the Adventurer
+    levelled up would show the Quest Giver a quest that silently became `paid`
+    with no explanation of what it cost.
+    """
     try:
         result = services.confirm_completion(request.user, quest_id)
     except ServiceError as exc:
         return serviceErrorResponse(exc)
 
+    release = result.payout
+    state = result.gamification
     return successResponse(
         message="Quest confirmed",
         data={
@@ -310,7 +325,19 @@ def confirm(request: Request, quest_id: uuid.UUID) -> Response:
                 "id": str(result.quest.id),
                 "status": result.quest.status,
                 "paid_at": _isoformat(result.quest.paid_at),
-            }
+            },
+            "payout": {
+                "payment_amount": result.quest.payment_amount,
+                "platform_commission": money(release.commission),
+                "adventurer_net": money(release.net),
+                "escrow_status": "released",
+            },
+            "gamification": {
+                "adventurer_xp": state.experience,
+                "adventurer_level": state.level,
+                "trust_score": str(state.trust.score),
+                "completion_rate": str(state.trust.completion_rate),
+            },
         },
     )
 
@@ -337,5 +364,60 @@ def cancel(request: Request, quest_id: uuid.UUID) -> Response:
                 "cancelled_at": _isoformat(result.quest.cancelled_at),
             },
             "closed_applications": result.closed_applications,
+        },
+    )
+
+
+@api_view(["POST"])
+@permission_classes([IsAuthenticated])
+def withdraw(request: Request, quest_id: uuid.UUID) -> Response:
+    """Give up an assignment the caller was accepted for (E-30).
+
+    The quest reopens, so the Quest Giver is not punished for an Adventurer who
+    changed their mind — but the withdrawal counts against the Adventurer's
+    completion rate, which is what makes accepting a quest mean anything.
+
+    No conversation block: chat does not exist in this build, so there is nothing
+    to close. The precise location is revoked implicitly, because it is only
+    served while the quest is `accepted` or `in_progress`.
+    """
+    payload = cast(dict[str, Any], request.data)
+
+    try:
+        result = services.withdraw_assignment(
+            request.user, quest_id, payload.get("reason", "")
+        )
+    except ServiceError as exc:
+        return serviceErrorResponse(exc)
+
+    state = result.gamification
+    application = result.application
+    if application is None:
+        # Unreachable: `withdraw_assignment` either raises or closes an
+        # assignment, so it always carries one. The branch exists so the type is
+        # narrowed here rather than every caller asserting.
+        return errorResponse(
+            "Assignment not found", status_code=status.HTTP_409_CONFLICT
+        )
+
+    return successResponse(
+        message="Assignment cancelled",
+        data={
+            "quest": {
+                "id": str(result.quest.id),
+                "status": result.quest.status,
+                "reopened": result.quest.status == QuestStatus.OPEN,
+            },
+            "application": {
+                "id": str(application.id),
+                "status": application.status,
+                "decided_at": _isoformat(application.decided_at),
+            },
+            "gamification": {
+                "trust_score": str(state.trust.score),
+                "completion_rate": str(state.trust.completion_rate),
+                "level": state.level,
+                "xp": state.experience,
+            },
         },
     )

@@ -1,0 +1,65 @@
+info:
+  name: Admin Quest Detail
+  type: http
+  seq: 8
+
+http:
+  method: GET
+  url: "{{baseUrl}}/api/admin/quests/{{reportableQuestId}}/"
+  auth:
+    type: bearer
+    token: "{{adminAccessToken}}"
+
+runtime:
+  scripts:
+    - type: tests
+      code: |-
+        test("returns 200", function () {
+          expect(res.getStatus()).to.equal(200);
+        });
+        test("the admin gets a fuzzy location, never the precise point", function () {
+          // Moderation needs to know where a quest is in the aggregate, not to
+          // stand at the door.
+          const location = res.getBody().data.location;
+          expect(location.precision).to.equal("fuzzy");
+          expect(location).to.not.have.property("point");
+          expect(res.getBody().data.location_precision_note).to.be.a("string");
+        });
+        test("the deletion effect is stated before anything is clicked", function () {
+          const data = res.getBody().data;
+          expect(data.deletable).to.equal(true);
+          expect(data.deletion_effect).to.equal("full_refund");
+        });
+        test("the escrow state is visible", function () {
+          const escrow = res.getBody().data.escrow;
+          expect(escrow.status).to.equal("held");
+          expect(escrow.amount).to.equal("20000.00");
+        });
+        test("the reports on the quest are listed", function () {
+          expect(res.getBody().data.reports.length).to.be.at.least(1);
+        });
+
+docs: |-
+  One quest, as an Admin judging a report sees it
+  (`GET /api/admin/quests/{id}/`). **Admin only.**
+
+  **The location is fuzzy.** An Admin never receives a precise coordinate on any
+  path; the contract removed it in v1.1 because it contradicted the
+  participant-only rule. `location_precision_note` says so in the response rather
+  than leaving it to be inferred from a missing field.
+
+  `deletable` and `deletion_effect` exist so the interface can tell the Admin,
+  before they click, whether deleting will refund escrow or be refused:
+  `full_refund` when the hold is `held`, `no_escrow_movement` when it is already
+  released or refunded, `refused` for `accepted` and above.
+
+  Errors: 401; 403 not an Admin; 404 no such quest.
+
+  Expected: 200.
+
+settings:
+  encodeUrl: true
+  timeout: 0
+  followRedirects: true
+  maxRedirects: 5
+  forwardAuthorizationHeader: false

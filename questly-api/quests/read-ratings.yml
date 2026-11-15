@@ -1,0 +1,68 @@
+info:
+  name: Read Ratings
+  type: http
+  seq: 17
+
+http:
+  method: GET
+  url: "{{baseUrl}}/api/quests/{{questId}}/ratings/"
+  auth:
+    type: bearer
+    token: "{{verifiedAccessToken}}"
+
+runtime:
+  scripts:
+    - type: tests
+      code: |-
+        test("returns 200", function () {
+          expect(res.getStatus()).to.equal(200);
+        });
+        test("the rating submitted in this run is here", function () {
+          const results = res.getBody().data.results;
+          expect(results).to.be.an("array");
+          expect(results.length).to.equal(1);
+          expect(results[0].score).to.equal(5);
+        });
+        test("the reviewer carries no contact details", function () {
+          // A rating is public to the two participants, not a profile leak.
+          const reviewer = res.getBody().data.results[0].reviewer;
+          expect(reviewer).to.have.all.keys("id", "username");
+        });
+        test("the window is open and this caller has rated", function () {
+          const window = res.getBody().data.window;
+          expect(window.is_open).to.equal(true);
+          expect(window.my_rating_submitted).to.equal(true);
+          expect(window.closes_at).to.be.a("string");
+        });
+        test("the array is declared bounded", function () {
+          // At most one rating per direction: two in total, no cursor.
+          expect(res.getBody().data.bounded).to.equal(true);
+          expect(res.getBody().data.max_items).to.equal(2);
+        });
+
+docs: |-
+  The ratings on one quest (`GET /api/quests/{id}/ratings/`), oldest first.
+
+  At most two: one per direction. A bounded array, so no cursor — the bound is
+  the rule, not a page size.
+
+  Visible to both participants as soon as a rating is submitted; the
+  specification defines no double-blind delay.
+
+  On a quest that is not `paid` this answers `200` with an empty `results` and a
+  `null` window: nothing can have been rated before payment, and the endpoint's
+  documented errors are only 401, 403 and 404.
+
+  Errors: 401 unauthenticated; 404 no such quest, or the caller is not a
+  participant. E-38's table says `403` for a non-participant, on the grounds that
+  the quest is Guild-visible — true for an `open` quest, but a `paid` one has
+  left the Guild, so this build answers `404` and a stranger learns nothing.
+
+  Expected: 200 with the ratings and the window state.
+
+settings:
+  encodeUrl: true
+  timeout: 0
+  followRedirects: true
+  maxRedirects: 5
+  forwardAuthorizationHeader: false

@@ -1,0 +1,47 @@
+info:
+  name: Read Withdrawal
+  type: http
+  seq: 6
+  tags:
+    - withdrawal
+
+http:
+  method: GET
+  url: "{{baseUrl}}/api/wallet/withdrawals/{{withdrawalId}}/"
+  auth:
+    type: bearer
+    token: "{{verifiedAccessToken}}"
+
+runtime:
+  scripts:
+    - type: tests
+      code: |-
+        test("returns 200", function () {
+          expect(res.getStatus()).to.equal(200);
+        });
+        test("it is the withdrawal that was created", function () {
+          expect(res.getBody().data.id).to.equal(bru.getVar("withdrawalId"));
+        });
+        test("still in flight, because no bank has answered", function () {
+          expect(res.getBody().data.status).to.equal("processing");
+          expect(res.getBody().data.settled_at).to.equal(null);
+        });
+
+docs: |-
+  One withdrawal (`GET /api/wallet/withdrawals/{id}/`). Authenticated.
+
+  The app polls this while a payout is in flight. `processing` means the funds are
+  committed to clearing and the bank has not answered; `succeeded` means they left
+  the system; `failed` and `reversed` both mean they came back.
+
+  Someone else's withdrawal answers **404**, not 403.
+
+  Expected: 200 with the same shape as the create response, plus `settled_at` and
+  `failure_code` once it ends.
+
+settings:
+  encodeUrl: true
+  timeout: 0
+  followRedirects: true
+  maxRedirects: 5
+  forwardAuthorizationHeader: false

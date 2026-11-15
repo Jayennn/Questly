@@ -15,6 +15,7 @@ from django.contrib.auth.hashers import make_password
 from django.core.management import call_command
 from django.core.management.base import CommandError
 from django.http import HttpResponse
+from django.test import override_settings
 from rest_framework.test import APIClient
 
 from apps.users.enums import (
@@ -25,6 +26,7 @@ from apps.users.enums import (
 )
 from apps.users.models import User, VerificationSubmission
 from config.testing import ThrottleIsolatedTestCase
+from config.testing_storage import TEST_BUCKET, TEST_REGION, private_bucket
 
 PASSWORD = "Password123!"
 _SEQUENCE = count(1)
@@ -46,6 +48,7 @@ def make_user(*, role: str = Role.USER, verified: bool = False) -> User:
 
 def submit_body(**overrides: Any) -> dict[str, Any]:
     body: dict[str, Any] = {
+        "document_type": "ktp",
         "legal_name": "Budi Santoso",
         "id_number": "3201234567890123",
     }
@@ -53,10 +56,33 @@ def submit_body(**overrides: Any) -> dict[str, Any]:
     return body
 
 
+def ktp_upload() -> Any:
+    """A real encoded image, as the multipart part DRF hands the serializer."""
+    from .test_documents import UploadFile, image_bytes
+
+    return UploadFile(image_bytes(), name="ktp.jpg")
+
+
+@override_settings(
+    KTP_BUCKET_NAME=TEST_BUCKET,
+    AWS_ACCESS_KEY_ID="testing",
+    AWS_SECRET_ACCESS_KEY="testing",
+    AWS_S3_ENDPOINT_URL=None,
+    AWS_S3_REGION_NAME=TEST_REGION,
+    AWS_S3_ADDRESSING_STYLE="virtual",
+)
 class VerificationApiMixin(ThrottleIsolatedTestCase):
+    """A verification API test with a private bucket behind it.
+
+    Storage is real (`moto`), not stubbed: an upload endpoint whose tests do not
+    touch storage is an upload endpoint nobody has tested.
+    """
+
     api: APIClient
 
     def setUp(self) -> None:
+        # Entered for the whole test, so the bucket exists for every call.
+        self.enterContext(private_bucket())
         self.api = APIClient()
         self.user = make_user()
         self.admin = make_user(role=Role.ADMIN)
@@ -68,6 +94,9 @@ class VerificationApiMixin(ThrottleIsolatedTestCase):
     def post(self, path: str, data: dict[str, Any] | None = None) -> HttpResponse:
         return cast(HttpResponse, self.api.post(path, data or {}, format="json"))
 
+    def post_multipart(self, path: str, data: dict[str, Any]) -> HttpResponse:
+        return cast(HttpResponse, self.api.post(path, data, format="multipart"))
+
     def get(self, path: str) -> HttpResponse:
         return cast(HttpResponse, self.api.get(path))
 
@@ -75,7 +104,9 @@ class VerificationApiMixin(ThrottleIsolatedTestCase):
         return cast(dict[str, Any], json.loads(response.content))
 
     def submit(self, **overrides: Any) -> HttpResponse:
-        return self.post("/api/users/me/verification/", submit_body(**overrides))
+        body = submit_body(**overrides)
+        body.setdefault("file", ktp_upload())
+        return self.post_multipart("/api/users/me/verification/", body)
 
 
 class SubmissionTests(VerificationApiMixin):
@@ -84,7 +115,9 @@ class SubmissionTests(VerificationApiMixin):
 
         self.assertEqual(response.status_code, 201)
         self.user.refresh_from_db()
-        self.assertEqual(self.user.verification_status, VerificationStatus.PENDING)
+        self.assertEqual(
+            self.user.verification_status, VerificationStatus.PENDING_REVIEW
+        )
         self.assertEqual(
             VerificationSubmission.objects.filter(
                 user=self.user, status=VerificationDecision.PENDING
@@ -195,16 +228,42 @@ class QueueTests(VerificationApiMixin):
         ids = [row["id"] for row in self.body(response)["data"]["results"]]
         self.assertEqual(ids, [first_id, second_id])
 
-    def test_the_queue_shows_the_reviewer_the_full_identity_number(self) -> None:
-        """The reviewer compares it against a document; masked is useless here."""
+    def test_the_queue_does_not_carry_the_identity_number(self) -> None:
+        """A listing with national IDs can be scraped in one request.
+
+        The number is in E-08, which the claiming Admin reads one submission at a
+        time — that separation is the whole point of the E-07/E-08 pair.
+        """
         self.submit()
 
         self.authenticate(self.admin)
         response = self.get("/api/admin/verifications/")
 
         row = self.body(response)["data"]["results"][0]
-        self.assertEqual(row["id_number"], "3201234567890123")
-        self.assertEqual(row["email"], self.user.email)
+        self.assertNotIn("id_number", row)
+        self.assertEqual(row["user"]["email"], self.user.email)
+        self.assertEqual(row["document_type"], "ktp")
+        self.assertEqual(row["document_state"], "retained")
+
+    def test_the_queue_reports_the_claim_state(self) -> None:
+        self.submit()
+        submission = VerificationSubmission.objects.get()
+        self.authenticate(self.admin)
+        self.post(f"/api/admin/verifications/{submission.id}/claim/")
+
+        row = self.body(self.get("/api/admin/verifications/"))["data"]["results"][0]
+
+        self.assertEqual(row["claimed_by"]["id"], str(self.admin.id))
+        self.assertIsNotNone(row["claim_expires_at"])
+
+    def test_an_unclaimed_submission_reports_no_claim(self) -> None:
+        self.submit()
+
+        self.authenticate(self.admin)
+        row = self.body(self.get("/api/admin/verifications/"))["data"]["results"][0]
+
+        self.assertIsNone(row["claimed_by"])
+        self.assertIsNone(row["claimed_at"])
 
     def test_an_unknown_status_is_refused(self) -> None:
         self.authenticate(self.admin)
@@ -220,9 +279,12 @@ class DecisionTests(VerificationApiMixin):
         response = self.submit()
         self.submission_id = self.body(response)["data"]["id"]
 
-    def approve(self) -> HttpResponse:
+    def approve(self, *, name_matches_document: bool = True) -> HttpResponse:
         self.authenticate(self.admin)
-        return self.post(f"/api/admin/verifications/{self.submission_id}/approve/")
+        return self.post(
+            f"/api/admin/verifications/{self.submission_id}/approve/",
+            {"name_matches_document": name_matches_document},
+        )
 
     def reject(
         self, reason: str = "The document did not match the name"
@@ -288,7 +350,9 @@ class DecisionTests(VerificationApiMixin):
 
         self.assertEqual(response.status_code, 400)
         self.user.refresh_from_db()
-        self.assertEqual(self.user.verification_status, VerificationStatus.PENDING)
+        self.assertEqual(
+            self.user.verification_status, VerificationStatus.PENDING_REVIEW
+        )
 
     def test_a_decided_submission_cannot_be_reversed(self) -> None:
         self.approve()
@@ -302,17 +366,23 @@ class DecisionTests(VerificationApiMixin):
     def test_an_ordinary_account_cannot_decide(self) -> None:
         self.authenticate(self.user)
 
-        response = self.post(f"/api/admin/verifications/{self.submission_id}/approve/")
+        response = self.post(
+            f"/api/admin/verifications/{self.submission_id}/approve/",
+            {"name_matches_document": True},
+        )
 
         self.assertEqual(response.status_code, 403)
         self.user.refresh_from_db()
-        self.assertEqual(self.user.verification_status, VerificationStatus.PENDING)
+        self.assertEqual(
+            self.user.verification_status, VerificationStatus.PENDING_REVIEW
+        )
 
     def test_an_unknown_submission_is_not_found(self) -> None:
         self.authenticate(self.admin)
 
         response = self.post(
-            "/api/admin/verifications/00000000-0000-4000-8000-000000000000/approve/"
+            "/api/admin/verifications/00000000-0000-4000-8000-000000000000/approve/",
+            {"name_matches_document": True},
         )
 
         self.assertEqual(response.status_code, 404)

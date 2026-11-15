@@ -13,7 +13,7 @@ import segno
 from django.conf import settings
 
 from apps.wallet.enums import TopUpStatus
-from apps.wallet.models import TopUp
+from apps.wallet.models import TopUp, Withdrawal
 from apps.wallet.services.ledger import Balance
 
 
@@ -85,4 +85,39 @@ def top_up_payload(top_up: TopUp) -> dict[str, Any]:
         "payment_method": top_up.payment_method or None,
         "payment_channel": top_up.payment_channel or None,
         "created_at": top_up.created_at.isoformat(),
+    }
+
+
+def withdrawal_payload(withdrawal: Withdrawal) -> dict[str, Any]:
+    """One withdrawal, as the client sees it.
+
+    `account_number` is masked to its last four digits. The user knows which
+    account they chose; a full account number in a response is a value that ends
+    up in logs and screenshots, and the payout already happened or did not.
+
+    `fee` and `total_debited` are both returned so the client can show what left
+    the balance without recomputing a rate that may since have changed.
+    """
+    number = withdrawal.account_number
+    return {
+        "id": str(withdrawal.id),
+        "amount": str(withdrawal.amount),
+        "fee": str(withdrawal.fee),
+        "total_debited": str(withdrawal.total_debited),
+        "status": withdrawal.status,
+        "provider": withdrawal.provider,
+        "bank_code": withdrawal.bank_code,
+        "account_number": (
+            f"{'*' * (len(number) - 4)}{number[-4:]}" if len(number) > 4 else "****"
+        ),
+        "account_holder_name": withdrawal.account_holder_name,
+        "failure_code": withdrawal.failure_code or None,
+        "settled_at": (
+            withdrawal.settled_at.isoformat() if withdrawal.settled_at else None
+        ),
+        "created_at": withdrawal.created_at.isoformat(),
+        # The sandbox has no domestic payout channel, so `…/simulate/` exists to
+        # finish a row there. In live mode the route answers 404, so the client
+        # is told not to offer it rather than learning from a failed request.
+        "simulatable": settings.XENDIT_MODE == "test",
     }

@@ -1,0 +1,65 @@
+info:
+  name: Admin Forward Report
+  type: http
+  seq: 6
+
+http:
+  method: POST
+  url: "{{baseUrl}}/api/admin/reports/{{questReportId}}/forward/"
+  auth:
+    type: bearer
+    token: "{{adminAccessToken}}"
+  body:
+    type: json
+    data: |-
+      {
+        "destination": "quest_moderation",
+        "note": "Description solicits an off-platform transfer."
+      }
+
+runtime:
+  scripts:
+    - type: tests
+      code: |-
+        test("returns 200", function () {
+          expect(res.getStatus()).to.equal(200);
+        });
+        test("the report is forwarded", function () {
+          const report = res.getBody().data.report;
+          expect(report.status).to.equal("forwarded");
+          expect(report.forwarded_to).to.equal("quest_moderation");
+        });
+        test("the response links to the resource to decide on", function () {
+          // `required_report_id` is not decoration: the decision that resolves
+          // this report has to name it, and this is how the client learns which.
+          const next = res.getBody().data.next_action;
+          expect(next.resource).to.contain(bru.getVar("reportableQuestId"));
+          expect(next.required_report_id).to.equal(bru.getVar("questReportId"));
+        });
+
+docs: |-
+  Forward a report to the flow that can decide it
+  (`POST /api/admin/reports/{id}/forward/`). **Admin only.**
+
+  `destination` is `quest_moderation` for a quest target or `user_moderation` for
+  a user target, and a mismatch answers `409` rather than being accepted: sending
+  a user report to quest moderation would leave it in a queue that cannot act on
+  it. A `message` target cannot be forwarded at all — it is handled in place, and
+  this build has no messages.
+
+  **How the forward is resolved.** `next_action.required_report_id` is the link:
+  `DELETE /api/admin/quests/{id}` or the suspend/ban endpoints accept `report_id`,
+  and that write is what moves the report to `resolved`. A decision without
+  `report_id` is allowed and resolves no report.
+
+  Errors: 400 missing `destination`; 401; 403; 404 no such report; 409 a
+  destination that does not match the target, or a report already handled.
+
+  Expected: 200.
+
+settings:
+  encodeUrl: true
+  timeout: 0
+  followRedirects: true
+  maxRedirects: 5
+  forwardAuthorizationHeader: false

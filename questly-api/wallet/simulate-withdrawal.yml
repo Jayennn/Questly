@@ -1,0 +1,59 @@
+info:
+  name: Simulate Withdrawal
+  type: http
+  seq: 7
+  tags:
+    - withdrawal
+
+http:
+  method: POST
+  url: "{{baseUrl}}/api/wallet/withdrawals/{{withdrawalId}}/simulate/"
+  auth:
+    type: bearer
+    token: "{{verifiedAccessToken}}"
+  body:
+    type: json
+    data: |-
+      {
+        "outcome": "succeed"
+      }
+
+runtime:
+  scripts:
+    - type: tests
+      code: |-
+        test("returns 200", function () {
+          expect(res.getStatus()).to.equal(200);
+        });
+        test("the withdrawal succeeded", function () {
+          expect(res.getBody().data.status).to.equal("succeeded");
+          expect(res.getBody().data.settled_at).to.be.a("string");
+        });
+        test("the money left the wallet", function () {
+          // 50 000 plus the 2 500 fee.
+          expect(res.getBody().data.total_debited).to.equal("52500.00");
+        });
+
+docs: |-
+  Finish a withdrawal without a real payout (`POST /api/wallet/withdrawals/{id}/simulate/`).
+  **Test mode only.**
+
+  Exists because the sandbox account has no domestic bank payout channel enabled:
+  `POST /v3/payouts` is refused with *"No identifiers were matching for the
+  provided channel"*, so without this the flow cannot be exercised before going
+  live.
+
+  It does **not** call the gateway. It moves the row to the state the gateway
+  would report and posts the matching ledger transaction — exactly what a callback
+  does, so the code under test is the real code.
+
+  | Field | Meaning |
+  |---|---|
+  | `outcome` | `succeed` (default) or `fail` |
+
+  `fail` exercises the reversal: the amount and the fee both come back.
+
+  In live mode this answers **404, not 403** — a money-moving route should not be
+  discoverable by probing.
+
+  Errors: 404 unknown or not the caller's, or live mode; 409 already finished.

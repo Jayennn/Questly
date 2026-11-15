@@ -66,7 +66,7 @@ docs: |-
   |---|---|
   | `page` | 1-based page number, default 1 |
   | `page_size` | Rows per page, default 20, capped at 100 |
-  | `verification_status` | `verified` \| `pending` \| `unverified` \| `rejected` |
+  | `verification_status` | `verified` \| `pending_review` \| `unverified` \| `rejected` |
   | `account_status` | `active` \| `suspended` \| `banned` |
   | `search` | Case-insensitive match on username or email |
 

@@ -1,0 +1,68 @@
+info:
+  name: Lift Sanction
+  type: http
+  seq: 18
+
+http:
+  method: POST
+  url: "{{baseUrl}}/api/admin/users/{{otherUserId}}/sanction/lift/"
+  auth:
+    type: bearer
+    token: "{{adminAccessToken}}"
+  body:
+    type: json
+    data: |-
+      {
+        "reason": "The appeal was accepted after review.",
+        "sanction_reason_code": "appeal_accepted",
+        "confirm_verified": true
+      }
+
+runtime:
+  scripts:
+    - type: tests
+      code: |-
+        test("returns 200", function () {
+          expect(res.getStatus()).to.equal(200);
+        });
+        test("the account is active again", function () {
+          const data = res.getBody().data;
+          expect(data.user.account_status).to.equal("active");
+          expect(data.previous.account_status).to.equal("suspended");
+        });
+        test("no session is restored", function () {
+          // A lift restores the account, not a login. The field exists so the
+          // response says so rather than leaving it to be discovered.
+          expect(res.getBody().data.sessions_restored).to.equal(0);
+        });
+        test("the sanction fields are cleared", function () {
+          const user = res.getBody().data.user;
+          expect(user.sanctioned_at).to.equal(null);
+          expect(user.sanction_expires_at).to.equal(null);
+        });
+
+docs: |-
+  Restore operating access (`POST /api/admin/users/{id}/sanction/lift/`).
+  **Admin only.**
+
+  `confirm_verified` must be `true`: a lift restores `account_status` **only**.
+  An account that was never verified still cannot transact, and the Admin is
+  asked to acknowledge that rather than discovering it later.
+
+  `sanction_reason_code` is one of `appeal_accepted`, `false_positive`,
+  `sanction_period_completed`, `case_resolved`, `admin_error`.
+  `sanction_period_completed` describes a suspension only — using it on a ban
+  answers `422`, because a ban has no period to complete.
+
+  Errors: 400 a bad reason, an unknown reason code, or `confirm_verified` not
+  true; 403 not an Admin; 404 no such user; 409 the account is not sanctioned;
+  422 `sanction_period_completed` used for a ban.
+
+  Expected: 200 with the account `active` and the previous state.
+
+settings:
+  encodeUrl: true
+  timeout: 0
+  followRedirects: true
+  maxRedirects: 5
+  forwardAuthorizationHeader: false
