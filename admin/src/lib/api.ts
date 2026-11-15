@@ -1,0 +1,202 @@
+import axios, {
+  type AxiosError,
+  type AxiosRequestConfig,
+  type InternalAxiosRequestConfig,
+} from "axios";
+
+/**
+ * The only place that talks to the backend.
+ *
+ * Three rules from the API's contract live here so no screen repeats them:
+ *
+ * 1. **Every path is under `/api/v1/` and ends with a slash.** There is no
+ *    unversioned mount to fall back on, so a missing version is a 404 rather
+ *    than a silent downgrade. `APPEND_SLASH` can only redirect a GET, so a POST
+ *    without the slash answers 500.
+ * 2. **A refusal carries a code, not just a message.** `message` is English
+ *    prose written for a log and may be reworded; `code` is the stable
+ *    identifier a screen branches on. See `config/errors.py` in the backend.
+ * 3. **Every failure is an `ApiError`.** A screen never sees an `AxiosError`,
+ *    a `TypeError` from `fetch`, or a raw status number: one class, one shape,
+ *    so error handling is written once.
+ *
+ * Callers pass a version-relative path (`/users/me/`). A v2 is one constant.
+ */
+
+export const API_PREFIX = "/api/v1";
+
+/** How long a request may take before it is treated as unreachable. */
+const TIMEOUT_MS = 15_000;
+
+/**
+ * The bearer token, in memory only.
+ *
+ * Not `localStorage`: an admin token is a capability to sanction and ban, and a
+ * copy that survives a tab close is a copy that survives a shared machine. The
+ * session is restored by signing in again. A screen that wants persistence has
+ * to decide that deliberately, here, where the token is written.
+ */
+let accessToken: string | null = null;
+
+export function setAccessToken(token: string | null): void {
+  accessToken = token;
+}
+
+export function getAccessToken(): string | null {
+  return accessToken;
+}
+
+/** A refusal, or a failure to reach the API at all. */
+export class ApiError extends Error {
+  /**
+   * The HTTP status, or **0** when no response arrived — the host was
+   * unreachable, or the request timed out. There is no status to report in that
+   * case, and inventing a 500 would blame the server for a network fault.
+   */
+  readonly status: number;
+  /** Stable identifier from the backend's `ErrorCode`; absent on a non-envelope failure. */
+  readonly code?: string;
+  /** Per-field problems, keyed by field name. Always an object, never null. */
+  readonly details: Record<string, string[]>;
+
+  constructor(
+    message: string,
+    status: number,
+    options: { code?: string; details?: Record<string, string[]> } = {},
+  ) {
+    super(message);
+    this.name = "ApiError";
+    this.status = status;
+    this.code = options.code;
+    this.details = options.details ?? {};
+  }
+
+  /** True when the session is gone and the operator has to sign in again. */
+  get isUnauthenticated(): boolean {
+    return this.status === 401;
+  }
+
+  /** True when nothing answered: the backend is down, or the proxy target is wrong. */
+  get isUnreachable(): boolean {
+    return this.status === 0;
+  }
+
+  /** The first problem recorded against one field, if any. */
+  fieldError(field: string): string | undefined {
+    return this.details[field]?.[0];
+  }
+}
+
+interface SuccessEnvelope<T> {
+  success: true;
+  message: string;
+  data: T;
+}
+
+interface FailureEnvelope {
+  error: { code: string; message: string; details?: Record<string, string[]> };
+}
+
+/**
+ * Put the slash before the query, not after it.
+ *
+ * Appending blindly turns `?status=pending` into `?status=pending/`, which the
+ * server reads as a value — a filter that silently matches nothing.
+ */
+function withTrailingSlash(path: string): string {
+  const queryStart = path.indexOf("?");
+  const base = queryStart === -1 ? path : path.slice(0, queryStart);
+  const query = queryStart === -1 ? "" : path.slice(queryStart);
+  return `${base.endsWith("/") ? base : `${base}/`}${query}`;
+}
+
+/** Turn anything axios can reject with into the one error class. */
+function toApiError(error: AxiosError): ApiError {
+  const response = error.response;
+
+  if (response) {
+    const failure = (response.data as Partial<FailureEnvelope> | null)?.error;
+    if (failure) {
+      return new ApiError(failure.message, response.status, {
+        code: failure.code,
+        details: failure.details,
+      });
+    }
+    // A status with no envelope: a proxy error page, a Django debug page, or a
+    // route that never reached the exception handler. The status is all there is.
+    return new ApiError(
+      `The server answered ${response.status} without an error body.`,
+      response.status,
+    );
+  }
+
+  if (error.code === "ECONNABORTED" || error.code === "ETIMEDOUT") {
+    return new ApiError(
+      `The API did not answer within ${TIMEOUT_MS / 1000} seconds.`,
+      0,
+    );
+  }
+
+  return new ApiError("Cannot reach the API. Is the backend running?", 0);
+}
+
+export const http = axios.create({
+  // Relative, so the browser resolves it against whatever origin serves the
+  // console. In development the Vite proxy forwards `/api`; in production both
+  // are behind one host. No absolute URL to get wrong per environment.
+  baseURL: API_PREFIX,
+  timeout: TIMEOUT_MS,
+  headers: { Accept: "application/json" },
+});
+
+http.interceptors.request.use((config: InternalAxiosRequestConfig) => {
+  if (accessToken) {
+    config.headers.Authorization = `Bearer ${accessToken}`;
+  }
+  return config;
+});
+
+http.interceptors.response.use(
+  (response) => response,
+  (error: unknown) => {
+    // A cancellation is not a failure. TanStack Query aborts a request when its
+    // observer goes away, and turning that into an `ApiError` would show the
+    // operator an error for navigating away.
+    if (axios.isCancel(error)) {
+      return Promise.reject(error);
+    }
+    if (axios.isAxiosError(error)) {
+      return Promise.reject(toApiError(error));
+    }
+    return Promise.reject(new ApiError("The request could not be sent.", 0));
+  },
+);
+
+/**
+ * Call the API and return the payload inside the success envelope.
+ *
+ * A path is version-relative: pass `/users/me/`, not `/api/v1/users/me/`.
+ * Query strings are better passed as `params` than pasted into the path, so
+ * axios encodes them:
+ *
+ * ```ts
+ * await request("admin/verifications/", { params: { status: "pending" } });
+ * ```
+ */
+export async function request<T>(
+  path: string,
+  config: AxiosRequestConfig = {},
+): Promise<T> {
+  const response = await http.request<unknown>({
+    ...config,
+    url: withTrailingSlash(path),
+  });
+
+  const body = response.data;
+  // The health probe answers `{"status":"ok"}` with no envelope, so a payload
+  // without `data` is passed through rather than treated as empty.
+  if (body !== null && typeof body === "object" && "data" in body) {
+    return (body as SuccessEnvelope<T>).data;
+  }
+  return body as T;
+}
