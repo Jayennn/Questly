@@ -1,0 +1,47 @@
+"""HTTP surface for accounts.
+
+Each handler reads the request, calls one service function, and shapes the
+response. No rule about whether an operation is allowed lives in this module.
+
+One module per resource, re-exported here because `apps.users.urls` and any
+caller refer to `views.<name>`:
+
+- `auth` — register, login, refresh, logout.
+- `profile` — the caller's own profile, and another account's public one.
+- `listing` — the account listing.
+- `verification` — the account's own verification request.
+- `admin_verification` — the review queue, the claim, and the decisions.
+- `admin_sanctions` — suspend, ban and lift.
+"""
+
+from .admin_sanctions import ban_user, lift_sanction, suspend_user
+from .admin_verification import (
+    approve_verification,
+    claim_verification,
+    reject_verification,
+    verification_detail,
+    verification_queue,
+)
+from .auth import login, logout, refresh, register
+from .listing import index
+from .profile import me, public_profile
+from .verification import my_verification
+
+__all__ = [
+    "approve_verification",
+    "ban_user",
+    "claim_verification",
+    "index",
+    "lift_sanction",
+    "login",
+    "logout",
+    "me",
+    "my_verification",
+    "public_profile",
+    "refresh",
+    "register",
+    "reject_verification",
+    "suspend_user",
+    "verification_detail",
+    "verification_queue",
+]

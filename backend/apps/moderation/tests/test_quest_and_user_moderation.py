@@ -14,11 +14,10 @@ from django.utils import timezone
 
 from apps.audit.models import AuditAction, AuditLog
 from apps.moderation.models import ModerationAction, Report
+from apps.moderation.selectors import list_reported_quests, list_reported_users
 from apps.moderation.services import (
     create_report,
     delete_quest,
-    list_reported_quests,
-    list_reported_users,
     read_quest_for_moderation,
     read_user_for_moderation,
 )
@@ -493,7 +492,7 @@ class SoftDeleteVisibilityTests(TestCase):
         self.giver = make_user()
 
     def test_a_deleted_quest_is_hidden_from_the_guild(self) -> None:
-        from apps.quests.services import browse_quests
+        from apps.quests.selectors import browse_quests
 
         quest = make_quest(self.giver)
         delete_quest(self.admin, quest.id, {"reason": DELETE_REASON})
@@ -506,7 +505,7 @@ class SoftDeleteVisibilityTests(TestCase):
         self.assertEqual([row.id for row in page.quests if row.id == quest.id], [])
 
     def test_a_deleted_quest_is_hidden_from_the_owners_list(self) -> None:
-        from apps.quests.services import browse_quests
+        from apps.quests.selectors import browse_quests
 
         quest = make_quest(self.giver)
         delete_quest(self.admin, quest.id, {"reason": DELETE_REASON})

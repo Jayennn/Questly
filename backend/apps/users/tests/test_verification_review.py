@@ -14,10 +14,10 @@ from django.utils import timezone
 from apps.audit.models import AuditAction, AuditLog
 from apps.users.enums import Role, VerificationDecision, VerificationStatus
 from apps.users.models import ReviewClaim, VerificationSubmission
+from apps.users.selectors import read_submission
 from apps.users.services import (
     claim,
     expire_stale,
-    read_submission,
     retention_policy,
     stale_pending,
     submit,

@@ -48,6 +48,8 @@ docs: |-
 
   `status_counts` is computed over the same filters **except** `status` and
   `page`, so each dashboard tab can show its own badge without four more calls.
+  The date bounds are included, so a badge cannot count reports the list it sits
+  above will not show.
 
   Errors: 401; 403 not an Admin.
 

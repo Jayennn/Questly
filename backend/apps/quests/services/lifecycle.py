@@ -24,6 +24,7 @@ from apps.audit import services as audit
 from apps.audit.models import AuditAction
 from apps.quests.enums import ApplicationStatus, QuestStatus
 from apps.quests.models import Quest, QuestApplication
+from apps.quests.policy import auto_release_enabled, auto_release_window
 from apps.users.models import User
 from apps.wallet.services import escrow
 from config.errors import ServiceError
@@ -562,20 +563,6 @@ def expire_quests(now: datetime | None = None) -> list[Quest]:
             expired.append(quest)
 
     return expired
-
-
-def auto_release_enabled() -> bool:
-    """Whether the sweep is allowed to pay out at all.
-
-    Read at call time so a test can flip it, and so the command and the API
-    answer from the same place.
-    """
-    return bool(settings.AUTO_RELEASE_ENABLED)
-
-
-def auto_release_window() -> timedelta:
-    """How long a completed quest waits for the Quest Giver's confirmation."""
-    return timedelta(hours=settings.AUTO_RELEASE_HOURS)
 
 
 def due_for_auto_release(moment: datetime | None = None) -> QuerySet[Quest]:
