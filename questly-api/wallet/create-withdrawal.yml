@@ -1,7 +1,7 @@
 info:
   name: Create Withdrawal
   type: http
-  seq: 5
+  seq: 8
   tags:
     - withdrawal
 
@@ -16,9 +16,7 @@ http:
     data: |-
       {
         "amount": 50000,
-        "bank_code": "BCA",
-        "account_number": "1234567890",
-        "account_holder_name": "Alex Pratama"
+        "bank_account_id": "{{bankAccountId}}"
       }
 
 runtime:
@@ -44,12 +42,21 @@ runtime:
           expect(data.account_number).to.equal("******7890");
           expect(JSON.stringify(res.getBody())).to.not.include("1234567890");
         });
+        test("the saved account it came from is named", function () {
+          // Provenance, not the source of truth: the copied fields beside it are
+          // what the record says, and they do not change if the saved account
+          // does.
+          expect(res.getBody().data.bank_account_id).to.equal(
+            bru.getVar("bankAccountId"),
+          );
+        });
     - type: after-response
       code: |-
         bru.setVar("withdrawalId", res.getBody().data.id);
 
 docs: |-
-  Send money to a bank account (`POST /api/wallet/withdrawals/`). Authenticated.
+  Send money to a saved bank account (`POST /api/wallet/withdrawals/`).
+  Authenticated and verified.
 
   **The funds are reserved before the gateway is asked.** A payout requested
   before the money was committed would let the same rupiah be spent twice — once
@@ -58,31 +65,43 @@ docs: |-
   | Field | Meaning |
   |---|---|
   | `amount` | whole rupiah, 10 000 – 10 000 000; what the recipient receives |
-  | `bank_code` | one of BCA, BNI, BRI, MANDIRI, PERMATA, CIMB, BSI, DANAMON, BTN, OCBC, PANIN, MEGA |
-  | `account_number` | 6–20 digits |
-  | `account_holder_name` | must match the verified legal name |
+  | `bank_account_id` | one of the caller's saved accounts, from `wallet/List Bank Accounts` |
+
+  An inline destination is refused — see
+  `wallet/Withdrawal Inline Destination Refused`.
+
+  **The destination is an id, never inline.** A destination typed per request is
+  one that can be mistyped in a hurry, and the platform cannot check a number it
+  has never seen. It is saved once, checked once, and then selected — so this
+  request cannot send money to an account whose holder name was never compared to
+  the verified identity.
 
   Two rules that are not about the ledger:
 
   - **The account must be verified.** An unverified account cannot send money out.
-  - **The destination name must match the verified identity.** A payout to a name
-    the platform has not verified is how money laundering looks from the outside.
-    Case and spacing are ignored; anything else is refused.
+  - **The selected account must be the caller's.** Someone else's answers **404**,
+    not 403: whether an id exists is not a stranger's business.
+  - **The holder name is checked again here**, not only when the account was
+    saved. Re-verification can replace the legal name afterwards, and a saved row
+    must not keep routing money to the name that was superseded.
 
   `fee` is charged on top of `amount` and **refunded if the payout fails**, so a
   withdrawal that did not happen costs nothing. It exists because the gateway
   charges per disbursement, and on a small quest the platform's commission is
   close to the cost of sending the money.
 
-  The destination is copied onto the withdrawal, so a later edit to a saved
-  account cannot rewrite where money already went.
+  The destination is **copied** onto the withdrawal, so a later edit or deletion
+  of the saved account cannot rewrite where money already went. `bank_account_id`
+  on the response is provenance and becomes `null` if that account is deleted; the
+  copied `bank_code`, `account_number` and `account_holder_name` are the record.
 
   Expected: 201 with `id`, `amount`, `fee`, `total_debited`, `status`,
   masked `account_number`.
-  Errors: 400 a bad bank, account number or amount; 402 the balance does not
-  cover amount plus fee; 403 unverified, or the name does not match; 409 verified
-  with no approved identity on file; 502 the gateway refused, and nothing was
-  deducted.
+  Errors: 400 a missing or malformed `bank_account_id`, or a bad amount; 402 the
+  balance does not cover amount plus fee; 403 unverified, or the saved name no
+  longer matches the identity; 404 no such saved account for this caller; 409
+  verified with no approved identity on file; 502 the gateway refused, and nothing
+  was deducted.
 
 settings:
   encodeUrl: true

@@ -24,6 +24,14 @@ urlpatterns = [
         views.simulate_top_up,
         name="wallet-top-up-simulate",
     ),
+    # Saved destinations. Before the withdrawals block because a withdrawal
+    # points at one of these, so it reads in the order it is used.
+    path("wallet/bank-accounts/", views.bank_accounts, name="wallet-bank-accounts"),
+    path(
+        "wallet/bank-accounts/<uuid:account_id>/",
+        views.bank_account_detail,
+        name="wallet-bank-account-detail",
+    ),
     # Withdrawals
     path(
         "wallet/withdrawals/",

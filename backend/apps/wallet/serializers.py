@@ -13,7 +13,7 @@ import segno
 from django.conf import settings
 
 from apps.wallet.enums import TopUpStatus
-from apps.wallet.models import TopUp, Withdrawal
+from apps.wallet.models import BankAccount, TopUp, Withdrawal
 from apps.wallet.services.ledger import Balance
 
 
@@ -88,17 +88,54 @@ def top_up_payload(top_up: TopUp) -> dict[str, Any]:
     }
 
 
+def _fk_id(instance: Any, attribute: str) -> str | None:
+    """A foreign key's id without fetching the related row."""
+    value = getattr(instance, attribute, None)
+    return str(value) if value else None
+
+
+def mask_account_number(number: str) -> str:
+    """Everything but the last four digits.
+
+    The user knows which account they chose; a full account number in a response is
+    a value that ends up in logs and screenshots. One function so the saved-account
+    list and the payout record cannot mask differently.
+    """
+    return f"{'*' * (len(number) - 4)}{number[-4:]}" if len(number) > 4 else "****"
+
+
+def bank_account_payload(account: BankAccount) -> dict[str, Any]:
+    """One saved destination.
+
+    `name_checked_by` is returned because it is the difference between two claims
+    of very different strength, and a client that hides it is implying the
+    stronger one. Today it is always `identity`: a comparison against the legal
+    name on a reviewed KTP, not an inquiry to the bank.
+    """
+    return {
+        "id": str(account.id),
+        "bank_code": account.bank_code,
+        "account_number": mask_account_number(account.account_number),
+        "account_holder_name": account.account_holder_name,
+        "name_checked_by": account.name_checked_by,
+        "created_at": account.created_at.isoformat(),
+    }
+
+
 def withdrawal_payload(withdrawal: Withdrawal) -> dict[str, Any]:
     """One withdrawal, as the client sees it.
 
-    `account_number` is masked to its last four digits. The user knows which
-    account they chose; a full account number in a response is a value that ends
-    up in logs and screenshots, and the payout already happened or did not.
+    `account_number` is masked to its last four digits — see
+    `mask_account_number`.
+
+    `bank_account_id` is provenance, not the source of truth: it names the saved
+    account the details were copied from, and is `null` once that account is
+    deleted. The copied `bank_code`, `account_number` and `account_holder_name`
+    beside it are the record, and they do not change.
 
     `fee` and `total_debited` are both returned so the client can show what left
     the balance without recomputing a rate that may since have changed.
     """
-    number = withdrawal.account_number
     return {
         "id": str(withdrawal.id),
         "amount": str(withdrawal.amount),
@@ -106,10 +143,12 @@ def withdrawal_payload(withdrawal: Withdrawal) -> dict[str, Any]:
         "total_debited": str(withdrawal.total_debited),
         "status": withdrawal.status,
         "provider": withdrawal.provider,
+        # `getattr` rather than the attribute: Django provides `<fk>_id` on the
+        # instance, but django-stubs does not declare it, and reaching through
+        # `withdrawal.bank_account` instead would cost a query per row.
+        "bank_account_id": _fk_id(withdrawal, "bank_account_id"),
         "bank_code": withdrawal.bank_code,
-        "account_number": (
-            f"{'*' * (len(number) - 4)}{number[-4:]}" if len(number) > 4 else "****"
-        ),
+        "account_number": mask_account_number(withdrawal.account_number),
         "account_holder_name": withdrawal.account_holder_name,
         "failure_code": withdrawal.failure_code or None,
         "settled_at": (

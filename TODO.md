@@ -45,11 +45,17 @@ only, `ktp_document_viewed` on every issuance, `manage.py purge_orphan_objects`
 for the residue, and `manage.py purge_expired_documents` so the retention deadline
 it reports is one it keeps.
 
+Stage C — **the saved bank account** — is done: a user adds destinations, each
+checked against the approved `legal_name` at save time, and a withdrawal names one
+by id instead of carrying a destination in its body. `name_checked_by` reports
+`identity`, which is the true claim; `provider` is declared and unwritten, because
+no account-inquiry call exists.
+
 Still missing:
 
-- **The saved bank account.** A `BankAccount` the user adds once, whose holder
-  name must equal the approved `legal_name`, with `name_checked_by: provider |
-  identity` so the response says which claim it is making. Stage C.
+- **Account-owner inquiry.** `name_checked_by: provider` needs a bank or payout
+  API that answers "who owns this account number". Until then the platform's claim
+  is a string comparison against a KTP, and the field says so.
 
 One caveat, not a gap: MinIO's images are refused by this environment's
 registries, so the storage access model was proved against `versitygw` instead —

@@ -196,6 +196,14 @@ export interface Withdrawal {
   total_debited: string;
   status: WithdrawalStatus;
   provider: string;
+  /**
+   * The saved account these details were copied from.
+   *
+   * Provenance, not the record: `null` once that account is deleted, and the
+   * copied fields below never change. Kept so a user can see which of their
+   * accounts a payout came from.
+   */
+  bank_account_id: string | null;
   bank_code: string;
   /** Masked to the last four digits by the server, not by this client. */
   account_number: string;
@@ -223,4 +231,31 @@ export interface Wallet {
     to_seq: number | null;
     entry_count: number;
   };
+}
+
+/**
+ * A destination saved once, then chosen per withdrawal.
+ *
+ * `account_number` is masked by the server, never here: a full number in the
+ * client is one that ends up in a screenshot.
+ */
+export interface BankAccount {
+  id: string;
+  bank_code: string;
+  account_number: string;
+  account_holder_name: string;
+  /**
+   * What made the platform believe this account belongs to its owner.
+   *
+   * `identity` means the holder name matched the legal name on a reviewed KTP —
+   * a string comparison, not an inquiry to the bank. `provider` would mean the
+   * bank confirmed it, and nothing can produce that yet, so the screen must not
+   * describe `identity` as though it were `provider`.
+   */
+  name_checked_by: "identity" | "provider";
+  created_at: string;
+}
+
+export interface BankAccountList {
+  results: BankAccount[];
 }

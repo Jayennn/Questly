@@ -1,0 +1,40 @@
+info:
+  name: Bank Accounts After Delete
+  type: http
+  seq: 12
+  tags:
+    - withdrawal
+
+http:
+  method: GET
+  url: "{{baseUrl}}/api/wallet/bank-accounts/"
+  auth:
+    type: bearer
+    token: "{{verifiedAccessToken}}"
+
+runtime:
+  scripts:
+    - type: tests
+      code: |-
+        test("returns 200", function () {
+          expect(res.getStatus()).to.equal(200);
+        });
+        test("the deleted account is gone", function () {
+          const ids = res.getBody().data.results.map((row) => row.id);
+          expect(ids).to.not.include(bru.getVar("bankAccountId"));
+        });
+
+docs: |-
+  The list again, after `wallet/Delete Bank Account`. Expected: 200, without the
+  id that was just removed.
+
+  This request exists because the delete's own response cannot prove the deletion:
+  a handler that returned the id without deleting anything would look identical.
+  Reading the collection back is the only check that the row is actually gone.
+
+settings:
+  encodeUrl: true
+  timeout: 0
+  followRedirects: true
+  maxRedirects: 5
+  forwardAuthorizationHeader: false

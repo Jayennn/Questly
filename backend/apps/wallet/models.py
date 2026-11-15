@@ -19,6 +19,11 @@ The tables:
 payment gateway and the gateway's answer. The money itself only appears in the
 ledger once the gateway says it settled, so a top-up that was never paid leaves
 no trace on any balance.
+
+`BankAccount` and `Withdrawal` are the same shape of thing in the other direction:
+a saved destination is an input, and a payout is a record. The payout copies the
+destination rather than pointing at it, because history must not change when the
+saved account does.
 """
 
 import uuid
@@ -33,6 +38,7 @@ from apps.wallet.enums import (
     EntryDirection,
     EscrowStatus,
     EventType,
+    NameCheckedBy,
     TopUpStatus,
     WithdrawalStatus,
 )
@@ -296,6 +302,57 @@ class TopUp(models.Model):
         return f"TopUp({self.external_id} {self.status} {self.amount})"
 
 
+class BankAccount(models.Model):
+    """A destination the user saved once, so a withdrawal is two fields.
+
+    Three things this row is **not**:
+
+    - Not the record of where money went. `Withdrawal` copies the destination onto
+      itself at creation, so editing or deleting this row cannot rewrite a payout
+      that already happened. This is the saved *input*.
+    - Not a default. There is no `is_default` column: the user picks the account
+      for each withdrawal, because a silent default is how money reaches the wrong
+      place when someone is in a hurry.
+    - Not proof of ownership beyond `name_checked_by`. Today that is `identity`,
+      which means the holder name matched the verified legal name — a string
+      comparison against a document a person reviewed, not an inquiry to the bank.
+    """
+
+    objects = models.Manager()
+
+    id = models.UUIDField(primary_key=True, default=uuid.uuid4, editable=False)
+    user = models.ForeignKey(
+        User,
+        on_delete=models.PROTECT,
+        related_name="bank_accounts",
+    )
+
+    bank_code = models.CharField(max_length=16)
+    account_number = models.CharField(max_length=32)
+    account_holder_name = models.CharField(max_length=150)
+    name_checked_by = models.CharField(max_length=16, choices=NameCheckedBy.choices)
+
+    created_at = models.DateTimeField(auto_now_add=True)
+    updated_at = models.DateTimeField(auto_now=True)
+
+    class Meta:
+        ordering = ("-created_at",)
+        indexes = [models.Index(fields=["user", "-created_at"])]
+        constraints = [
+            # The same destination saved twice would show as two identical rows in
+            # a picker, and a user choosing between them has no way to tell which
+            # is which. The number alone is not unique across banks, so the bank
+            # is part of the key.
+            models.UniqueConstraint(
+                fields=["user", "bank_code", "account_number"],
+                name="bank_account_unique_destination",
+            ),
+        ]
+
+    def __str__(self) -> str:
+        return f"BankAccount({self.bank_code} ****{self.account_number[-4:]})"
+
+
 class Withdrawal(models.Model):
     """One attempt to move money from a wallet to a bank account.
 
@@ -303,6 +360,11 @@ class Withdrawal(models.Model):
     account. A financial record has to say where the money went at the time it
     went there; a saved account that the user later edits must not rewrite the
     history of a payout that already happened.
+
+    `bank_account` is provenance and nothing else: it names the saved account the
+    details were copied from, and it is `SET_NULL` so deleting the saved account
+    cannot take the payout history with it. The four copied columns are the
+    record; if they and the FK ever disagree, they are right.
 
     `account_holder_name` is the name that must match the verified identity. The
     service compares it against the approved submission's `legal_name` and
@@ -321,6 +383,13 @@ class Withdrawal(models.Model):
     user = models.ForeignKey(
         User,
         on_delete=models.PROTECT,
+        related_name="withdrawals",
+    )
+    bank_account = models.ForeignKey(
+        BankAccount,
+        on_delete=models.SET_NULL,
+        null=True,
+        blank=True,
         related_name="withdrawals",
     )
 

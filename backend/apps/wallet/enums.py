@@ -69,6 +69,53 @@ class WithdrawalStatus(models.TextChoices):
     REVERSED = "reversed"
 
 
+# Bank codes the platform will send to. A closed list rather than free text: a
+# typo in a bank code is a payout that fails after the money has been reserved,
+# and the failure surfaces as an unexplained "processing" row.
+#
+# It lives here rather than in a service because two of them need it — saving an
+# account and requesting a payout — and a service importing another service for a
+# constant is how import cycles start.
+SUPPORTED_BANKS = frozenset(
+    {
+        "BCA",
+        "BNI",
+        "BRI",
+        "MANDIRI",
+        "PERMATA",
+        "CIMB",
+        "BSI",
+        "DANAMON",
+        "BTN",
+        "OCBC",
+        "PANIN",
+        "MEGA",
+    }
+)
+
+
+class NameCheckedBy(models.TextChoices):
+    """What made the platform believe a bank account belongs to its owner.
+
+    Two claims of very different strength, and the point of storing which one was
+    made is that a client cannot otherwise tell them apart:
+
+    - `identity` — the typed holder name was compared against the `legal_name` on
+      an approved KTP submission. This is what the build does.
+    - `provider` — the bank or the payout provider itself confirmed the owner of
+      that account number. **Nothing writes this value yet**: no account-inquiry
+      call exists, and recording `provider` for a string comparison would be the
+      platform claiming a check it never performed.
+
+    The value is declared rather than added later so a stored row keeps its
+    meaning when the inquiry integration lands, and so the API can say
+    `identity` today without a client having to special-case an absent field.
+    """
+
+    IDENTITY = "identity"
+    PROVIDER = "provider"
+
+
 class EscrowStatus(models.TextChoices):
     """Lifecycle of a quest's escrow hold.
 

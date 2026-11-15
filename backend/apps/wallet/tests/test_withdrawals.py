@@ -22,8 +22,8 @@ from rest_framework.test import APIClient
 
 from apps.users.enums import VerificationDecision, VerificationStatus
 from apps.users.models import User, VerificationSubmission
-from apps.wallet.enums import EventType, WithdrawalStatus
-from apps.wallet.models import LedgerTransaction, Withdrawal
+from apps.wallet.enums import EventType, NameCheckedBy, WithdrawalStatus
+from apps.wallet.models import BankAccount, LedgerTransaction, Withdrawal
 from apps.wallet.services import (
     account_for,
     balance_for,
@@ -80,20 +80,44 @@ def fund(user: User, amount: str = "1000000") -> None:
     credit(user, Decimal(amount), idempotency_key=f"top_up:test:{user.id}")
 
 
-def body(**overrides: Any) -> dict[str, Any]:
-    data: dict[str, Any] = {
-        "amount": 100000,
-        "bank_code": "BCA",
-        "account_number": "1234567890",
-        "account_holder_name": LEGAL_NAME,
-    }
+def make_bank_account(
+    user: User,
+    *,
+    bank_code: str = "BCA",
+    account_number: str = "1234567890",
+    holder: str = LEGAL_NAME,
+) -> BankAccount:
+    """A saved destination, written directly.
+
+    The save path is exercised in `test_bank_accounts.py`; these tests are about
+    what happens to money once a destination exists, so they should not have to go
+    through it to get one.
+    """
+    return BankAccount.objects.create(
+        user=user,
+        bank_code=bank_code,
+        account_number=account_number,
+        account_holder_name=holder,
+        name_checked_by=NameCheckedBy.IDENTITY,
+    )
+
+
+def body(user: User, **overrides: Any) -> dict[str, Any]:
+    """A withdrawal request: an amount and a saved account, nothing else.
+
+    Reuses the user's existing account when there is one, because the unique
+    constraint refuses a second identical row — which is the point of that
+    constraint, and a nuisance in a helper.
+    """
+    account = BankAccount.objects.filter(user=user).first() or make_bank_account(user)
+    data: dict[str, Any] = {"amount": 100000, "bank_account_id": str(account.id)}
     data.update(overrides)
     return data
 
 
 def request_withdrawal(user: User, **overrides: Any) -> Withdrawal:
     with patch.object(xendit, "create_payout", return_value=PAYOUT):
-        return withdrawal_service.request_withdrawal(user, body(**overrides))
+        return withdrawal_service.request_withdrawal(user, body(user, **overrides))
 
 
 @override_settings(XENDIT_MODE="live")
@@ -140,7 +164,9 @@ class ReserveTests(ThrottleIsolatedTestCase):
             return PAYOUT
 
         with patch.object(xendit, "create_payout", side_effect=fake):
-            withdrawal_service.request_withdrawal(self.user, body(amount=100000))
+            withdrawal_service.request_withdrawal(
+                self.user, body(self.user, amount=100000)
+            )
 
         self.assertEqual(captured["amount"], Decimal("100000.00"))
         self.assertEqual(captured["bank_code"], "BCA")
@@ -173,25 +199,49 @@ class EligibilityTests(ThrottleIsolatedTestCase):
 
         self.assertEqual(caught.exception.status_code, 409)
 
-    def test_the_holder_name_must_match_the_verified_identity(self) -> None:
+    def test_a_saved_name_that_no_longer_matches_the_identity_is_refused(self) -> None:
+        """The name is checked twice, and this is the second time.
+
+        An account is saved only after its holder name matched the verified legal
+        name. Re-verification can replace that name afterwards, and a saved row
+        must not keep routing money to the one that was superseded.
+        """
+        account = make_bank_account(self.user, holder="Budi Santosa")
+        VerificationSubmission.objects.filter(user=self.user).update(
+            legal_name="Budi Santoso Wijaya"
+        )
+
         with self.assertRaises(ServiceError) as caught:
-            request_withdrawal(self.user, account_holder_name="Someone Else")
+            request_withdrawal(self.user, bank_account_id=str(account.id))
 
         self.assertEqual(caught.exception.status_code, 403)
         self.assertEqual(Withdrawal.objects.count(), 0)
 
     def test_case_and_spacing_differences_are_accepted(self) -> None:
         """A bank compares the string; a person would call these a match."""
-        withdrawal = request_withdrawal(
-            self.user, account_holder_name="  BUDI   santoso "
-        )
+        account = make_bank_account(self.user, holder="  BUDI   santoso ")
+
+        withdrawal = request_withdrawal(self.user, bank_account_id=str(account.id))
 
         self.assertEqual(withdrawal.status, WithdrawalStatus.PROCESSING)
 
-    def test_a_different_name_is_not(self) -> None:
-        """The check must not be so loose that it accepts a name that differs."""
-        with self.assertRaises(ServiceError):
-            request_withdrawal(self.user, account_holder_name="Budi Santosa")
+    def test_an_account_belonging_to_someone_else_is_not_found(self) -> None:
+        """404, not 403: whether an id exists is not a stranger's business."""
+        other = make_user()
+        account = make_bank_account(other)
+
+        with self.assertRaises(ServiceError) as caught:
+            request_withdrawal(self.user, bank_account_id=str(account.id))
+
+        self.assertEqual(caught.exception.status_code, 404)
+        self.assertEqual(Withdrawal.objects.count(), 0)
+
+    def test_a_withdrawal_without_a_saved_account_is_refused(self) -> None:
+        with self.assertRaises(ServiceError) as caught:
+            request_withdrawal(self.user, bank_account_id=None)
+
+        self.assertEqual(caught.exception.status_code, 400)
+        self.assertEqual(Withdrawal.objects.count(), 0)
 
 
 class ValidationTests(ThrottleIsolatedTestCase):
@@ -212,22 +262,6 @@ class ValidationTests(ThrottleIsolatedTestCase):
     def test_below_the_minimum_is_refused(self) -> None:
         with self.assertRaises(ServiceError):
             request_withdrawal(self.user, amount=9999)
-
-    def test_an_unsupported_bank_is_refused(self) -> None:
-        with self.assertRaises(ServiceError) as caught:
-            request_withdrawal(self.user, bank_code="NOTABANK")
-
-        self.assertEqual(caught.exception.status_code, 400)
-
-    def test_the_bank_code_is_case_insensitive(self) -> None:
-        withdrawal = request_withdrawal(self.user, bank_code="bca")
-
-        self.assertEqual(withdrawal.bank_code, "BCA")
-
-    def test_a_non_numeric_account_number_is_refused(self) -> None:
-        for bad in ("abc123", "123", "123456789012345678901"):
-            with self.subTest(account_number=bad), self.assertRaises(ServiceError):
-                request_withdrawal(self.user, account_number=bad)
 
     def test_a_fractional_amount_is_refused(self) -> None:
         with self.assertRaises(ServiceError):
@@ -254,7 +288,7 @@ class GatewayFailureTests(ThrottleIsolatedTestCase):
             ),
             self.assertRaises(ServiceError),
         ):
-            withdrawal_service.request_withdrawal(self.user, body())
+            withdrawal_service.request_withdrawal(self.user, body(self.user))
 
         withdrawal = Withdrawal.objects.get(user=self.user)
         self.assertEqual(withdrawal.status, WithdrawalStatus.FAILED)
@@ -272,7 +306,7 @@ class GatewayFailureTests(ThrottleIsolatedTestCase):
             ),
             self.assertRaises(ServiceError),
         ):
-            withdrawal_service.request_withdrawal(self.user, body())
+            withdrawal_service.request_withdrawal(self.user, body(self.user))
 
         withdrawal = Withdrawal.objects.get(user=self.user)
         self.assertGreater(withdrawal.fee, Decimal("0"))
@@ -287,7 +321,7 @@ class GatewayFailureTests(ThrottleIsolatedTestCase):
             ),
             self.assertRaises(ServiceError),
         ):
-            withdrawal_service.request_withdrawal(self.user, body())
+            withdrawal_service.request_withdrawal(self.user, body(self.user))
 
         events = set(LedgerTransaction.objects.values_list("event_type", flat=True))
         self.assertIn(EventType.WITHDRAWAL_RESERVE, events)
@@ -461,11 +495,13 @@ class EndpointTests(ThrottleIsolatedTestCase):
     def test_requesting_requires_authentication(self) -> None:
         self.api.force_authenticate(None)
 
-        self.assertEqual(self.post("/api/wallet/withdrawals/", body()).status_code, 401)
+        self.assertEqual(
+            self.post("/api/wallet/withdrawals/", body(self.user)).status_code, 401
+        )
 
     def test_a_request_returns_the_withdrawal(self) -> None:
         with patch.object(xendit, "create_payout", return_value=PAYOUT):
-            response = self.post("/api/wallet/withdrawals/", body())
+            response = self.post("/api/wallet/withdrawals/", body(self.user))
 
         self.assertEqual(response.status_code, 201)
         data = json.loads(response.content)["data"]
@@ -473,10 +509,15 @@ class EndpointTests(ThrottleIsolatedTestCase):
         self.assertEqual(data["amount"], "100000.00")
         self.assertEqual(data["fee"], "2500.00")
         self.assertEqual(data["total_debited"], "102500.00")
+        # Provenance: the response names the saved account the details came from.
+        self.assertEqual(
+            data["bank_account_id"],
+            str(BankAccount.objects.get(user=self.user).id),
+        )
 
     def test_the_account_number_is_masked(self) -> None:
         with patch.object(xendit, "create_payout", return_value=PAYOUT):
-            response = self.post("/api/wallet/withdrawals/", body())
+            response = self.post("/api/wallet/withdrawals/", body(self.user))
 
         data = json.loads(response.content)["data"]
         self.assertEqual(data["account_number"], "******7890")
@@ -487,23 +528,48 @@ class EndpointTests(ThrottleIsolatedTestCase):
         fund(poor, "50000")
         self.api.force_authenticate(poor)
 
-        response = self.post("/api/wallet/withdrawals/", body(amount=100000))
+        response = self.post("/api/wallet/withdrawals/", body(poor, amount=100000))
 
         self.assertEqual(response.status_code, 402)
 
-    def test_a_name_mismatch_answers_403(self) -> None:
+    def test_an_account_that_is_not_the_callers_answers_404(self) -> None:
+        other = make_user()
+        account = make_bank_account(other)
+
         response = self.post(
-            "/api/wallet/withdrawals/", body(account_holder_name="Someone Else")
+            "/api/wallet/withdrawals/",
+            {"amount": 100000, "bank_account_id": str(account.id)},
         )
 
-        self.assertEqual(response.status_code, 403)
+        self.assertEqual(response.status_code, 404)
+
+    def test_an_inline_destination_is_not_accepted(self) -> None:
+        """The old body shape must fail loudly, not silently pick something."""
+        response = self.post(
+            "/api/wallet/withdrawals/",
+            {
+                "amount": 100000,
+                "bank_code": "BCA",
+                "account_number": "1234567890",
+                "account_holder_name": LEGAL_NAME,
+            },
+        )
+
+        self.assertEqual(response.status_code, 400)
+        self.assertIn("bank_account_id", json.loads(response.content)["errors"])
 
     def test_an_unverified_account_answers_403(self) -> None:
         unverified = make_user(verified=False)
         fund(unverified, "1000000")
+        # A row written before the account lost its standing — the withdrawal path
+        # must refuse on its own, not rely on the save path having done so.
+        account = make_bank_account(unverified)
         self.api.force_authenticate(unverified)
 
-        response = self.post("/api/wallet/withdrawals/", body())
+        response = self.post(
+            "/api/wallet/withdrawals/",
+            {"amount": 100000, "bank_account_id": str(account.id)},
+        )
 
         self.assertEqual(response.status_code, 403)
 

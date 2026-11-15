@@ -1,0 +1,52 @@
+info:
+  name: Delete Bank Account
+  type: http
+  seq: 11
+  tags:
+    - withdrawal
+
+http:
+  method: DELETE
+  url: "{{baseUrl}}/api/wallet/bank-accounts/{{bankAccountId}}/"
+  auth:
+    type: bearer
+    token: "{{verifiedAccessToken}}"
+
+runtime:
+  scripts:
+    - type: tests
+      code: |-
+        test("returns 200", function () {
+          expect(res.getStatus()).to.equal(200);
+        });
+        test("the id that was removed comes back", function () {
+          expect(res.getBody().data.id).to.equal(bru.getVar("bankAccountId"));
+        });
+docs: |-
+  Remove a saved destination (`DELETE /api/wallet/bank-accounts/{id}/`).
+  Authenticated.
+
+  **A hard delete, and safe because nothing depends on the row.** Every payout
+  that used this account copied the destination onto itself when it was created,
+  and its `bank_account` reference is `SET_NULL` — so a user tidying up their
+  accounts cannot rewrite where money already went, and
+  `wallet/Read Withdrawal` keeps answering with the bank and masked number the
+  money actually went to.
+
+  Allowed while a payout is in flight, for the same reason.
+
+  Someone else's account answers **404**, not 403: whether an id exists is not a
+  stranger's business.
+
+  `wallet/Bank Accounts After Delete` runs next and proves it is gone, so this
+  request does not have to script a second call to find out.
+
+  Expected: 200 with the id that was removed.
+  Errors: 401; 404 unknown or not the caller's.
+
+settings:
+  encodeUrl: true
+  timeout: 0
+  followRedirects: true
+  maxRedirects: 5
+  forwardAuthorizationHeader: false

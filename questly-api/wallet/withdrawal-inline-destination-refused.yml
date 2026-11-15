@@ -1,0 +1,57 @@
+info:
+  name: Withdrawal Inline Destination Refused
+  type: http
+  seq: 13
+  tags:
+    - withdrawal
+
+http:
+  method: POST
+  url: "{{baseUrl}}/api/wallet/withdrawals/"
+  auth:
+    type: bearer
+    token: "{{verifiedAccessToken}}"
+  body:
+    type: json
+    data: |-
+      {
+        "amount": 50000,
+        "bank_code": "BCA",
+        "account_number": "1234567890",
+        "account_holder_name": "Alex Pratama"
+      }
+
+runtime:
+  scripts:
+    - type: tests
+      code: |-
+        test("returns 400", function () {
+          expect(res.getStatus()).to.equal(400);
+        });
+        test("the missing field is named", function () {
+          // A silent fallback to some other destination would be worse than the
+          // error: the caller would have sent money somewhere they did not pick.
+          expect(res.getBody().errors).to.have.property("bank_account_id");
+        });
+
+docs: |-
+  The body shape from before saved accounts existed
+  (`POST /api/wallet/withdrawals/`). Expected: **400**.
+
+  A destination typed into the request is one the platform has never checked —
+  there is no row saying a reviewer compared its holder name to an identity. The
+  endpoint therefore takes an id and nothing else, and an inline body fails
+  loudly rather than being quietly resolved to something.
+
+  This request exists because a compatibility shim is the tempting thing to add
+  here, and a shim would mean two ways to name a destination: one that was checked
+  when it was saved, and one that was not.
+
+  Errors: 400; nothing is reserved and no row is written.
+
+settings:
+  encodeUrl: true
+  timeout: 0
+  followRedirects: true
+  maxRedirects: 5
+  forwardAuthorizationHeader: false

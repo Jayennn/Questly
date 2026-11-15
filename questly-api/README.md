@@ -87,9 +87,15 @@ All 69 requests and 233 assertions pass against a clean database.
 | `wallet/Read My Statement` | `GET /api/wallet/transactions/` | bearer | 200 entries |
 | `wallet/Create Top-Up` | `POST /api/wallet/top-ups/` | bearer | 201 pending top-up |
 | `wallet/Read Top-Up` | `GET /api/wallet/top-ups/{id}/` | bearer | 200 top-up |
+| `wallet/Create Bank Account` | `POST /api/wallet/bank-accounts/` | bearer, verified | 201 saved account |
+| `wallet/List Bank Accounts` | `GET /api/wallet/bank-accounts/` | bearer | 200 saved accounts |
+| `wallet/Save Bank Account Again` | `POST /api/wallet/bank-accounts/` | bearer, verified | 409 already saved |
 | `wallet/Create Withdrawal` | `POST /api/wallet/withdrawals/` | bearer, verified | 201 processing withdrawal |
 | `wallet/Read Withdrawal` | `GET /api/wallet/withdrawals/{id}/` | bearer | 200 withdrawal |
 | `wallet/Simulate Withdrawal` | `POST /api/wallet/withdrawals/{id}/simulate/` | bearer | 200 succeeded |
+| `wallet/Delete Bank Account` | `DELETE /api/wallet/bank-accounts/{id}/` | bearer | 200 removed |
+| `wallet/Bank Accounts After Delete` | `GET /api/wallet/bank-accounts/` | bearer | 200 without it |
+| `wallet/Withdrawal Inline Destination Refused` | `POST /api/wallet/withdrawals/` | bearer | 400 |
 | `gamification/My Gamification` | `GET /api/gamification/me/` | bearer | 200 xp, level, trust |
 | `gamification/Leaderboard` | `GET /api/gamification/leaderboard/` | bearer | 200 ranked rows |
 | `session/Logout` | `POST /api/auth/logout/` | bearer + refresh token in body | 200 |
@@ -764,12 +770,54 @@ Moving money out of the system. Three ledger events:
 - **`withdrawal_reversal`** — debits clearing (or external, if already settled)
   and returns funds and fee in full to the user's available balance.
 
+### The destination is a saved account
+
+A withdrawal is **two fields**: `amount` and `bank_account_id`. The destination is
+saved once and checked once, then chosen per payout.
+
+That is a deliberate break with the earlier inline body (`bank_code`,
+`account_number`, `account_holder_name` per request), and the old shape now
+answers `400`. A shim accepting both would mean two ways to name a destination —
+one whose holder name a reviewer's record covers, and one that arrived in a
+request body and was checked by nothing.
+
+| Saved-account field | Rules |
+|---|---|
+| `bank_code` | one of `BCA`, `BNI`, `BRI`, `MANDIRI`, `PERMATA`, `CIMB`, `BSI`, `DANAMON`, `BTN`, `OCBC`, `PANIN`, `MEGA`; stored uppercase |
+| `account_number` | 6–20 digits, masked in every response |
+| `account_holder_name` | **must match the verified legal name** on the approved identity, compared ignoring case and repeated spaces |
+| `name_checked_by` | `identity` — see below |
+
+`name_checked_by` is the honest part of the response. `identity` means the typed
+holder name matched the `legal_name` on a KTP a reviewer approved: a string
+comparison against a document. It does **not** mean the bank confirmed who owns
+that account number. `provider` is the value that would say that, and nothing
+writes it, because no account-inquiry call exists — recording it for a string
+comparison would be the platform claiming a check it never performed.
+
+### The name is checked twice
+
+Once when the account is saved, so a user learns immediately that the name will
+not be accepted while they can still fix it. And again when a withdrawal is made,
+because re-verification can replace the legal name afterwards — a saved row must
+not keep routing money to the name that was superseded.
+
+### Why a saved account is safe to delete
+
+The destination is **copied** onto the withdrawal at creation. `bank_account_id`
+on the withdrawal is provenance and becomes `null` when the saved account is
+deleted; the copied `bank_code`, `account_number` and `account_holder_name` are
+the record and never change. So a user tidying up their accounts cannot rewrite
+where money already went, and a payout stays readable after its account is gone.
+
+There is no default account and no way to mark one. A default is a silent
+destination, and the failure mode of a silent destination is money sent to the
+wrong place by someone in a hurry.
+
 | Field | Rules |
 |---|---|
 | `amount` | whole rupiah, 10 000 – 10 000 000 |
-| `bank_code` | one of `BCA`, `BNI`, `BRI`, `MANDIRI`, `PERMATA`, `CIMB`, `BSI`, `DANAMON`, `BTN`, `OCBC`, `PANIN`, `MEGA` |
-| `account_number` | 6–20 digits, masked in read responses |
-| `account_holder_name` | **must match the verified legal name** on the approved identity, compared ignoring case and repeated spaces |
+| `bank_account_id` | one of the caller's saved accounts; someone else's answers `404` |
 | `fee` | Rp 2.500, charged on top and refunded when the payout does not happen |
 
 The response carries `simulatable`, which is true only in test mode: that is

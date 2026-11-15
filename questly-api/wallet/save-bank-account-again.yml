@@ -1,0 +1,53 @@
+info:
+  name: Save Bank Account Again
+  type: http
+  seq: 7
+  tags:
+    - withdrawal
+
+http:
+  method: POST
+  url: "{{baseUrl}}/api/wallet/bank-accounts/"
+  auth:
+    type: bearer
+    token: "{{verifiedAccessToken}}"
+  body:
+    type: json
+    data: |-
+      {
+        "bank_code": "BCA",
+        "account_number": "1234567890",
+        "account_holder_name": "Alex Pratama"
+      }
+
+runtime:
+  scripts:
+    - type: tests
+      code: |-
+        test("returns 409", function () {
+          expect(res.getStatus()).to.equal(409);
+        });
+        test("the refusal says it is already saved", function () {
+          expect(res.getBody().message.toLowerCase()).to.include("already saved");
+        });
+
+docs: |-
+  The same destination, twice (`POST /api/wallet/bank-accounts/`). Expected: **409**.
+
+  Saved twice it would appear in the picker as two rows a user cannot tell apart,
+  and choosing either would be the same payout — so the second is refused rather
+  than silently deduplicated. A silent dedupe would leave the client believing it
+  created something.
+
+  The constraint is on `(user, bank_code, account_number)`: the same number at two
+  banks is two real accounts, and the number alone is only unique within a bank.
+
+  This request runs after `wallet/Create Bank Account`, which is what makes the
+  duplicate real.
+
+settings:
+  encodeUrl: true
+  timeout: 0
+  followRedirects: true
+  maxRedirects: 5
+  forwardAuthorizationHeader: false
