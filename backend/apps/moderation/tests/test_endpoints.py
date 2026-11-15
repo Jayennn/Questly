@@ -19,6 +19,7 @@ from apps.quests.enums import QuestStatus
 from apps.quests.tests.helpers import QuestApiMixin, fund, make_quest, make_user
 from apps.users.enums import Role
 from apps.wallet.services import hold_for_quest
+from config.errors import ErrorCode
 
 REASON = "This quest asks for payment outside the platform."
 DELETE_REASON = "The description solicits off-platform payment."
@@ -48,7 +49,12 @@ class ReportEndpointTests(QuestApiMixin):
         return self.post("/api/reports/", payload)
 
     def test_authentication_is_required(self) -> None:
-        self.assertEqual(self.report().status_code, 401)
+        response = self.report()
+
+        self.assertEqual(response.status_code, 401)
+        self.assertEqual(
+            self.body(response)["error"]["code"], ErrorCode.AUTHENTICATION_REQUIRED
+        )
 
     def test_a_report_is_created(self) -> None:
         self.authenticate(self.reporter)
@@ -67,7 +73,12 @@ class ReportEndpointTests(QuestApiMixin):
         self.authenticate(self.reporter)
         self.report()
 
-        self.assertEqual(self.report().status_code, 409)
+        response = self.report()
+
+        self.assertEqual(response.status_code, 409)
+        self.assertEqual(
+            self.body(response)["error"]["code"], ErrorCode.REPORT_ALREADY_OPEN
+        )
 
     def test_a_short_reason_is_a_validation_error(self) -> None:
         self.authenticate(self.reporter)
@@ -75,7 +86,9 @@ class ReportEndpointTests(QuestApiMixin):
         response = self.report({"reason": "bad"})
 
         self.assertEqual(response.status_code, 400)
-        self.assertIn("reason", self.body(response)["errors"])
+        body = self.body(response)["error"]
+        self.assertIn("reason", body["details"])
+        self.assertEqual(body["code"], ErrorCode.REPORT_INVALID)
 
     def test_an_invisible_target_is_not_found(self) -> None:
         hidden = make_quest(make_user(), status=QuestStatus.APPLIED)
@@ -84,6 +97,9 @@ class ReportEndpointTests(QuestApiMixin):
         response = self.report({"target_id": str(hidden.id)})
 
         self.assertEqual(response.status_code, 404)
+        self.assertEqual(
+            self.body(response)["error"]["code"], ErrorCode.REPORT_TARGET_NOT_FOUND
+        )
 
 
 class ReportAdminEndpointTests(QuestApiMixin):
@@ -116,7 +132,11 @@ class ReportAdminEndpointTests(QuestApiMixin):
             f"/api/admin/users/{self.reporter.id}/moderation/",
         ):
             with self.subTest(path=path):
-                self.assertEqual(self.get(path).status_code, 403)
+                response = self.get(path)
+                self.assertEqual(response.status_code, 403)
+                self.assertEqual(
+                    self.body(response)["error"]["code"], ErrorCode.PERMISSION_DENIED
+                )
 
     def test_the_queue_lists_the_report_with_counts(self) -> None:
         self.authenticate(self.admin)
@@ -168,7 +188,9 @@ class ReportAdminEndpointTests(QuestApiMixin):
         response = self.get("/api/admin/reports/?created_from=yesterday")
 
         self.assertEqual(response.status_code, 400)
-        self.assertIn("created_from", self.body(response)["errors"])
+        body = self.body(response)["error"]
+        self.assertIn("created_from", body["details"])
+        self.assertEqual(body["code"], ErrorCode.INVALID_QUERY_PARAMETERS)
 
     def test_the_detail_carries_the_reporter_history(self) -> None:
         self.authenticate(self.admin)
@@ -209,8 +231,11 @@ class ReportAdminEndpointTests(QuestApiMixin):
     def test_an_unknown_report_is_not_found(self) -> None:
         self.authenticate(self.admin)
 
+        response = self.get(f"/api/admin/reports/{uuid.uuid4()}/")
+
+        self.assertEqual(response.status_code, 404)
         self.assertEqual(
-            self.get(f"/api/admin/reports/{uuid.uuid4()}/").status_code, 404
+            self.body(response)["error"]["code"], ErrorCode.REPORT_NOT_FOUND
         )
 
 
@@ -278,6 +303,9 @@ class QuestModerationEndpointTests(QuestApiMixin):
         )
 
         self.assertEqual(response.status_code, 409)
+        self.assertEqual(
+            self.body(response)["error"]["code"], ErrorCode.QUEST_NOT_DELETABLE
+        )
         self.assertTrue(
             AuditLog.objects.filter(
                 action=AuditAction.QUEST_DELETE_REFUSED, object_id=paid.id
@@ -287,8 +315,11 @@ class QuestModerationEndpointTests(QuestApiMixin):
     def test_an_unknown_quest_is_not_found(self) -> None:
         self.authenticate(self.admin)
 
+        response = self.get(f"/api/admin/quests/{uuid.uuid4()}/")
+
+        self.assertEqual(response.status_code, 404)
         self.assertEqual(
-            self.get(f"/api/admin/quests/{uuid.uuid4()}/").status_code, 404
+            self.body(response)["error"]["code"], ErrorCode.QUEST_NOT_FOUND
         )
 
 
@@ -330,7 +361,7 @@ class ReportedUserEndpointTests(QuestApiMixin):
     def test_an_unknown_user_is_not_found(self) -> None:
         self.authenticate(self.admin)
 
-        self.assertEqual(
-            self.get(f"/api/admin/users/{uuid.uuid4()}/moderation/").status_code,
-            404,
-        )
+        response = self.get(f"/api/admin/users/{uuid.uuid4()}/moderation/")
+
+        self.assertEqual(response.status_code, 404)
+        self.assertEqual(self.body(response)["error"]["code"], ErrorCode.USER_NOT_FOUND)

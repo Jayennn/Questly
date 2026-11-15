@@ -160,42 +160,67 @@ class WebhookThrottleTests(ThrottleIsolatedTestCase):
             self.assertEqual(response.status_code, 401)
 
 
-class SettingsTests(ThrottleIsolatedTestCase):
-    """The two settings whose unsafe value used to be the default.
+class SettingsProbe(ThrottleIsolatedTestCase):
+    """Reads a settings module in a subprocess.
 
-    Read in a subprocess with the variable removed, because the value in this
-    process was decided at import time and reloading a settings module mid-suite
-    is a way to break the tests that run after it.
+    A subprocess rather than a reload: the value in this process was decided at
+    import time, and reloading a settings module mid-suite is a way to break the
+    tests that run after it. No test methods here — it exists to be inherited.
     """
 
     def read_settings(self, unset: str) -> dict[str, object]:
         env = {k: v for k, v in os.environ.items() if k != unset}
+        values = self.run_settings_probe(
+            "{'DEBUG': settings.DEBUG, 'HOSTS': settings.ALLOWED_HOSTS}", env=env
+        )
+        return cast(dict[str, object], values)
+
+    def run_settings_probe(
+        self,
+        expression: str,
+        *,
+        module: str = "config.settings",
+        env: dict[str, str] | None = None,
+    ) -> object:
+        """Import `module` in a subprocess and print `expression` as JSON.
+
+        A subprocess, not a reload: the value in this process was decided at
+        import time, and reloading a settings module mid-suite is a way to break
+        the tests that run after it.
+        """
+        probe_env = dict(os.environ if env is None else env)
+        # Named outright, not `setdefault`: the parent process exports
+        # DJANGO_SETTINGS_MODULE, so a child would inherit the suite's module
+        # and the probe would read the wrong settings.
+        probe_env["DJANGO_SETTINGS_MODULE"] = module
         # The suite's own key, so the subprocess gets past the SECRET_KEY check.
-        env["DJANGO_SECRET_KEY"] = "subprocess-not-a-real-secret"
+        probe_env["DJANGO_SECRET_KEY"] = "subprocess-not-a-real-secret"
         result = subprocess.run(
             [
                 sys.executable,
                 "-c",
-                "import django, os, json;"
-                "os.environ.setdefault('DJANGO_SETTINGS_MODULE','config.settings');"
+                "import django, json;"
                 "django.setup();"
                 "from django.conf import settings;"
-                "print(json.dumps({'DEBUG': settings.DEBUG,"
-                " 'HOSTS': settings.ALLOWED_HOSTS}))",
+                f"print(json.dumps({expression}))",
             ],
             capture_output=True,
             text=True,
-            env=env,
+            env=probe_env,
             cwd=str(self.settings_module_dir()),
         )
         self.assertEqual(result.returncode, 0, result.stderr)
-        return cast(dict[str, object], json.loads(result.stdout))
+        return json.loads(result.stdout)
 
     @staticmethod
     def settings_module_dir() -> "os.PathLike[str]":
         from django.conf import settings
 
         return Path(settings.BASE_DIR)
+
+
+class SettingsTests(SettingsProbe):
+    """The two settings whose unsafe value used to be the default."""
 
     def test_debug_is_off_when_the_variable_is_absent(self) -> None:
         """A debug page prints SECRET_KEY on any 500, so off is the default."""
@@ -217,3 +242,81 @@ class SettingsTests(ThrottleIsolatedTestCase):
 
         self.assertIn("localhost", hosts)
         self.assertIn("127.0.0.1", hosts)
+
+
+class TestSettingsTests(SettingsProbe):
+    """The suite must not read a rate limit from the developer's `.env`.
+
+    `config.settings_test` pins every scope to a literal, and `manage.py test`
+    selects it. Both halves are checked here, because either alone is enough to
+    reintroduce the defect: a pinned module nothing loads changes nothing, and a
+    module that still consults the environment is not pinned.
+
+    The subprocess gets a hostile environment — ceilings high enough that a test
+    walking to the limit would never see a `429` — which is exactly the state a
+    developer's `.env` can put the suite in.
+    """
+
+    def test_the_suite_runs_against_the_pinned_rates(self) -> None:
+        from django.conf import settings
+
+        from config.settings_test import TEST_THROTTLE_RATES
+
+        rates = cast(dict[str, str], settings.REST_FRAMEWORK["DEFAULT_THROTTLE_RATES"])
+
+        self.assertEqual(rates, TEST_THROTTLE_RATES)
+
+    def test_a_local_override_does_not_reach_the_suite(self) -> None:
+        from config.settings_test import TEST_THROTTLE_RATES
+
+        env = {
+            key: value
+            for key, value in os.environ.items()
+            if not key.startswith("DJANGO_THROTTLE_")
+        }
+        # One raised, one malformed: the first would let a test walk past the
+        # limit, the second makes `config.settings` refuse to import at all.
+        env["DJANGO_THROTTLE_LOGIN"] = "999/min"
+        env["DJANGO_THROTTLE_TOP_UP"] = "not-a-rate"
+
+        rates = cast(
+            dict[str, str],
+            self.run_settings_probe(
+                "settings.REST_FRAMEWORK['DEFAULT_THROTTLE_RATES']",
+                module="config.settings_test",
+                env=env,
+            ),
+        )
+
+        self.assertEqual(rates, TEST_THROTTLE_RATES)
+
+    def test_a_scope_with_no_pinned_rate_is_a_startup_error(self) -> None:
+        """A scope added to `config.settings` alone would read `.env` again.
+
+        Checked in a subprocess because it raises at import, which would take
+        this process down with it.
+        """
+        result = subprocess.run(
+            [
+                sys.executable,
+                "-c",
+                "import django, os;"
+                "os.environ.setdefault("
+                "'DJANGO_SETTINGS_MODULE', 'config.settings_test');"
+                "django.setup();"
+                # A scope added to the product settings and forgotten here.
+                "import config.settings;"
+                "config.settings.REST_FRAMEWORK['DEFAULT_THROTTLE_RATES']["
+                "'new-scope'] = '5/hour';"
+                "import importlib, config.settings_test;"
+                "importlib.reload(config.settings_test)",
+            ],
+            capture_output=True,
+            text=True,
+            env={**os.environ, "DJANGO_SECRET_KEY": "subprocess-not-a-real-secret"},
+            cwd=str(self.settings_module_dir()),
+        )
+
+        self.assertNotEqual(result.returncode, 0)
+        self.assertIn("throttle scopes", result.stderr)
+        self.assertIn("new-scope", result.stderr)

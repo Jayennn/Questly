@@ -29,7 +29,7 @@ from apps.wallet.enums import EscrowStatus
 from apps.wallet.models import EscrowHold
 from apps.wallet.services import hold_for_quest
 from apps.wallet.services.ledger import account_for, balance_for
-from config.errors import ServiceError
+from config.errors import ErrorCode, ServiceError
 
 REASON = "Prohibited content in the description."
 DELETE_REASON = "The description solicits off-platform payment."
@@ -108,12 +108,14 @@ class ReportedQuestQueueTests(TestCase):
             list_reported_quests({"sort": "alphabetically"})
 
         self.assertEqual(caught.exception.status_code, 400)
+        self.assertEqual(caught.exception.code, ErrorCode.INVALID_QUERY_PARAMETERS)
 
     def test_an_unknown_status_is_refused(self) -> None:
         with self.assertRaises(ServiceError) as caught:
             list_reported_quests({"status": "pending"})
 
         self.assertEqual(caught.exception.status_code, 400)
+        self.assertEqual(caught.exception.code, ErrorCode.INVALID_QUERY_PARAMETERS)
 
     def test_a_deleted_quest_leaves_the_queue(self) -> None:
         quest = make_quest(self.giver)
@@ -208,6 +210,7 @@ class QuestModerationReadTests(TestCase):
             read_quest_for_moderation(uuid.uuid4())
 
         self.assertEqual(caught.exception.status_code, 404)
+        self.assertEqual(caught.exception.code, ErrorCode.QUEST_NOT_FOUND)
 
 
 class DeleteQuestTests(TestCase):
@@ -275,6 +278,7 @@ class DeleteQuestTests(TestCase):
             delete_quest(self.admin, quest.id, {"reason": DELETE_REASON})
 
         self.assertEqual(caught.exception.status_code, 409)
+        self.assertEqual(caught.exception.code, ErrorCode.QUEST_NOT_DELETABLE)
         quest.refresh_from_db()
         self.assertIsNone(quest.deleted_at)
         self.assertTrue(
@@ -355,6 +359,7 @@ class DeleteQuestTests(TestCase):
             )
 
         self.assertEqual(caught.exception.status_code, 409)
+        self.assertEqual(caught.exception.code, ErrorCode.REPORT_TARGET_MISMATCH)
         quest.refresh_from_db()
         self.assertIsNone(quest.deleted_at)
 
@@ -367,12 +372,16 @@ class DeleteQuestTests(TestCase):
             delete_quest(self.admin, quest.id, {"reason": "bad"})
 
         self.assertEqual(caught.exception.status_code, 400)
+        # A malformed deletion reason is a bad field, not a bad report: the
+        # report this deletion may cite is a separate, optional value.
+        self.assertEqual(caught.exception.code, ErrorCode.VALIDATION_ERROR)
 
     def test_an_unknown_quest_is_not_found(self) -> None:
         with self.assertRaises(ServiceError) as caught:
             delete_quest(self.admin, uuid.uuid4(), {"reason": DELETE_REASON})
 
         self.assertEqual(caught.exception.status_code, 404)
+        self.assertEqual(caught.exception.code, ErrorCode.QUEST_NOT_FOUND)
 
 
 class ReportedUserQueueTests(TestCase):
@@ -419,6 +428,10 @@ class ReportedUserQueueTests(TestCase):
             list_reported_users({"account_status": "ghosted"})
 
         self.assertEqual(caught.exception.status_code, 400)
+        # A filter value in a listing is a query-parameter problem, not a bad
+        # report: the same helper validates a report body and a filter, and only
+        # the caller knows which condition it is describing.
+        self.assertEqual(caught.exception.code, ErrorCode.INVALID_QUERY_PARAMETERS)
 
 
 class UserModerationReadTests(TestCase):
@@ -482,6 +495,7 @@ class UserModerationReadTests(TestCase):
             read_user_for_moderation(uuid.uuid4())
 
         self.assertEqual(caught.exception.status_code, 404)
+        self.assertEqual(caught.exception.code, ErrorCode.USER_NOT_FOUND)
 
 
 class SoftDeleteVisibilityTests(TestCase):
@@ -551,3 +565,4 @@ class SoftDeleteVisibilityTests(TestCase):
             )
 
         self.assertEqual(caught.exception.status_code, 404)
+        self.assertEqual(caught.exception.code, ErrorCode.REPORT_TARGET_NOT_FOUND)

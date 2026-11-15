@@ -3,6 +3,7 @@ from rest_framework.test import APIClient
 
 from apps.users.enums import AccountStatus, VerificationStatus
 from apps.users.models import User
+from config.errors import ErrorCode
 
 from .helpers import PASSWORD, ApiTestMixin
 
@@ -68,7 +69,10 @@ class ProfileTests(ApiTestMixin):
         response = self.patch("/api/users/me/", {"email": "new@questly.app"})
 
         self.assertEqual(response.status_code, 400)
-        self.assertIn("email", self.body(response)["errors"])
+        self.assertIn("email", self.body(response)["error"]["details"])
+        self.assertEqual(
+            self.body(response)["error"]["code"], ErrorCode.VALIDATION_ERROR
+        )
         self.user.refresh_from_db()
         self.assertEqual(self.user.email, "hero@questly.app")
 
@@ -78,6 +82,9 @@ class ProfileTests(ApiTestMixin):
         )
 
         self.assertEqual(response.status_code, 409)
+        self.assertEqual(
+            self.body(response)["error"]["code"], ErrorCode.PHONE_ALREADY_REGISTERED
+        )
         self.user.refresh_from_db()
         self.assertEqual(self.user.phone_number, "+6280000000001")
 
@@ -85,13 +92,19 @@ class ProfileTests(ApiTestMixin):
         response = self.patch("/api/users/me/", {"phone_number": "0812345678"})
 
         self.assertEqual(response.status_code, 400)
-        self.assertIn("phone_number", self.body(response)["errors"])
+        self.assertIn("phone_number", self.body(response)["error"]["details"])
+        self.assertEqual(
+            self.body(response)["error"]["code"], ErrorCode.VALIDATION_ERROR
+        )
 
     def test_update_rejects_too_short_username(self) -> None:
         response = self.patch("/api/users/me/", {"username": "x"})
 
         self.assertEqual(response.status_code, 400)
-        self.assertIn("username", self.body(response)["errors"])
+        self.assertIn("username", self.body(response)["error"]["details"])
+        self.assertEqual(
+            self.body(response)["error"]["code"], ErrorCode.VALIDATION_ERROR
+        )
 
     def test_public_profile_hides_private_fields(self) -> None:
         response = self.get(f"/api/users/{self.other.id}/")
@@ -109,11 +122,15 @@ class ProfileTests(ApiTestMixin):
         response = self.get(f"/api/users/{self.user.id}/")
 
         self.assertEqual(response.status_code, 404)
+        self.assertEqual(
+            self.body(response)["error"]["code"], ErrorCode.PROFILE_NOT_PUBLIC
+        )
 
     def test_public_profile_unknown_id_is_not_found(self) -> None:
         response = self.get("/api/users/00000000-0000-4000-8000-000000000000/")
 
         self.assertEqual(response.status_code, 404)
+        self.assertEqual(self.body(response)["error"]["code"], ErrorCode.USER_NOT_FOUND)
 
     def test_list_requires_authentication(self) -> None:
         self.api.credentials()
@@ -204,9 +221,15 @@ class ProfileTests(ApiTestMixin):
         response = self.get("/api/users/?verification_status=bogus")
 
         self.assertEqual(response.status_code, 400)
-        self.assertIn("verification_status", self.body(response)["errors"])
+        self.assertIn("verification_status", self.body(response)["error"]["details"])
+        self.assertEqual(
+            self.body(response)["error"]["code"], ErrorCode.INVALID_QUERY_PARAMETERS
+        )
 
     def test_list_rejects_a_page_past_the_end(self) -> None:
         response = self.get("/api/users/?page=99")
 
         self.assertEqual(response.status_code, 404)
+        self.assertEqual(
+            self.body(response)["error"]["code"], ErrorCode.PAGE_OUT_OF_RANGE
+        )

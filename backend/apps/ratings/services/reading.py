@@ -9,7 +9,7 @@ from apps.quests.enums import QuestStatus
 from apps.quests.models import Quest
 from apps.ratings.models import Rating
 from apps.users.models import User
-from config.errors import ServiceError
+from config.errors import ErrorCode, ServiceError
 
 from .access import participants_for, window_for
 
@@ -28,12 +28,12 @@ def read(user: User, quest_id: uuid.UUID) -> dict[str, Any]:
     """
     quest = Quest.objects.filter(id=quest_id).first()
     if quest is None:
-        raise ServiceError("Quest not found", 404)
+        raise ServiceError("Quest not found", 404, code=ErrorCode.QUEST_NOT_FOUND)
 
     giver, adventurer = participants_for(quest)
     participant_ids = {giver.id} | ({adventurer.id} if adventurer else set())
     if user.id not in participant_ids:
-        raise ServiceError("Quest not found", 404)
+        raise ServiceError("Quest not found", 404, code=ErrorCode.QUEST_NOT_FOUND)
 
     ratings = list(Rating.objects.filter(quest=quest).select_related("reviewer"))
     moment = timezone.now()

@@ -33,7 +33,7 @@ from apps.wallet.services.ledger import (
     external_account,
     post,
 )
-from config.errors import ServiceError
+from config.errors import ErrorCode, ServiceError
 
 COMMISSION_ACCOUNT_CODE = "PLATFORM_COMMISSION"
 ZERO = Decimal("0.00")
@@ -97,6 +97,7 @@ def hold_for_quest(giver: User, quest: Quest) -> EscrowHold:
         raise ServiceError(
             f"Your available balance is {available}, which does not cover {amount}",
             402,
+            code=ErrorCode.INSUFFICIENT_BALANCE,
         )
 
     account = escrow_account(quest)
@@ -153,9 +154,15 @@ def release_escrow(quest: Quest, adventurer: User) -> Release:
     with transaction.atomic():
         hold = EscrowHold.objects.select_for_update().filter(quest=quest).first()
         if hold is None:
-            raise ServiceError("This quest has no escrow hold", 409)
+            raise ServiceError(
+                "This quest has no escrow hold", 409, code=ErrorCode.ESCROW_NOT_FOUND
+            )
         if hold.status != EscrowStatus.HELD:
-            raise ServiceError(f"Escrow for this quest is already {hold.status}", 409)
+            raise ServiceError(
+                f"Escrow for this quest is already {hold.status}",
+                409,
+                code=ErrorCode.ESCROW_ALREADY_SETTLED,
+            )
 
         commission, net = split_commission(hold.amount)
 

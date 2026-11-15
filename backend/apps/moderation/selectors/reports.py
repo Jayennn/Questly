@@ -25,7 +25,7 @@ from apps.moderation.params import (
     positive,
     status_list,
 )
-from config.errors import ServiceError
+from config.errors import ErrorCode, ServiceError
 
 
 def report_rows(target_type: str, target_ids: list[uuid.UUID]) -> dict:
@@ -87,7 +87,12 @@ def sorted_reported(
 
     category = params.get("category")
     if category not in (None, ""):
-        choice(category, ReportCategory.values, "category")
+        choice(
+            category,
+            ReportCategory.values,
+            "category",
+            ErrorCode.INVALID_QUERY_PARAMETERS,
+        )
         queryset = queryset.filter(category=category)
 
     queryset = date_range(params, queryset)
@@ -117,6 +122,7 @@ def sorted_reported(
                     "'created_at', '-created_at'"
                 ]
             },
+            code=ErrorCode.INVALID_QUERY_PARAMETERS,
         )
 
     page = positive(params.get("page"), 1)

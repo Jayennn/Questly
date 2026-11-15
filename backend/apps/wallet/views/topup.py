@@ -18,7 +18,7 @@ from apps.wallet import services
 from apps.wallet.selectors import get_top_up
 from apps.wallet.serializers import top_up_payload
 from apps.wallet.services import xendit
-from config.errors import ServiceError
+from config.errors import ErrorCode, ServiceError
 from config.responses import errorResponse, serviceErrorResponse, successResponse
 from config.throttling import throttled
 
@@ -100,7 +100,11 @@ def simulate_top_up(request: Request, top_up_id: uuid.UUID) -> Response:
     by probing it.
     """
     if settings.XENDIT_MODE != "test":
-        return errorResponse("Not found", status_code=status.HTTP_404_NOT_FOUND)
+        return errorResponse(
+            code=ErrorCode.RESOURCE_NOT_FOUND,
+            message="Not found",
+            status_code=status.HTTP_404_NOT_FOUND,
+        )
 
     try:
         top_up = services.simulate_payment(request.user, top_up_id)

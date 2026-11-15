@@ -33,7 +33,7 @@ from apps.wallet.services import (
     xendit,
 )
 from apps.wallet.services import withdrawals as withdrawal_service
-from config.errors import ServiceError
+from config.errors import ErrorCode, ServiceError
 from config.testing import ThrottleIsolatedTestCase
 
 PASSWORD = "Password123!"
@@ -187,6 +187,9 @@ class EligibilityTests(ThrottleIsolatedTestCase):
             request_withdrawal(self.user)
 
         self.assertEqual(caught.exception.status_code, 403)
+        self.assertEqual(
+            caught.exception.code, ErrorCode.IDENTITY_VERIFICATION_REQUIRED
+        )
         self.assertEqual(Withdrawal.objects.count(), 0)
 
     def test_a_verified_account_with_no_identity_on_file_is_refused(self) -> None:
@@ -198,6 +201,7 @@ class EligibilityTests(ThrottleIsolatedTestCase):
             request_withdrawal(seeded)
 
         self.assertEqual(caught.exception.status_code, 409)
+        self.assertEqual(caught.exception.code, ErrorCode.IDENTITY_NOT_ON_FILE)
 
     def test_a_saved_name_that_no_longer_matches_the_identity_is_refused(self) -> None:
         """The name is checked twice, and this is the second time.
@@ -215,6 +219,7 @@ class EligibilityTests(ThrottleIsolatedTestCase):
             request_withdrawal(self.user, bank_account_id=str(account.id))
 
         self.assertEqual(caught.exception.status_code, 403)
+        self.assertEqual(caught.exception.code, ErrorCode.BANK_ACCOUNT_HOLDER_MISMATCH)
         self.assertEqual(Withdrawal.objects.count(), 0)
 
     def test_case_and_spacing_differences_are_accepted(self) -> None:
@@ -234,6 +239,7 @@ class EligibilityTests(ThrottleIsolatedTestCase):
             request_withdrawal(self.user, bank_account_id=str(account.id))
 
         self.assertEqual(caught.exception.status_code, 404)
+        self.assertEqual(caught.exception.code, ErrorCode.BANK_ACCOUNT_NOT_FOUND)
         self.assertEqual(Withdrawal.objects.count(), 0)
 
     def test_a_withdrawal_without_a_saved_account_is_refused(self) -> None:
@@ -241,6 +247,7 @@ class EligibilityTests(ThrottleIsolatedTestCase):
             request_withdrawal(self.user, bank_account_id=None)
 
         self.assertEqual(caught.exception.status_code, 400)
+        self.assertEqual(caught.exception.code, ErrorCode.BANK_ACCOUNT_REQUIRED)
         self.assertEqual(Withdrawal.objects.count(), 0)
 
 
@@ -257,15 +264,20 @@ class ValidationTests(ThrottleIsolatedTestCase):
             request_withdrawal(poor, amount=100000)
 
         self.assertEqual(caught.exception.status_code, 402)
+        self.assertEqual(caught.exception.code, ErrorCode.INSUFFICIENT_BALANCE)
         self.assertEqual(Withdrawal.objects.filter(user=poor).count(), 0)
 
     def test_below_the_minimum_is_refused(self) -> None:
-        with self.assertRaises(ServiceError):
+        with self.assertRaises(ServiceError) as caught:
             request_withdrawal(self.user, amount=9999)
 
+        self.assertEqual(caught.exception.code, ErrorCode.WITHDRAWAL_BELOW_MINIMUM)
+
     def test_a_fractional_amount_is_refused(self) -> None:
-        with self.assertRaises(ServiceError):
+        with self.assertRaises(ServiceError) as caught:
             request_withdrawal(self.user, amount="100000.5")
+
+        self.assertEqual(caught.exception.code, ErrorCode.AMOUNT_NOT_WHOLE)
 
 
 @override_settings(XENDIT_MODE="live")
@@ -283,7 +295,9 @@ class GatewayFailureTests(ThrottleIsolatedTestCase):
                 xendit,
                 "create_payout",
                 side_effect=ServiceError(
-                    "The payment gateway refused the request", 502
+                    "The payment gateway refused the request",
+                    502,
+                    code=ErrorCode.PAYMENT_GATEWAY_REJECTED,
                 ),
             ),
             self.assertRaises(ServiceError),
@@ -302,7 +316,11 @@ class GatewayFailureTests(ThrottleIsolatedTestCase):
         """A withdrawal that did not happen must cost nothing."""
         with (
             patch.object(
-                xendit, "create_payout", side_effect=ServiceError("down", 503)
+                xendit,
+                "create_payout",
+                side_effect=ServiceError(
+                    "down", 503, code=ErrorCode.PAYMENT_GATEWAY_UNREACHABLE
+                ),
             ),
             self.assertRaises(ServiceError),
         ):
@@ -317,7 +335,11 @@ class GatewayFailureTests(ThrottleIsolatedTestCase):
     def test_the_reversal_is_recorded_in_the_ledger(self) -> None:
         with (
             patch.object(
-                xendit, "create_payout", side_effect=ServiceError("down", 503)
+                xendit,
+                "create_payout",
+                side_effect=ServiceError(
+                    "down", 503, code=ErrorCode.PAYMENT_GATEWAY_UNREACHABLE
+                ),
             ),
             self.assertRaises(ServiceError),
         ):
@@ -476,10 +498,13 @@ class CallbackRoutingTests(ThrottleIsolatedTestCase):
             )
 
         self.assertEqual(caught.exception.status_code, 404)
+        self.assertEqual(caught.exception.code, ErrorCode.WITHDRAWAL_NOT_FOUND)
 
     def test_a_payload_without_data_is_refused(self) -> None:
-        with self.assertRaises(ServiceError):
+        with self.assertRaises(ServiceError) as caught:
             withdrawal_service.apply_callback({"event": "v3_payout.succeeded"})
+
+        self.assertEqual(caught.exception.code, ErrorCode.WEBHOOK_PAYLOAD_INVALID)
 
 
 class EndpointTests(ThrottleIsolatedTestCase):
@@ -531,6 +556,10 @@ class EndpointTests(ThrottleIsolatedTestCase):
         response = self.post("/api/wallet/withdrawals/", body(poor, amount=100000))
 
         self.assertEqual(response.status_code, 402)
+        self.assertEqual(
+            json.loads(response.content)["error"]["code"],
+            ErrorCode.INSUFFICIENT_BALANCE,
+        )
 
     def test_an_account_that_is_not_the_callers_answers_404(self) -> None:
         other = make_user()
@@ -542,6 +571,10 @@ class EndpointTests(ThrottleIsolatedTestCase):
         )
 
         self.assertEqual(response.status_code, 404)
+        self.assertEqual(
+            json.loads(response.content)["error"]["code"],
+            ErrorCode.BANK_ACCOUNT_NOT_FOUND,
+        )
 
     def test_an_inline_destination_is_not_accepted(self) -> None:
         """The old body shape must fail loudly, not silently pick something."""
@@ -556,7 +589,9 @@ class EndpointTests(ThrottleIsolatedTestCase):
         )
 
         self.assertEqual(response.status_code, 400)
-        self.assertIn("bank_account_id", json.loads(response.content)["errors"])
+        body = json.loads(response.content)
+        self.assertEqual(body["error"]["code"], ErrorCode.BANK_ACCOUNT_REQUIRED)
+        self.assertIn("bank_account_id", body["error"]["details"])
 
     def test_an_unverified_account_answers_403(self) -> None:
         unverified = make_user(verified=False)
@@ -572,6 +607,10 @@ class EndpointTests(ThrottleIsolatedTestCase):
         )
 
         self.assertEqual(response.status_code, 403)
+        self.assertEqual(
+            json.loads(response.content)["error"]["code"],
+            ErrorCode.IDENTITY_VERIFICATION_REQUIRED,
+        )
 
     def test_a_withdrawal_can_be_read_back_by_its_owner(self) -> None:
         withdrawal = request_withdrawal(self.user)
@@ -593,6 +632,10 @@ class EndpointTests(ThrottleIsolatedTestCase):
         )
 
         self.assertEqual(response.status_code, 404)
+        self.assertEqual(
+            json.loads(response.content)["error"]["code"],
+            ErrorCode.WITHDRAWAL_NOT_FOUND,
+        )
 
 
 @override_settings(XENDIT_WEBHOOK_TOKEN="secret-token")
@@ -687,6 +730,10 @@ class SimulateTests(ThrottleIsolatedTestCase):
             response = self.simulate()
 
         self.assertEqual(response.status_code, 404)
+        self.assertEqual(
+            json.loads(response.content)["error"]["code"],
+            ErrorCode.RESOURCE_NOT_FOUND,
+        )
 
     def test_a_settled_withdrawal_cannot_be_simulated_again(self) -> None:
         self.simulate()

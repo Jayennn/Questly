@@ -31,6 +31,7 @@ from apps.quests.services import expire_quests, timeout_assignments
 from apps.users.enums import AccountStatus, Role
 from apps.users.services import suspend
 from apps.wallet.services import hold_for_quest
+from config.errors import ErrorCode, ServiceError
 
 from .helpers import fund, make_quest, make_user
 
@@ -199,9 +200,7 @@ class SweepCommandTests(TestCase):
 
             original = module.Command._auto_release
             module.Command._auto_release = lambda self: (_ for _ in ()).throw(
-                __import__("config.errors", fromlist=["ServiceError"]).ServiceError(
-                    "boom", 500
-                )
+                ServiceError("boom", 500, code=ErrorCode.INTERNAL_ERROR)
             )
             try:
                 output = self.run_sweep()

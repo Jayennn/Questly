@@ -2,9 +2,19 @@
 
 DRF answers a failed authentication with ``{"detail": "..."}`` before any view
 runs, so a client otherwise has to understand two envelopes: the project's
-``{success, message, errors}`` and DRF's ``{detail}``. This handler translates
-the second into the first, so a client reads one shape everywhere and branches
-on ``success``.
+``{error: {code, message, details}}`` and DRF's ``{detail}``. This handler
+translates the second into the first, so a client reads one shape everywhere and
+branches on ``error``.
+
+**The code comes from `ErrorCode`, never from DRF.** `default_code` is an
+implementation detail of the framework — `token_not_valid`, `not_authenticated`,
+`throttled` — and pinning those as client identifiers would make a DRF upgrade a
+breaking API change. The status decides the code here, because a failure that
+never reached a view has no business condition to name.
+
+The table is exhaustive over the statuses DRF can raise. A status it does not
+know is not translated at all: `drf_exception_handler` returns None for those and
+Django answers 500, which is the honest outcome for a fault nothing shaped.
 """
 
 from typing import Any
@@ -12,6 +22,24 @@ from typing import Any
 from rest_framework import exceptions
 from rest_framework.response import Response
 from rest_framework.views import exception_handler as drf_exception_handler
+
+from config.errors import ErrorCode
+from config.responses import errorResponse
+
+# Every status DRF's own exceptions carry. A missing entry would be a gap in this
+# table rather than a case to guess at, which is why the test below asserts the
+# map covers each of them.
+_CODE_BY_STATUS: dict[int, ErrorCode] = {
+    400: ErrorCode.VALIDATION_ERROR,
+    401: ErrorCode.AUTHENTICATION_REQUIRED,
+    403: ErrorCode.PERMISSION_DENIED,
+    404: ErrorCode.RESOURCE_NOT_FOUND,
+    405: ErrorCode.METHOD_NOT_ALLOWED,
+    406: ErrorCode.NOT_ACCEPTABLE,
+    415: ErrorCode.UNSUPPORTED_MEDIA_TYPE,
+    429: ErrorCode.RATE_LIMITED,
+    500: ErrorCode.INTERNAL_ERROR,
+}
 
 
 def envelope_exception_handler(
@@ -27,28 +55,27 @@ def envelope_exception_handler(
     if response is None:
         return None
 
-    # An explicit code is worth keeping: a client may branch on it where the
-    # message is prose, for example "token_not_valid" from simplejwt.
-    code = getattr(exc, "default_code", None)
     if isinstance(exc, exceptions.ValidationError):
-        # Validation details are per-field, so they belong in `errors` rather
-        # than flattened into the message.
-        return Response(
-            {
-                "success": False,
-                "message": "One or more fields are invalid.",
-                "errors": response.data,
-            },
-            status=response.status_code,
+        # Field details belong in `details`, not flattened into the message: a
+        # client renders them beside the input that caused them.
+        return errorResponse(
+            code=ErrorCode.VALIDATION_ERROR,
+            message="One or more fields are invalid.",
+            details=response.data,
+            status_code=response.status_code,
         )
 
-    message = _message(response.data) or "Request failed"
+    code = _CODE_BY_STATUS.get(response.status_code)
+    if code is None:
+        # Unreachable while the table covers DRF's exceptions; if it ever is
+        # reached, a 500 naming the gap is better than a fabricated code.
+        return None
 
-    payload: dict[str, Any] = {"success": False, "message": message}
-    if code and code != "error":
-        payload["code"] = code
-
-    return Response(payload, status=response.status_code)
+    return errorResponse(
+        code=code,
+        message=_message(response.data) or "Request failed",
+        status_code=response.status_code,
+    )
 
 
 def _message(data: Any) -> str | None:

@@ -18,7 +18,7 @@ from apps.quests.tests.helpers import fund, make_quest, make_user
 from apps.ratings.models import Rating
 from apps.ratings.services import read, submit
 from apps.wallet.services import hold_for_quest
-from config.errors import ServiceError
+from config.errors import ErrorCode, ServiceError
 
 
 def paid_quest(giver, adventurer, *, paid_hours_ago=0):
@@ -91,6 +91,7 @@ class SubmitRatingTests(TestCase):
             submit(self.giver, self.quest.id, {"score": 1})
 
         self.assertEqual(caught.exception.status_code, 409)
+        self.assertEqual(caught.exception.code, ErrorCode.RATING_ALREADY_EXISTS)
 
     def test_both_directions_are_allowed(self) -> None:
         submit(self.giver, self.quest.id, {"score": 5})
@@ -103,12 +104,14 @@ class SubmitRatingTests(TestCase):
             submit(make_user(), self.quest.id, {"score": 5})
 
         self.assertEqual(caught.exception.status_code, 404)
+        self.assertEqual(caught.exception.code, ErrorCode.QUEST_NOT_FOUND)
 
     def test_an_unknown_quest_is_not_found(self) -> None:
         with self.assertRaises(ServiceError) as caught:
             submit(self.giver, uuid.uuid4(), {"score": 5})
 
         self.assertEqual(caught.exception.status_code, 404)
+        self.assertEqual(caught.exception.code, ErrorCode.QUEST_NOT_FOUND)
 
     def test_an_unpaid_quest_cannot_be_rated(self) -> None:
         quest = make_quest(self.giver)
@@ -117,6 +120,7 @@ class SubmitRatingTests(TestCase):
             submit(self.giver, quest.id, {"score": 5})
 
         self.assertEqual(caught.exception.status_code, 403)
+        self.assertEqual(caught.exception.code, ErrorCode.QUEST_NOT_RATEABLE)
 
     def test_a_score_outside_one_to_five_is_refused(self) -> None:
         for score in (0, 6, -1):
@@ -124,6 +128,7 @@ class SubmitRatingTests(TestCase):
                 with self.assertRaises(ServiceError) as caught:
                     submit(self.giver, self.quest.id, {"score": score})
                 self.assertEqual(caught.exception.status_code, 400)
+                self.assertEqual(caught.exception.code, ErrorCode.RATING_INVALID)
 
     def test_a_non_integer_score_is_refused(self) -> None:
         for score in ("5", 4.5, None, True):
@@ -131,12 +136,14 @@ class SubmitRatingTests(TestCase):
                 with self.assertRaises(ServiceError) as caught:
                     submit(self.giver, self.quest.id, {"score": score})
                 self.assertEqual(caught.exception.status_code, 400)
+                self.assertEqual(caught.exception.code, ErrorCode.RATING_INVALID)
 
     def test_an_overlong_review_is_refused(self) -> None:
         with self.assertRaises(ServiceError) as caught:
             submit(self.giver, self.quest.id, {"score": 5, "review": "x" * 501})
 
         self.assertEqual(caught.exception.status_code, 400)
+        self.assertEqual(caught.exception.code, ErrorCode.RATING_INVALID)
 
     @override_settings(RATING_WINDOW_DAYS=0)
     def test_a_closed_window_answers_gone(self) -> None:
@@ -144,6 +151,7 @@ class SubmitRatingTests(TestCase):
             submit(self.giver, self.quest.id, {"score": 5})
 
         self.assertEqual(caught.exception.status_code, 410)
+        self.assertEqual(caught.exception.code, ErrorCode.RATING_WINDOW_CLOSED)
 
     def test_a_window_still_open_accepts_a_rating(self) -> None:
         quest = paid_quest(self.giver, make_user(), paid_hours_ago=71)
@@ -159,6 +167,7 @@ class SubmitRatingTests(TestCase):
             submit(self.giver, quest.id, {"score": 5})
 
         self.assertEqual(caught.exception.status_code, 410)
+        self.assertEqual(caught.exception.code, ErrorCode.RATING_WINDOW_CLOSED)
 
 
 class ReadRatingsTests(TestCase):
@@ -206,6 +215,7 @@ class ReadRatingsTests(TestCase):
             read(make_user(), self.quest.id)
 
         self.assertEqual(caught.exception.status_code, 404)
+        self.assertEqual(caught.exception.code, ErrorCode.QUEST_NOT_FOUND)
 
     def test_an_unpaid_quest_reads_as_empty_with_no_window(self) -> None:
         # Nothing can have been rated before payment, so the honest answer is an

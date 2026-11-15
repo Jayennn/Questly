@@ -10,7 +10,7 @@ from dataclasses import dataclass, field
 from typing import Any
 
 from apps.quests.enums import QuestCategory, QuestStatus
-from config.errors import ServiceError
+from config.errors import ErrorCode, ServiceError
 
 # The search radius is fixed by the product: 2 km, not a client choice.
 GUILD_RADIUS_KM = 2.0
@@ -179,7 +179,12 @@ def parse_quest_filters(params: Mapping[str, Any]) -> QuestFilters:
         errors["sort"] = ["distance sorting requires latitude and longitude"]
 
     if errors:
-        raise ServiceError("Invalid query parameters", 400, errors)
+        raise ServiceError(
+            "Invalid query parameters",
+            400,
+            errors,
+            code=ErrorCode.INVALID_QUERY_PARAMETERS,
+        )
 
     return QuestFilters(
         scope=scope,

@@ -23,7 +23,7 @@ from apps.users.services import (
     submit,
 )
 from apps.users.services.verification import approve, reject
-from config.errors import ServiceError
+from config.errors import ErrorCode, ServiceError
 from config.testing_storage import TEST_BUCKET, TEST_REGION, private_bucket
 
 from .test_verification import VerificationApiMixin, make_user
@@ -95,6 +95,7 @@ class ClaimTests(StorageBackedTestCase):
             claim(self.other, self.submission.id)
 
         self.assertEqual(caught.exception.status_code, 409)
+        self.assertEqual(caught.exception.code, ErrorCode.VERIFICATION_CLAIMED_BY_OTHER)
 
     def test_the_holder_is_not_disclosed(self) -> None:
         claim(self.admin, self.submission.id)
@@ -131,6 +132,7 @@ class ClaimTests(StorageBackedTestCase):
             claim(self.admin, self.submission.id)
 
         self.assertEqual(caught.exception.status_code, 409)
+        self.assertEqual(caught.exception.code, ErrorCode.VERIFICATION_ALREADY_DECIDED)
 
     def test_an_unknown_submission_is_not_found(self) -> None:
         import uuid
@@ -139,6 +141,7 @@ class ClaimTests(StorageBackedTestCase):
             claim(self.admin, uuid.uuid4())
 
         self.assertEqual(caught.exception.status_code, 404)
+        self.assertEqual(caught.exception.code, ErrorCode.VERIFICATION_NOT_FOUND)
 
     def test_the_claim_is_audited(self) -> None:
         claim(self.admin, self.submission.id)
@@ -178,6 +181,7 @@ class DetailReadTests(StorageBackedTestCase):
             read_submission(self.submission.id, reviewer=self.admin)
 
         self.assertEqual(caught.exception.status_code, 403)
+        self.assertEqual(caught.exception.code, ErrorCode.VERIFICATION_NOT_CLAIMED)
 
     def test_an_expired_claim_no_longer_authorizes(self) -> None:
         row = claim(self.admin, self.submission.id)
@@ -188,6 +192,7 @@ class DetailReadTests(StorageBackedTestCase):
             read_submission(self.submission.id, reviewer=self.admin)
 
         self.assertEqual(caught.exception.status_code, 403)
+        self.assertEqual(caught.exception.code, ErrorCode.VERIFICATION_NOT_CLAIMED)
 
     def test_an_internal_read_needs_no_claim(self) -> None:
         self.assertEqual(read_submission(self.submission.id).id, self.submission.id)
@@ -199,6 +204,7 @@ class DetailReadTests(StorageBackedTestCase):
             read_submission(uuid.uuid4())
 
         self.assertEqual(caught.exception.status_code, 404)
+        self.assertEqual(caught.exception.code, ErrorCode.VERIFICATION_NOT_FOUND)
 
 
 class DecisionTests(StorageBackedTestCase):
@@ -229,6 +235,7 @@ class DecisionTests(StorageBackedTestCase):
             approve(self.admin, self.submission.id, name_matches_document=False)
 
         self.assertEqual(caught.exception.status_code, 400)
+        self.assertEqual(caught.exception.code, ErrorCode.VALIDATION_ERROR)
         self.submission.refresh_from_db()
         self.assertEqual(self.submission.status, VerificationDecision.PENDING)
 
@@ -378,6 +385,7 @@ class StaleSubmissionTests(StorageBackedTestCase):
             claim(self.admin, self.submission.id)
 
         self.assertEqual(caught.exception.status_code, 409)
+        self.assertEqual(caught.exception.code, ErrorCode.VERIFICATION_ALREADY_DECIDED)
 
 
 class ClaimEndpointTests(VerificationApiMixin):
@@ -439,6 +447,9 @@ class ClaimEndpointTests(VerificationApiMixin):
         response = self.get(f"/api/admin/verifications/{self.submission_id}/")
 
         self.assertEqual(response.status_code, 403)
+        self.assertEqual(
+            self.body(response)["error"]["code"], ErrorCode.VERIFICATION_NOT_CLAIMED
+        )
         self.assertFalse(
             AuditLog.objects.filter(action=AuditAction.KTP_DOCUMENT_VIEWED).exists()
         )
@@ -449,6 +460,9 @@ class ClaimEndpointTests(VerificationApiMixin):
         response = self.get(f"/api/admin/verifications/{self.submission_id}/")
 
         self.assertEqual(response.status_code, 403)
+        self.assertEqual(
+            self.body(response)["error"]["code"], ErrorCode.VERIFICATION_NOT_CLAIMED
+        )
 
     def test_an_ordinary_account_cannot_claim(self) -> None:
         self.authenticate(self.user)
@@ -456,6 +470,9 @@ class ClaimEndpointTests(VerificationApiMixin):
         response = self.post(f"/api/admin/verifications/{self.submission_id}/claim/")
 
         self.assertEqual(response.status_code, 403)
+        self.assertEqual(
+            self.body(response)["error"]["code"], ErrorCode.PERMISSION_DENIED
+        )
 
     def test_the_my_verification_read_reports_the_policy(self) -> None:
         self.authenticate(self.user)

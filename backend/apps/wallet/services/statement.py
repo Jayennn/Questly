@@ -10,7 +10,7 @@ from apps.users.models import User
 from apps.wallet.models import LedgerEntry, signed_amount
 from apps.wallet.services.escrow import held_balance
 from apps.wallet.services.ledger import Balance, account_for, wallet_balance
-from config.errors import ServiceError
+from config.errors import ErrorCode, ServiceError
 
 DEFAULT_PAGE_SIZE = 20
 MAX_PAGE_SIZE = 100
@@ -99,7 +99,7 @@ def read_statement(
     window = newest_first[start : start + page_size]
 
     if page > 1 and not window:
-        raise ServiceError("Page out of range", 404)
+        raise ServiceError("Page out of range", 404, code=ErrorCode.PAGE_OUT_OF_RANGE)
 
     return Statement(
         rows=[
@@ -128,10 +128,16 @@ def _positive_int(raw: object, field: str, default: int) -> int:
         value = int(str(raw))
     except (TypeError, ValueError):
         raise ServiceError(
-            "Invalid query parameters", 400, {field: ["must be an integer"]}
+            "Invalid query parameters",
+            400,
+            {field: ["must be an integer"]},
+            code=ErrorCode.INVALID_QUERY_PARAMETERS,
         ) from None
     if value < 1:
         raise ServiceError(
-            "Invalid query parameters", 400, {field: ["must be at least 1"]}
+            "Invalid query parameters",
+            400,
+            {field: ["must be at least 1"]},
+            code=ErrorCode.INVALID_QUERY_PARAMETERS,
         )
     return value

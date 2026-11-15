@@ -30,7 +30,7 @@ from apps.wallet.services import (
     release_escrow,
     split_commission,
 )
-from config.errors import ServiceError
+from config.errors import ErrorCode, ServiceError
 from config.testing import ThrottleIsolatedTestCase
 
 
@@ -101,6 +101,7 @@ class HoldTests(TestCase):
             hold_for_quest(giver, quest)
 
         self.assertEqual(caught.exception.status_code, 402)
+        self.assertEqual(caught.exception.code, ErrorCode.INSUFFICIENT_BALANCE)
         self.assertFalse(EscrowHold.objects.exists())
 
     def test_holding_twice_posts_once(self) -> None:
@@ -161,6 +162,7 @@ class ReleaseTests(TestCase):
             release_escrow(self.quest, self.adventurer)
 
         self.assertEqual(caught.exception.status_code, 409)
+        self.assertEqual(caught.exception.code, ErrorCode.ESCROW_ALREADY_SETTLED)
         self.assertEqual(
             balance_for(account_for(self.adventurer)).available, Decimal("45000")
         )

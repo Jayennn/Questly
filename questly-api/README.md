@@ -591,27 +591,71 @@ Success:
 { "success": true, "message": "Login successful", "data": { } }
 ```
 
-Validation or business failure:
+Failure — `API-STANDARD.md` §2:
 
 ```json
-{ "success": false, "message": "Profile update failed", "errors": { "email": ["is read-only"] } }
+{
+  "error": {
+    "code": "BANK_ACCOUNT_HOLDER_MISMATCH",
+    "message": "The account holder name must match your verified identity",
+    "details": { "account_holder_name": ["must match Alex Pratama"] }
+  }
+}
 ```
 
-`errors` is omitted when there is nothing field-specific to report, for example
-`{"success": false, "message": "Invalid credentials"}`.
+A failure carries `error` and nothing else — no `success`, no `message` at the
+top level. `details` is **always an object**, empty when there is nothing
+field-specific to report, so a client reads it without a null check.
 
-Authentication failures are the exception: they are raised by DRF's
-authentication layer before any view runs, so they come back in DRF's own shape
-and **not** in the envelope above.
+This shape is uniform. Authentication failures are raised by DRF before any view
+runs, and `config/exceptions.py` translates them into the same envelope, so there
+is no `{"detail": ...}` case to special-case.
 
-```json
-{ "detail": "Authentication credentials were not provided." }
-```
+### `code` is the only field a client may decide from
 
-That inconsistency is known and deliberate for now — a client must read `success`
-on responses that have it and fall back to `detail` on 401s. Unifying them is a
-cross-cutting change, tracked in `docs/` of the design set as the `{error: {code,
-...}}` envelope.
+`message` is English prose written for a log. It is allowed to be reworded
+without the API version changing, so a client that branches on it breaks
+silently. `code` is stable, uppercase, and names a **business condition** — not a
+message and not a category:
+
+- Two refusals that mean the same thing share one code even when their sentences
+  differ. "Verification request not found" and "Submission not found" are both
+  `VERIFICATION_NOT_FOUND`.
+- Two refusals that merely sound alike do not. `TOP_UP_BELOW_MINIMUM` and
+  `WITHDRAWAL_BELOW_MINIMUM` are different operations with different limits.
+- There is no `NOT_FOUND` or `INVALID_INPUT` category. A client that switches on
+  a category would have to re-derive the condition from the message, which is
+  what the field exists to avoid.
+- A malformed request is the one place a generic code is right, because the field
+  that failed is already in `details`: `VALIDATION_ERROR` for a body,
+  `INVALID_QUERY_PARAMETERS` for the query string — an unknown `status`, an
+  unknown `sort`, an unparseable date and a page that is not a positive integer
+  are one condition to a client, so they are one code. `PAGE_OUT_OF_RANGE` is
+  separate: the request was well formed and names a page that does not exist,
+  which a client fixes by clamping rather than by correcting an input.
+
+The catalogue is `ErrorCode` in `backend/config/errors.py`, and it is closed: a
+refusal that invents a code is a client break waiting for a typo. A test asserts
+every code in it has a writer and every writer uses one.
+
+**Localisation happens on the client, keyed by `code`.** `mobile/src/lib/
+errorMessages.ts` maps codes to Indonesian and never renders `message`.
+
+### Status codes
+
+Beyond `API-STANDARD.md` §4's list, this build uses:
+
+| Status | When | Example code |
+|---|---|---|
+| `402` | The balance does not cover the operation | `INSUFFICIENT_BALANCE` |
+| `410` | A window that existed has closed | `RATING_WINDOW_CLOSED` |
+| `413` | An upload exceeds the size ceiling | `DOCUMENT_TOO_LARGE` |
+| `415` | An upload is not an acceptable image | `DOCUMENT_FORMAT_UNSUPPORTED` |
+| `422` | The request is well-formed but the code cannot describe this state | `SANCTION_PERIOD_COMPLETED_INVALID` |
+
+A `404` whose code is `RESOURCE_NOT_FOUND` is a deliberate concealment: the route
+exists but is not a capability here, and saying so would let a client discover a
+money-moving endpoint by probing it.
 
 ## Environment variables
 
@@ -638,7 +682,7 @@ what this build actually does, so the differences are listed rather than hidden:
 | Logout | `204`, no body, optional `all_devices` | `200`, requires the refresh token in the body |
 | Session record | `Session` row + `sid` claim | No session table; revoked `jti`s in `RevokedToken` |
 | Suspended account | Can log in and read, cannot write | Rejected at authentication |
-| Error shape | `{"error": {code, message, details, request_id}}` with a closed code catalogue | `{success, message, errors}`; DRF `{detail}` on 401 |
+| Error shape | `{"error": {code, message, details, request_id}}` with a closed code catalogue | `{"error": {code, message, details}}` — the catalogue is closed and enforced by a test; `request_id` is not implemented, because nothing correlates logs to a request yet |
 | Password policy | 8–72 UTF-8 bytes, letter and digit, bcrypt 12 rounds | Minimum 8 characters, Django's default hasher |
 | Profile photo | `photo` upload to S3, signed `photo_url` | Not implemented |
 | Paths | No trailing slash | Trailing slash required |

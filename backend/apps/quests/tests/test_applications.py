@@ -13,6 +13,7 @@ from rest_framework.test import APIClient
 from apps.quests.enums import ApplicationStatus, QuestStatus
 from apps.quests.models import Quest, QuestApplication
 from apps.users.enums import AccountStatus, VerificationStatus
+from config.errors import ErrorCode
 
 from .helpers import QuestApiMixin, fund, make_quest, make_user, publish_body
 
@@ -81,7 +82,10 @@ class ApplyTests(QuestApiMixin):
         )
 
         self.assertEqual(response.status_code, 400)
-        self.assertIn("message", self.body(response)["errors"])
+        self.assertIn("message", self.body(response)["error"]["details"])
+        self.assertEqual(
+            self.body(response)["error"]["code"], ErrorCode.APPLICATION_INVALID
+        )
 
     def test_cannot_apply_to_your_own_quest(self) -> None:
         self.authenticate(self.giver)
@@ -89,6 +93,9 @@ class ApplyTests(QuestApiMixin):
         response = self.post(f"/api/quests/{self.quest.id}/apply/", {})
 
         self.assertEqual(response.status_code, 403)
+        self.assertEqual(
+            self.body(response)["error"]["code"], ErrorCode.CANNOT_APPLY_TO_OWN_QUEST
+        )
         self.assertEqual(QuestApplication.objects.count(), 0)
 
     def test_an_unverified_adventurer_cannot_apply(self) -> None:
@@ -97,6 +104,10 @@ class ApplyTests(QuestApiMixin):
         response = self.post(f"/api/quests/{self.quest.id}/apply/", {})
 
         self.assertEqual(response.status_code, 403)
+        self.assertEqual(
+            self.body(response)["error"]["code"],
+            ErrorCode.IDENTITY_VERIFICATION_REQUIRED,
+        )
 
     def test_a_suspended_adventurer_cannot_apply(self) -> None:
         self.adventurer.account_status = AccountStatus.SUSPENDED
@@ -118,6 +129,10 @@ class ApplyTests(QuestApiMixin):
         response = self.post(f"/api/quests/{self.quest.id}/apply/", {})
 
         self.assertEqual(response.status_code, 403)
+        self.assertEqual(
+            self.body(response)["error"]["code"],
+            ErrorCode.QUEST_LEVEL_REQUIREMENT_NOT_MET,
+        )
 
     def test_applying_twice_is_refused(self) -> None:
         self.post(f"/api/quests/{self.quest.id}/apply/", {})
@@ -125,6 +140,9 @@ class ApplyTests(QuestApiMixin):
         response = self.post(f"/api/quests/{self.quest.id}/apply/", {})
 
         self.assertEqual(response.status_code, 409)
+        self.assertEqual(
+            self.body(response)["error"]["code"], ErrorCode.APPLICATION_ALREADY_EXISTS
+        )
         self.assertEqual(QuestApplication.objects.count(), 1)
 
     def test_cannot_apply_to_a_quest_that_is_already_accepted(self) -> None:
@@ -134,6 +152,10 @@ class ApplyTests(QuestApiMixin):
         response = self.post(f"/api/quests/{self.quest.id}/apply/", {})
 
         self.assertEqual(response.status_code, 409)
+        self.assertEqual(
+            self.body(response)["error"]["code"],
+            ErrorCode.QUEST_NOT_ACCEPTING_APPLICATIONS,
+        )
 
     def test_cannot_apply_to_an_expired_quest(self) -> None:
         now = timezone.now()
@@ -144,6 +166,7 @@ class ApplyTests(QuestApiMixin):
         response = self.post(f"/api/quests/{self.quest.id}/apply/", {})
 
         self.assertEqual(response.status_code, 409)
+        self.assertEqual(self.body(response)["error"]["code"], ErrorCode.QUEST_EXPIRED)
 
     def test_an_unknown_quest_is_not_found(self) -> None:
         response = self.post(
@@ -151,6 +174,9 @@ class ApplyTests(QuestApiMixin):
         )
 
         self.assertEqual(response.status_code, 404)
+        self.assertEqual(
+            self.body(response)["error"]["code"], ErrorCode.QUEST_NOT_FOUND
+        )
 
     def test_the_applicant_can_still_read_the_quest_after_it_leaves_the_guild(
         self,
@@ -200,6 +226,9 @@ class ApplicantListTests(QuestApiMixin):
         response = self.get(f"/api/quests/{self.quest.id}/applicants/")
 
         self.assertEqual(response.status_code, 403)
+        self.assertEqual(
+            self.body(response)["error"]["code"], ErrorCode.APPLICANT_LIST_FORBIDDEN
+        )
 
     def test_the_list_carries_moderation_state_for_each_candidate(self) -> None:
         self.authenticate(self.giver)
@@ -238,6 +267,9 @@ class ApplicantListTests(QuestApiMixin):
         response = self.get(f"/api/quests/{self.quest.id}/applicants/?status=maybe")
 
         self.assertEqual(response.status_code, 400)
+        self.assertEqual(
+            self.body(response)["error"]["code"], ErrorCode.INVALID_QUERY_PARAMETERS
+        )
 
 
 class ApproveTests(QuestApiMixin):
@@ -302,6 +334,9 @@ class ApproveTests(QuestApiMixin):
         response = self.approve(self.other_app.id)
 
         self.assertEqual(response.status_code, 409)
+        self.assertEqual(
+            self.body(response)["error"]["code"], ErrorCode.QUEST_NOT_AWAITING_DECISION
+        )
         self.quest.refresh_from_db()
         self.assertEqual(
             QuestApplication.objects.filter(
@@ -316,6 +351,9 @@ class ApproveTests(QuestApiMixin):
         response = self.approve(self.chosen_app.id)
 
         self.assertEqual(response.status_code, 404)
+        self.assertEqual(
+            self.body(response)["error"]["code"], ErrorCode.QUEST_NOT_FOUND
+        )
 
     def test_a_suspended_applicant_cannot_be_approved(self) -> None:
         self.chosen.account_status = AccountStatus.SUSPENDED
@@ -325,6 +363,9 @@ class ApproveTests(QuestApiMixin):
         response = self.approve(self.chosen_app.id)
 
         self.assertEqual(response.status_code, 409)
+        self.assertEqual(
+            self.body(response)["error"]["code"], ErrorCode.APPLICANT_ACCOUNT_INACTIVE
+        )
         self.chosen_app.refresh_from_db()
         self.assertEqual(self.chosen_app.status, ApplicationStatus.APPLIED)
 
@@ -336,6 +377,9 @@ class ApproveTests(QuestApiMixin):
         response = self.approve(self.chosen_app.id)
 
         self.assertEqual(response.status_code, 409)
+        self.assertEqual(
+            self.body(response)["error"]["code"], ErrorCode.APPLICANT_NOT_VERIFIED
+        )
 
     def test_an_application_from_another_quest_is_not_found(self) -> None:
         stranger_quest = make_quest(self.giver, title="Another quest entirely")
@@ -347,6 +391,9 @@ class ApproveTests(QuestApiMixin):
         response = self.approve(stranger.id)
 
         self.assertEqual(response.status_code, 404)
+        self.assertEqual(
+            self.body(response)["error"]["code"], ErrorCode.APPLICATION_NOT_FOUND
+        )
 
     def test_a_missing_application_id_is_a_validation_error(self) -> None:
         self.authenticate(self.giver)
@@ -354,7 +401,10 @@ class ApproveTests(QuestApiMixin):
         response = self.post(f"/api/quests/{self.quest.id}/approve/", {})
 
         self.assertEqual(response.status_code, 400)
-        self.assertIn("application_id", self.body(response)["errors"])
+        self.assertIn("application_id", self.body(response)["error"]["details"])
+        self.assertEqual(
+            self.body(response)["error"]["code"], ErrorCode.VALIDATION_ERROR
+        )
 
 
 class RejectTests(QuestApiMixin):
@@ -427,6 +477,9 @@ class RejectTests(QuestApiMixin):
         response = self.reject(self.first_app.id)
 
         self.assertEqual(response.status_code, 409)
+        self.assertEqual(
+            self.body(response)["error"]["code"], ErrorCode.APPLICATION_NOT_DECIDABLE
+        )
 
     def test_a_non_owner_cannot_reject(self) -> None:
         self.authenticate(self.first)
@@ -434,6 +487,9 @@ class RejectTests(QuestApiMixin):
         response = self.reject(self.second_app.id)
 
         self.assertEqual(response.status_code, 404)
+        self.assertEqual(
+            self.body(response)["error"]["code"], ErrorCode.QUEST_NOT_FOUND
+        )
 
     def test_a_rejected_adventurer_may_apply_again(self) -> None:
         self.authenticate(self.giver)

@@ -19,7 +19,7 @@ the second one is the one that moves money.
 
 from apps.users.enums import VerificationDecision, VerificationStatus
 from apps.users.models import User, VerificationSubmission
-from config.errors import ServiceError
+from config.errors import ErrorCode, ServiceError
 
 
 def verified_legal_name(user: User) -> str:
@@ -33,6 +33,7 @@ def verified_legal_name(user: User) -> str:
         raise ServiceError(
             "Only verified accounts can withdraw. Submit a verification request first.",
             403,
+            code=ErrorCode.IDENTITY_VERIFICATION_REQUIRED,
         )
 
     submission = (
@@ -50,6 +51,7 @@ def verified_legal_name(user: User) -> str:
             "This account has no approved identity on file, so a withdrawal "
             "cannot be matched to a name",
             409,
+            code=ErrorCode.IDENTITY_NOT_ON_FILE,
         )
     return submission.legal_name
 

@@ -11,7 +11,7 @@ from django.db.models import Q
 from apps.users.enums import AccountStatus, VerificationStatus
 from apps.users.models import User
 from apps.users.serializers import ProfileUpdateSerializer
-from config.errors import ServiceError
+from config.errors import ErrorCode, ServiceError
 
 DEFAULT_PAGE_SIZE = 20
 MAX_PAGE_SIZE = 100
@@ -39,7 +39,12 @@ def update_profile(
     """
     serializer = ProfileUpdateSerializer(user, data=data, partial=partial)
     if not serializer.is_valid():
-        raise ServiceError("Profile update failed", 400, cast(Any, serializer.errors))
+        raise ServiceError(
+            "Profile update failed",
+            400,
+            cast(Any, serializer.errors),
+            code=ErrorCode.VALIDATION_ERROR,
+        )
 
     validated = cast(dict[str, Any], serializer.validated_data)
     phone_number = validated.get("phone_number")
@@ -51,6 +56,7 @@ def update_profile(
             "Phone number is already registered",
             409,
             {"phone_number": ["is already registered"]},
+            code=ErrorCode.PHONE_ALREADY_REGISTERED,
         )
 
     with transaction.atomic():
@@ -76,12 +82,14 @@ def list_accounts(params: Mapping[str, Any]) -> AccountPage:
             "Unknown verification_status",
             400,
             {"verification_status": [f"must be one of {VerificationStatus.values}"]},
+            code=ErrorCode.INVALID_QUERY_PARAMETERS,
         )
     if account_status and account_status not in AccountStatus.values:
         raise ServiceError(
             "Unknown account_status",
             400,
             {"account_status": [f"must be one of {AccountStatus.values}"]},
+            code=ErrorCode.INVALID_QUERY_PARAMETERS,
         )
 
     queryset = User.objects.all().order_by("created_at", "id")
@@ -106,7 +114,9 @@ def list_accounts(params: Mapping[str, Any]) -> AccountPage:
     except EmptyPage:
         # A page past the end is a client error, not an empty success: the
         # caller asked for something that does not exist.
-        raise ServiceError("Page out of range", 404) from None
+        raise ServiceError(
+            "Page out of range", 404, code=ErrorCode.PAGE_OUT_OF_RANGE
+        ) from None
 
     return AccountPage(
         users=list(page.object_list),
@@ -123,10 +133,16 @@ def _positive_int(raw: Any, field: str, default: int) -> int:
         value = int(raw)
     except (TypeError, ValueError):
         raise ServiceError(
-            "Invalid query parameters", 400, {field: ["must be an integer"]}
+            "Invalid query parameters",
+            400,
+            {field: ["must be an integer"]},
+            code=ErrorCode.INVALID_QUERY_PARAMETERS,
         ) from None
     if value < 1:
         raise ServiceError(
-            "Invalid query parameters", 400, {field: ["must be at least 1"]}
+            "Invalid query parameters",
+            400,
+            {field: ["must be at least 1"]},
+            code=ErrorCode.INVALID_QUERY_PARAMETERS,
         )
     return value

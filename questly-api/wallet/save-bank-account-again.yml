@@ -28,7 +28,7 @@ runtime:
           expect(res.getStatus()).to.equal(409);
         });
         test("the refusal says it is already saved", function () {
-          expect(res.getBody().message.toLowerCase()).to.include("already saved");
+          expect(res.getBody().error.code).to.equal("BANK_ACCOUNT_ALREADY_SAVED");
         });
 
 docs: |-

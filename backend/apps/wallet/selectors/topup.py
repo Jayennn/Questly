@@ -4,7 +4,7 @@ import uuid
 
 from apps.users.models import User
 from apps.wallet.models import TopUp
-from config.errors import ServiceError
+from config.errors import ErrorCode, ServiceError
 
 
 def get_top_up(user: User, top_up_id: uuid.UUID) -> TopUp:
@@ -15,7 +15,7 @@ def get_top_up(user: User, top_up_id: uuid.UUID) -> TopUp:
     """
     top_up = TopUp.objects.filter(pk=top_up_id, user=user).first()
     if top_up is None:
-        raise ServiceError("Top-up not found", 404)
+        raise ServiceError("Top-up not found", 404, code=ErrorCode.TOP_UP_NOT_FOUND)
     return top_up
 
 

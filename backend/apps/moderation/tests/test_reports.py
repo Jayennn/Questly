@@ -33,7 +33,7 @@ from apps.quests.enums import QuestStatus
 from apps.quests.models import QuestApplication
 from apps.quests.tests.helpers import make_quest, make_user
 from apps.users.enums import Role
-from config.errors import ServiceError
+from config.errors import ErrorCode, ServiceError
 
 REASON = "Asked me to move the payment off the platform."
 
@@ -78,6 +78,7 @@ class CreateReportTests(TestCase):
             self.report_quest(quest)
 
         self.assertEqual(caught.exception.status_code, 404)
+        self.assertEqual(caught.exception.code, ErrorCode.REPORT_TARGET_NOT_FOUND)
 
     def test_the_owner_can_report_their_own_quest(self) -> None:
         quest = make_quest(self.giver, status=QuestStatus.APPLIED)
@@ -114,6 +115,7 @@ class CreateReportTests(TestCase):
             )
 
         self.assertEqual(caught.exception.status_code, 404)
+        self.assertEqual(caught.exception.code, ErrorCode.REPORT_TARGET_NOT_FOUND)
 
     def test_a_message_target_is_not_found_because_chat_does_not_exist(self) -> None:
         # The enum value is accepted; there is nothing behind it. The answer is
@@ -130,6 +132,7 @@ class CreateReportTests(TestCase):
             )
 
         self.assertEqual(caught.exception.status_code, 404)
+        self.assertEqual(caught.exception.code, ErrorCode.REPORT_TARGET_NOT_FOUND)
 
     def test_a_user_can_be_reported(self) -> None:
         target = make_user()
@@ -159,6 +162,7 @@ class CreateReportTests(TestCase):
             )
 
         self.assertEqual(caught.exception.status_code, 403)
+        self.assertEqual(caught.exception.code, ErrorCode.SELF_REPORT_PROHIBITED)
 
     def test_a_short_reason_is_refused(self) -> None:
         quest = make_quest(self.giver)
@@ -167,6 +171,7 @@ class CreateReportTests(TestCase):
             self.report_quest(quest, reason="bad")
 
         self.assertEqual(caught.exception.status_code, 400)
+        self.assertEqual(caught.exception.code, ErrorCode.REPORT_INVALID)
 
     def test_an_unknown_category_is_refused(self) -> None:
         quest = make_quest(self.giver)
@@ -175,6 +180,7 @@ class CreateReportTests(TestCase):
             self.report_quest(quest, category="witchcraft")
 
         self.assertEqual(caught.exception.status_code, 400)
+        self.assertEqual(caught.exception.code, ErrorCode.REPORT_INVALID)
 
     def test_a_duplicate_live_report_is_refused(self) -> None:
         quest = make_quest(self.giver)
@@ -184,6 +190,7 @@ class CreateReportTests(TestCase):
             self.report_quest(quest)
 
         self.assertEqual(caught.exception.status_code, 409)
+        self.assertEqual(caught.exception.code, ErrorCode.REPORT_ALREADY_OPEN)
 
     def test_a_resolved_report_does_not_block_reporting_again(self) -> None:
         quest = make_quest(self.giver)
@@ -246,6 +253,7 @@ class ReportQueueTests(TestCase):
             list_reports({"status": "pending"})
 
         self.assertEqual(caught.exception.status_code, 400)
+        self.assertEqual(caught.exception.code, ErrorCode.INVALID_QUERY_PARAMETERS)
 
     def test_the_category_filter_narrows_the_queue(self) -> None:
         self.seed(1, category="fraud")
@@ -302,12 +310,16 @@ class ForwardTests(TestCase):
             forward(self.admin, self.report.id, {"destination": "user_moderation"})
 
         self.assertEqual(caught.exception.status_code, 409)
+        self.assertEqual(
+            caught.exception.code, ErrorCode.REPORT_FORWARD_TARGET_MISMATCH
+        )
 
     def test_a_missing_destination_is_a_validation_error(self) -> None:
         with self.assertRaises(ServiceError) as caught:
             forward(self.admin, self.report.id, {})
 
         self.assertEqual(caught.exception.status_code, 400)
+        self.assertEqual(caught.exception.code, ErrorCode.REPORT_INVALID)
 
     def test_an_already_resolved_report_cannot_be_forwarded(self) -> None:
         reject_report(self.admin, self.report.id, "Nothing wrong with it at all.")
@@ -316,6 +328,7 @@ class ForwardTests(TestCase):
             forward(self.admin, self.report.id, {"destination": "quest_moderation"})
 
         self.assertEqual(caught.exception.status_code, 409)
+        self.assertEqual(caught.exception.code, ErrorCode.REPORT_ALREADY_HANDLED)
 
     def test_the_forward_is_recorded_and_audited(self) -> None:
         forward(self.admin, self.report.id, {"destination": "quest_moderation"})
@@ -360,6 +373,7 @@ class RejectReportTests(TestCase):
             reject_report(self.admin, self.report.id, "no")
 
         self.assertEqual(caught.exception.status_code, 400)
+        self.assertEqual(caught.exception.code, ErrorCode.REPORT_INVALID)
 
     def test_a_rejected_report_cannot_be_rejected_twice(self) -> None:
         reject_report(self.admin, self.report.id, "The quest is legitimate here.")
@@ -368,6 +382,7 @@ class RejectReportTests(TestCase):
             reject_report(self.admin, self.report.id, "The quest is legitimate here.")
 
         self.assertEqual(caught.exception.status_code, 409)
+        self.assertEqual(caught.exception.code, ErrorCode.REPORT_ALREADY_HANDLED)
 
     def test_the_rejection_is_audited(self) -> None:
         reject_report(self.admin, self.report.id, "The quest is legitimate here.")
@@ -433,6 +448,7 @@ class ResolveForDecisionTests(TestCase):
             )
 
         self.assertEqual(caught.exception.status_code, 409)
+        self.assertEqual(caught.exception.code, ErrorCode.REPORT_TARGET_MISMATCH)
         self.report.refresh_from_db()
         self.assertEqual(self.report.status, ReportStatus.OPEN)
 
@@ -443,6 +459,7 @@ class ReportReadTests(TestCase):
             read_report(uuid.uuid4())
 
         self.assertEqual(caught.exception.status_code, 404)
+        self.assertEqual(caught.exception.code, ErrorCode.REPORT_NOT_FOUND)
 
     def test_a_known_report_is_returned_with_its_reporter(self) -> None:
         reporter = make_user()

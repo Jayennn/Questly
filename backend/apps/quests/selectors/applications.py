@@ -13,7 +13,7 @@ from typing import Any
 from apps.quests.enums import ApplicationStatus
 from apps.quests.models import Quest, QuestApplication
 from apps.users.models import User
-from config.errors import ServiceError
+from config.errors import ErrorCode, ServiceError
 
 APPLICANT_SORTS = {
     "applied_at": "applied_at",
@@ -37,11 +37,15 @@ def list_applicants(
     """The applicant list for a quest the caller owns."""
     quest = Quest.objects.filter(id=quest_id).first()
     if quest is None:
-        raise ServiceError("Quest not found", 404)
+        raise ServiceError("Quest not found", 404, code=ErrorCode.QUEST_NOT_FOUND)
     if quest.quest_giver.id != giver.id:
         # The quest's existence is already known to a caller who can name it, so
         # this is a permission refusal rather than a concealment.
-        raise ServiceError("Only the quest giver can read the applicant list", 403)
+        raise ServiceError(
+            "Only the quest giver can read the applicant list",
+            403,
+            code=ErrorCode.APPLICANT_LIST_FORBIDDEN,
+        )
 
     queryset = QuestApplication.objects.filter(quest=quest).select_related("adventurer")
 
@@ -53,6 +57,7 @@ def list_applicants(
                 "Invalid query parameters",
                 400,
                 {"status": [f"unknown: {', '.join(sorted(unknown))}"]},
+                code=ErrorCode.INVALID_QUERY_PARAMETERS,
             )
         queryset = queryset.filter(status__in=statuses)
     else:
@@ -71,7 +76,12 @@ def list_applicants(
     if sort not in APPLICANT_SORTS:
         errors["sort"] = [f"must be one of {sorted(APPLICANT_SORTS)}"]
     if errors:
-        raise ServiceError("Invalid query parameters", 400, errors)
+        raise ServiceError(
+            "Invalid query parameters",
+            400,
+            errors,
+            code=ErrorCode.INVALID_QUERY_PARAMETERS,
+        )
 
     rows = list(queryset.order_by(APPLICANT_SORTS[sort], "id"))
 

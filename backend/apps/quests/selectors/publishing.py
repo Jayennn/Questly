@@ -17,7 +17,7 @@ from apps.quests.enums import ApplicationStatus, QuestStatus
 from apps.quests.geo import haversine_km
 from apps.quests.models import Quest, QuestApplication
 from apps.users.models import User
-from config.errors import ServiceError
+from config.errors import ErrorCode, ServiceError
 
 from .filters import GUILD_RADIUS_KM, QuestFilters, parse_quest_filters
 
@@ -107,13 +107,13 @@ def read_quest(
     """
     quest = Quest.objects.select_related("quest_giver").filter(id=quest_id).first()
     if quest is None:
-        raise ServiceError("Quest not found", 404)
+        raise ServiceError("Quest not found", 404, code=ErrorCode.QUEST_NOT_FOUND)
 
     application = QuestApplication.objects.filter(quest=quest, adventurer=user).first()
 
     is_participant = quest.quest_giver.id == user.id or application is not None
     if quest.status != QuestStatus.OPEN and not is_participant:
-        raise ServiceError("Quest not found", 404)
+        raise ServiceError("Quest not found", 404, code=ErrorCode.QUEST_NOT_FOUND)
 
     return quest, application
 

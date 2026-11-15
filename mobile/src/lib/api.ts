@@ -1,3 +1,4 @@
+import { describeApiError } from "./errorMessages";
 import { readTokens, saveTokens } from "./session";
 import type { ApiEnvelope, ApiErrorEnvelope, TokenPair } from "./types";
 
@@ -8,9 +9,10 @@ import type { ApiEnvelope, ApiErrorEnvelope, TokenPair } from "./types";
  *
  * 1. **Every path ends with a slash.** Django's APPEND_SLASH can only redirect a
  *    GET, so a POST to `/api/auth/login` answers 500 rather than redirecting.
- * 2. **One response shape.** The backend answers `{success, message, data}` or
- *    `{success, message, errors}`; DRF's own auth errors are folded into the
- *    same envelope server-side. A caller sees `data` or an `ApiError`.
+ * 2. **One response shape.** Success answers `{success, message, data}`; a
+ *    refusal answers `{error: {code, message, details}}`. DRF's own auth errors
+ *    are folded into the second server-side. A caller sees `data` or an
+ *    `ApiError`.
  * 3. **A 401 refreshes once, then retries.** A second 401 means the session is
  *    genuinely gone, so it clears rather than looping.
  */
@@ -19,19 +21,26 @@ const BASE_URL = process.env.EXPO_PUBLIC_API_URL ?? "http://127.0.0.1:8000";
 
 export class ApiError extends Error {
   readonly status: number;
+  /**
+   * The stable identifier for the refusal, from the backend's `ErrorCode`.
+   *
+   * Screens decide from this — never from `message`, which is English prose and
+   * may be reworded without the API version changing.
+   */
   readonly code?: string;
-  readonly errors?: Record<string, string[]>;
+  /** Per-field problems, keyed by field name. */
+  readonly details?: Record<string, string[]>;
 
   constructor(
     message: string,
     status: number,
-    options: { code?: string; errors?: Record<string, string[]> } = {},
+    options: { code?: string; details?: Record<string, string[]> } = {},
   ) {
     super(message);
     this.name = "ApiError";
     this.status = status;
     this.code = options.code;
-    this.errors = options.errors;
+    this.details = options.details;
   }
 
   /** True when the caller's credentials were rejected and a login is needed. */
@@ -163,13 +172,16 @@ export async function request<T>(
 function toApiError(payload: unknown, status: number): ApiError {
   if (payload && typeof payload === "object") {
     const envelope = payload as Partial<ApiErrorEnvelope>;
-    if (typeof envelope.message === "string") {
-      return new ApiError(envelope.message, status, {
-        code: envelope.code,
-        errors: envelope.errors,
+    const failure = envelope.error;
+    if (failure && typeof failure.message === "string") {
+      return new ApiError(failure.message, status, {
+        code: failure.code,
+        details: failure.details,
       });
     }
   }
+  // Not the envelope at all: a proxy error page, or the host answered nothing
+  // shaped. There is no code to branch on, so the status is all there is.
   return new ApiError("The server could not be reached.", status);
 }
 
@@ -181,7 +193,8 @@ function toApiError(payload: unknown, status: number): ApiError {
  */
 export function describeError(error: unknown): string {
   if (error instanceof ApiError) {
-    return error.message;
+    // Localised from `code`, never from `message` — see errorMessages.ts.
+    return describeApiError(error);
   }
   if (error instanceof TypeError) {
     // fetch rejects with a TypeError when the host is unreachable, which is what

@@ -31,7 +31,7 @@ from django.conf import settings
 from django.utils import timezone
 from PIL import Image, UnidentifiedImageError
 
-from config.errors import ServiceError
+from config.errors import ErrorCode, ServiceError
 from config.storage import ktp_storage
 
 # The formats the contract accepts, keyed by what Pillow reports and mapped to
@@ -69,19 +69,25 @@ def validate_document(raw: Any) -> ValidatedDocument:
             "Verification submission invalid",
             400,
             {"file": ["is required"]},
+            code=ErrorCode.VERIFICATION_SUBMISSION_INVALID,
         )
 
     data = raw.read() if hasattr(raw, "read") else bytes(raw)
     if not data:
         raise ServiceError(
-            "Verification submission invalid", 400, {"file": ["is empty"]}
+            "Verification submission invalid",
+            400,
+            {"file": ["is empty"]},
+            code=ErrorCode.VERIFICATION_SUBMISSION_INVALID,
         )
 
     if len(data) > settings.KTP_MAX_BYTES:
         # 413 rather than 400: the request is well-formed and the file is real,
         # it is simply too large — and a client should not resend it unchanged.
         raise ServiceError(
-            f"The file must be at most {settings.KTP_MAX_BYTES} bytes", 413
+            f"The file must be at most {settings.KTP_MAX_BYTES} bytes",
+            413,
+            code=ErrorCode.DOCUMENT_TOO_LARGE,
         )
 
     try:
@@ -89,15 +95,27 @@ def validate_document(raw: Any) -> ValidatedDocument:
     except Image.DecompressionBombError as exc:
         # Pillow refuses above twice its own ceiling at `open`, which is a bomb
         # by definition: the header describes more pixels than any KTP needs.
-        raise ServiceError("The image is too large to process", 415) from exc
+        raise ServiceError(
+            "The image is too large to process",
+            415,
+            code=ErrorCode.DOCUMENT_UNPROCESSABLE,
+        ) from exc
     except (UnidentifiedImageError, OSError) as exc:
         # 415, not 500: an undecodable upload is the client's problem, and the
         # contract names this status for it.
-        raise ServiceError("The file is not a readable image", 415) from exc
+        raise ServiceError(
+            "The file is not a readable image",
+            415,
+            code=ErrorCode.DOCUMENT_UNREADABLE,
+        ) from exc
 
     fmt = (image.format or "").upper()
     if fmt not in ALLOWED_FORMATS:
-        raise ServiceError("Only JPEG, PNG and WebP are accepted", 415)
+        raise ServiceError(
+            "Only JPEG, PNG and WebP are accepted",
+            415,
+            code=ErrorCode.DOCUMENT_FORMAT_UNSUPPORTED,
+        )
 
     # The size is in the header, so this is decided **before** the decode: a
     # 200-kilobyte file can declare dimensions that decode to hundreds of
@@ -105,7 +123,11 @@ def validate_document(raw: Any) -> ValidatedDocument:
     # service with extra steps.
     width, height = image.size
     if width * height > MAX_DECODED_PIXELS:
-        raise ServiceError("The image is too large to process", 415)
+        raise ServiceError(
+            "The image is too large to process",
+            415,
+            code=ErrorCode.DOCUMENT_UNPROCESSABLE,
+        )
 
     if width < settings.KTP_MIN_WIDTH or height < settings.KTP_MIN_HEIGHT:
         raise ServiceError(
@@ -113,13 +135,18 @@ def validate_document(raw: Any) -> ValidatedDocument:
             f"at least {settings.KTP_MIN_WIDTH}x{settings.KTP_MIN_HEIGHT} "
             "is required so the identity number stays readable",
             415,
+            code=ErrorCode.DOCUMENT_TOO_SMALL,
         )
 
     try:
         image.load()
     except OSError as exc:
         # The header parsed but the pixel data did not: truncated or corrupt.
-        raise ServiceError("The file is not a readable image", 415) from exc
+        raise ServiceError(
+            "The file is not a readable image",
+            415,
+            code=ErrorCode.DOCUMENT_UNREADABLE,
+        ) from exc
 
     sanitized = _strip_metadata(image, fmt)
 
@@ -181,7 +208,9 @@ def store_document(key: str, document: ValidatedDocument) -> None:
         # The SDK raises a family of types and none of them is a domain error.
         # 503 rather than 500: storage being unreachable is a dependency failure,
         # and the client should retry rather than conclude the request was wrong.
-        raise ServiceError("Object storage is unavailable", 503) from exc
+        raise ServiceError(
+            "Object storage is unavailable", 503, code=ErrorCode.STORAGE_UNAVAILABLE
+        ) from exc
 
 
 def delete_document(key: str) -> None:

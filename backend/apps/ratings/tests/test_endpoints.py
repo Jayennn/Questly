@@ -16,6 +16,7 @@ from apps.quests.models import QuestApplication
 from apps.quests.services import confirm_completion
 from apps.quests.tests.helpers import QuestApiMixin, fund, make_quest, make_user
 from apps.wallet.services import hold_for_quest
+from config.errors import ErrorCode
 
 
 def paid_quest(giver, adventurer, *, paid_hours_ago=0):
@@ -80,19 +81,34 @@ class SubmitRatingEndpointTests(QuestApiMixin):
     def test_an_outsider_is_not_found(self) -> None:
         self.authenticate(make_user())
 
-        self.assertEqual(self.rate().status_code, 404)
+        response = self.rate()
+
+        self.assertEqual(response.status_code, 404)
+        self.assertEqual(
+            self.body(response)["error"]["code"], ErrorCode.QUEST_NOT_FOUND
+        )
 
     def test_an_unpaid_quest_is_not_open_for_rating(self) -> None:
         quest = make_quest(self.giver)
         self.authenticate(self.giver)
 
-        self.assertEqual(self.rate(quest_id=quest.id).status_code, 403)
+        response = self.rate(quest_id=quest.id)
+
+        self.assertEqual(response.status_code, 403)
+        self.assertEqual(
+            self.body(response)["error"]["code"], ErrorCode.QUEST_NOT_RATEABLE
+        )
 
     def test_a_duplicate_rating_is_a_conflict(self) -> None:
         self.authenticate(self.giver)
         self.rate()
 
-        self.assertEqual(self.rate({"score": 1}).status_code, 409)
+        response = self.rate({"score": 1})
+
+        self.assertEqual(response.status_code, 409)
+        self.assertEqual(
+            self.body(response)["error"]["code"], ErrorCode.RATING_ALREADY_EXISTS
+        )
 
     def test_a_bad_score_is_a_validation_error(self) -> None:
         self.authenticate(self.giver)
@@ -100,7 +116,8 @@ class SubmitRatingEndpointTests(QuestApiMixin):
         response = self.rate({"score": 9})
 
         self.assertEqual(response.status_code, 400)
-        self.assertIn("score", self.body(response)["errors"])
+        self.assertIn("score", self.body(response)["error"]["details"])
+        self.assertEqual(self.body(response)["error"]["code"], ErrorCode.RATING_INVALID)
 
     def test_an_overlong_review_is_a_validation_error(self) -> None:
         self.authenticate(self.giver)
@@ -108,13 +125,19 @@ class SubmitRatingEndpointTests(QuestApiMixin):
         response = self.rate({"score": 5, "review": "x" * 501})
 
         self.assertEqual(response.status_code, 400)
-        self.assertIn("review", self.body(response)["errors"])
+        self.assertIn("review", self.body(response)["error"]["details"])
+        self.assertEqual(self.body(response)["error"]["code"], ErrorCode.RATING_INVALID)
 
     @override_settings(RATING_WINDOW_DAYS=0)
     def test_a_closed_window_answers_gone(self) -> None:
         self.authenticate(self.giver)
 
-        self.assertEqual(self.rate().status_code, 410)
+        response = self.rate()
+
+        self.assertEqual(response.status_code, 410)
+        self.assertEqual(
+            self.body(response)["error"]["code"], ErrorCode.RATING_WINDOW_CLOSED
+        )
 
     def test_authentication_is_required(self) -> None:
         self.assertEqual(self.rate().status_code, 401)
@@ -122,7 +145,12 @@ class SubmitRatingEndpointTests(QuestApiMixin):
     def test_an_unknown_quest_is_not_found(self) -> None:
         self.authenticate(self.giver)
 
-        self.assertEqual(self.rate(quest_id=uuid.uuid4()).status_code, 404)
+        response = self.rate(quest_id=uuid.uuid4())
+
+        self.assertEqual(response.status_code, 404)
+        self.assertEqual(
+            self.body(response)["error"]["code"], ErrorCode.QUEST_NOT_FOUND
+        )
 
 
 class ReadRatingsEndpointTests(QuestApiMixin):
@@ -168,7 +196,12 @@ class ReadRatingsEndpointTests(QuestApiMixin):
     def test_an_outsider_is_not_found(self) -> None:
         self.authenticate(make_user())
 
-        self.assertEqual(self.read().status_code, 404)
+        response = self.read()
+
+        self.assertEqual(response.status_code, 404)
+        self.assertEqual(
+            self.body(response)["error"]["code"], ErrorCode.QUEST_NOT_FOUND
+        )
 
     def test_an_unpaid_quest_reads_as_empty(self) -> None:
         quest = make_quest(self.giver)

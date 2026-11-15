@@ -16,7 +16,7 @@ from apps.quests.serializers import QuestCreateSerializer
 from apps.users.enums import VerificationStatus
 from apps.users.models import User
 from apps.wallet.services import escrow
-from config.errors import ServiceError
+from config.errors import ErrorCode, ServiceError
 
 
 def publish_quest(user: User, data: Mapping[str, Any]) -> Quest:
@@ -26,11 +26,20 @@ def publish_quest(user: User, data: Mapping[str, Any]) -> Quest:
     publish should not learn whether they can afford it.
     """
     if user.verification_status != VerificationStatus.VERIFIED:
-        raise ServiceError("Only verified accounts can publish a quest", 403)
+        raise ServiceError(
+            "Only verified accounts can publish a quest",
+            403,
+            code=ErrorCode.IDENTITY_VERIFICATION_REQUIRED,
+        )
 
     serializer = QuestCreateSerializer(data=data)
     if not serializer.is_valid():
-        raise ServiceError("Quest validation failed", 400, cast(Any, serializer.errors))
+        raise ServiceError(
+            "Quest validation failed",
+            400,
+            cast(Any, serializer.errors),
+            code=ErrorCode.QUEST_INVALID,
+        )
 
     # The quest and its hold are one transaction: a published quest with no money
     # behind it is an unfunded commitment, and a hold with no quest is money in

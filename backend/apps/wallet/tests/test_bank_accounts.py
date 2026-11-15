@@ -35,7 +35,7 @@ from apps.wallet.tests.test_withdrawals import (
     make_bank_account,
     make_user,
 )
-from config.errors import ServiceError
+from config.errors import ErrorCode, ServiceError
 from config.testing import ThrottleIsolatedTestCase
 
 ACCOUNT = {
@@ -74,6 +74,7 @@ class AddTests(ThrottleIsolatedTestCase):
             )
 
         self.assertEqual(caught.exception.status_code, 403)
+        self.assertEqual(caught.exception.code, ErrorCode.BANK_ACCOUNT_HOLDER_MISMATCH)
         self.assertEqual(BankAccount.objects.count(), 0)
 
     def test_case_and_spacing_differences_are_accepted(self) -> None:
@@ -94,6 +95,9 @@ class AddTests(ThrottleIsolatedTestCase):
             add_bank_account(self.user, ACCOUNT)
 
         self.assertEqual(caught.exception.status_code, 403)
+        self.assertEqual(
+            caught.exception.code, ErrorCode.IDENTITY_VERIFICATION_REQUIRED
+        )
         self.assertEqual(BankAccount.objects.count(), 0)
 
     def test_a_verified_account_with_no_identity_on_file_is_refused(self) -> None:
@@ -104,12 +108,14 @@ class AddTests(ThrottleIsolatedTestCase):
             add_bank_account(seeded, ACCOUNT)
 
         self.assertEqual(caught.exception.status_code, 409)
+        self.assertEqual(caught.exception.code, ErrorCode.IDENTITY_NOT_ON_FILE)
 
     def test_an_unsupported_bank_is_refused(self) -> None:
         with self.assertRaises(ServiceError) as caught:
             add_bank_account(self.user, {**ACCOUNT, "bank_code": "NOTABANK"})
 
         self.assertEqual(caught.exception.status_code, 400)
+        self.assertEqual(caught.exception.code, ErrorCode.BANK_UNSUPPORTED)
 
     def test_the_bank_code_is_stored_uppercase(self) -> None:
         account = add_bank_account(self.user, {**ACCOUNT, "bank_code": "bca"})
@@ -125,12 +131,16 @@ class AddTests(ThrottleIsolatedTestCase):
                 add_bank_account(self.user, {**ACCOUNT, "account_number": bad})
 
             self.assertEqual(caught.exception.status_code, 400)
+            self.assertEqual(
+                caught.exception.code, ErrorCode.BANK_ACCOUNT_NUMBER_INVALID
+            )
 
     def test_a_holder_name_too_short_to_be_a_name_is_refused(self) -> None:
         with self.assertRaises(ServiceError) as caught:
             add_bank_account(self.user, {**ACCOUNT, "account_holder_name": "Al"})
 
         self.assertEqual(caught.exception.status_code, 400)
+        self.assertEqual(caught.exception.code, ErrorCode.BANK_ACCOUNT_HOLDER_INVALID)
 
     def test_saving_the_same_destination_twice_is_refused(self) -> None:
         """Two identical rows in a picker are two rows a user cannot tell apart."""
@@ -140,6 +150,7 @@ class AddTests(ThrottleIsolatedTestCase):
             add_bank_account(self.user, ACCOUNT)
 
         self.assertEqual(caught.exception.status_code, 409)
+        self.assertEqual(caught.exception.code, ErrorCode.BANK_ACCOUNT_ALREADY_SAVED)
         self.assertEqual(BankAccount.objects.count(), 1)
 
     def test_the_same_number_at_two_banks_is_two_accounts(self) -> None:
@@ -204,6 +215,7 @@ class DeleteTests(ThrottleIsolatedTestCase):
             delete_bank_account(self.user, account.id)
 
         self.assertEqual(caught.exception.status_code, 404)
+        self.assertEqual(caught.exception.code, ErrorCode.BANK_ACCOUNT_NOT_FOUND)
         self.assertTrue(BankAccount.objects.filter(pk=account.id).exists())
 
     def test_deleting_leaves_the_payout_that_used_it_intact(self) -> None:
@@ -271,11 +283,21 @@ class EndpointTests(ThrottleIsolatedTestCase):
         response = self.post({**ACCOUNT, "account_holder_name": "Someone Else"})
 
         self.assertEqual(response.status_code, 403)
+        self.assertEqual(
+            json.loads(response.content)["error"]["code"],
+            ErrorCode.BANK_ACCOUNT_HOLDER_MISMATCH,
+        )
 
     def test_a_duplicate_answers_409(self) -> None:
         self.post(ACCOUNT)
 
-        self.assertEqual(self.post(ACCOUNT).status_code, 409)
+        response = self.post(ACCOUNT)
+
+        self.assertEqual(response.status_code, 409)
+        self.assertEqual(
+            json.loads(response.content)["error"]["code"],
+            ErrorCode.BANK_ACCOUNT_ALREADY_SAVED,
+        )
 
     def test_the_list_returns_the_callers_accounts(self) -> None:
         self.post(ACCOUNT)
@@ -308,6 +330,10 @@ class EndpointTests(ThrottleIsolatedTestCase):
         )
 
         self.assertEqual(response.status_code, 404)
+        self.assertEqual(
+            json.loads(response.content)["error"]["code"],
+            ErrorCode.BANK_ACCOUNT_NOT_FOUND,
+        )
 
     def test_an_unknown_id_answers_404(self) -> None:
         response = cast(
@@ -318,3 +344,7 @@ class EndpointTests(ThrottleIsolatedTestCase):
         )
 
         self.assertEqual(response.status_code, 404)
+        self.assertEqual(
+            json.loads(response.content)["error"]["code"],
+            ErrorCode.BANK_ACCOUNT_NOT_FOUND,
+        )

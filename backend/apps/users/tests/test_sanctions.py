@@ -33,7 +33,7 @@ from apps.wallet.enums import EscrowStatus
 from apps.wallet.models import EscrowHold
 from apps.wallet.services import hold_for_quest
 from apps.wallet.services.ledger import account_for, balance_for
-from config.errors import ServiceError
+from config.errors import ErrorCode, ServiceError
 
 REASON = "Repeated harassment reported by three users."
 
@@ -91,12 +91,14 @@ class SuspendTests(TestCase):
             )
 
         self.assertEqual(caught.exception.status_code, 400)
+        self.assertEqual(caught.exception.code, ErrorCode.SANCTION_INVALID)
 
     def test_a_short_reason_is_refused(self) -> None:
         with self.assertRaises(ServiceError) as caught:
             suspend(self.admin, self.user.id, {"reason": "bad"})
 
         self.assertEqual(caught.exception.status_code, 400)
+        self.assertEqual(caught.exception.code, ErrorCode.SANCTION_INVALID)
 
     def test_a_ban_cannot_be_downgraded_to_a_suspension(self) -> None:
         ban(self.admin, self.user.id, {"reason": REASON})
@@ -105,6 +107,7 @@ class SuspendTests(TestCase):
             suspend(self.admin, self.user.id, {"reason": REASON})
 
         self.assertEqual(caught.exception.status_code, 409)
+        self.assertEqual(caught.exception.code, ErrorCode.ACCOUNT_ALREADY_BANNED)
 
     def test_suspending_twice_is_idempotent(self) -> None:
         suspend(self.admin, self.user.id, {"reason": REASON})
@@ -143,6 +146,7 @@ class SuspendTests(TestCase):
             suspend(self.admin, self.admin.id, {"reason": REASON})
 
         self.assertEqual(caught.exception.status_code, 409)
+        self.assertEqual(caught.exception.code, ErrorCode.SELF_SANCTION_PROHIBITED)
 
 
 class BanTests(TestCase):
@@ -172,6 +176,7 @@ class BanTests(TestCase):
             ban(self.admin, self.user.id, {"reason": REASON})
 
         self.assertEqual(caught.exception.status_code, 409)
+        self.assertEqual(caught.exception.code, ErrorCode.ACCOUNT_ALREADY_BANNED)
 
     def test_a_pending_review_account_can_be_banned(self) -> None:
         # The state a fraudulent applicant is most likely to be found in, and the
@@ -338,6 +343,7 @@ class LiftTests(TestCase):
             self.lift({"confirm_verified": False})
 
         self.assertEqual(caught.exception.status_code, 400)
+        self.assertEqual(caught.exception.code, ErrorCode.SANCTION_INVALID)
 
     def test_an_unknown_reason_code_is_refused(self) -> None:
         suspend(self.admin, self.user.id, {"reason": REASON})
@@ -346,6 +352,7 @@ class LiftTests(TestCase):
             self.lift({"sanction_reason_code": "because_i_said_so"})
 
         self.assertEqual(caught.exception.status_code, 400)
+        self.assertEqual(caught.exception.code, ErrorCode.SANCTION_INVALID)
 
     def test_a_completed_period_cannot_describe_a_ban(self) -> None:
         ban(self.admin, self.user.id, {"reason": REASON})
@@ -355,12 +362,16 @@ class LiftTests(TestCase):
 
         # 422: the request is well-formed, the code cannot describe this sanction.
         self.assertEqual(caught.exception.status_code, 422)
+        self.assertEqual(
+            caught.exception.code, ErrorCode.SANCTION_PERIOD_COMPLETED_INVALID
+        )
 
     def test_lifting_an_active_account_is_a_conflict(self) -> None:
         with self.assertRaises(ServiceError) as caught:
             self.lift()
 
         self.assertEqual(caught.exception.status_code, 409)
+        self.assertEqual(caught.exception.code, ErrorCode.ACCOUNT_NOT_SANCTIONED)
 
     def test_the_action_is_audited_with_both_states(self) -> None:
         ban(self.admin, self.user.id, {"reason": REASON})
@@ -465,12 +476,24 @@ class SanctionEnforcementTests(TestCase):
     def test_a_suspended_account_cannot_authenticate(self) -> None:
         suspend(self.admin, self.user.id, {"reason": REASON})
 
-        self.assertEqual(self.login().status_code, 403)
+        response = self.login()
+
+        self.assertEqual(response.status_code, 403)
+        self.assertEqual(
+            json.loads(response.content)["error"]["code"],
+            ErrorCode.ACCOUNT_SUSPENDED,
+        )
 
     def test_a_banned_account_cannot_authenticate(self) -> None:
         ban(self.admin, self.user.id, {"reason": REASON})
 
-        self.assertEqual(self.login().status_code, 403)
+        response = self.login()
+
+        self.assertEqual(response.status_code, 403)
+        self.assertEqual(
+            json.loads(response.content)["error"]["code"],
+            ErrorCode.ACCOUNT_BANNED,
+        )
 
     def test_a_banned_accounts_existing_token_stops_working(self) -> None:
         # Authentication refuses a non-active account on every request, so no
@@ -499,3 +522,4 @@ class SanctionEnforcementTests(TestCase):
             suspend(self.admin, uuid.uuid4(), {"reason": REASON})
 
         self.assertEqual(caught.exception.status_code, 404)
+        self.assertEqual(caught.exception.code, ErrorCode.USER_NOT_FOUND)

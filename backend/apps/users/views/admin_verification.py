@@ -19,7 +19,7 @@ from apps.users.serializers import (
     reviewer_payload,
 )
 from apps.users.services import documents
-from config.errors import ServiceError
+from config.errors import ErrorCode, ServiceError
 from config.responses import (
     errorResponse,
     serviceErrorResponse,
@@ -155,8 +155,9 @@ def approve_verification(request: Request, submission_id: uuid.UUID) -> Response
     serializer = VerificationDecisionSerializer(data=cast(dict[str, Any], request.data))
     if not serializer.is_valid():
         return errorResponse(
+            code=ErrorCode.VALIDATION_ERROR,
             message="An approval has to record whether the name matched",
-            errors=cast(Any, serializer.errors),
+            details=cast(Any, serializer.errors),
             status_code=status.HTTP_400_BAD_REQUEST,
         )
 
@@ -183,8 +184,9 @@ def reject_verification(request: Request, submission_id: uuid.UUID) -> Response:
     serializer = VerificationRejectSerializer(data=cast(dict[str, Any], request.data))
     if not serializer.is_valid():
         return errorResponse(
+            code=ErrorCode.VERIFICATION_REJECTION_REASON_REQUIRED,
             message="A rejection needs a reason",
-            errors=cast(Any, serializer.errors),
+            details=cast(Any, serializer.errors),
             status_code=status.HTTP_400_BAD_REQUEST,
         )
 

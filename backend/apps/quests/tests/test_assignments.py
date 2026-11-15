@@ -27,7 +27,7 @@ from apps.wallet.enums import EscrowStatus
 from apps.wallet.models import EscrowHold
 from apps.wallet.services import held_balance, hold_for_quest
 from apps.wallet.services.ledger import account_for, balance_for
-from config.errors import ServiceError
+from config.errors import ErrorCode, ServiceError
 
 from .helpers import QuestApiMixin, fund, make_quest, make_user
 
@@ -86,6 +86,7 @@ class WithdrawAssignmentTests(TestCase):
             withdraw_assignment(self.adventurer, quest.id, "x" * 301)
 
         self.assertEqual(caught.exception.status_code, 400)
+        self.assertEqual(caught.exception.code, ErrorCode.VALIDATION_ERROR)
 
     def test_the_escrow_stays_held_when_the_quest_reopens(self) -> None:
         # The hold belongs to the quest, not to the assignment: the next
@@ -137,6 +138,7 @@ class WithdrawAssignmentTests(TestCase):
             withdraw_assignment(self.giver, quest.id)
 
         self.assertEqual(caught.exception.status_code, 404)
+        self.assertEqual(caught.exception.code, ErrorCode.QUEST_NOT_FOUND)
 
     def test_a_stranger_gets_not_found(self) -> None:
         quest, _ = accepted_quest(self.giver, self.adventurer)
@@ -145,6 +147,7 @@ class WithdrawAssignmentTests(TestCase):
             withdraw_assignment(make_user(), quest.id)
 
         self.assertEqual(caught.exception.status_code, 404)
+        self.assertEqual(caught.exception.code, ErrorCode.QUEST_NOT_FOUND)
 
     def test_an_undecided_applicant_cannot_withdraw_this_way(self) -> None:
         # A pending applicant is not the accepted Adventurer; E-30 is about the
@@ -159,6 +162,7 @@ class WithdrawAssignmentTests(TestCase):
             withdraw_assignment(applicant, quest.id)
 
         self.assertEqual(caught.exception.status_code, 404)
+        self.assertEqual(caught.exception.code, ErrorCode.QUEST_NOT_FOUND)
 
     def test_a_quest_that_already_ended_cannot_be_withdrawn(self) -> None:
         quest, _ = accepted_quest(self.giver, self.adventurer)
@@ -169,6 +173,7 @@ class WithdrawAssignmentTests(TestCase):
             withdraw_assignment(self.adventurer, quest.id)
 
         self.assertEqual(caught.exception.status_code, 409)
+        self.assertEqual(caught.exception.code, ErrorCode.APPLICATION_NOT_CANCELLABLE)
 
     def test_a_passed_deadline_is_refused_and_left_to_the_sweep(self) -> None:
         # Expiry is T14's transition. Doing it here would mean a refused request
@@ -184,6 +189,7 @@ class WithdrawAssignmentTests(TestCase):
             withdraw_assignment(self.adventurer, quest.id)
 
         self.assertEqual(caught.exception.status_code, 409)
+        self.assertEqual(caught.exception.code, ErrorCode.QUEST_DEADLINE_PASSED)
         application.refresh_from_db()
         quest.refresh_from_db()
         self.assertEqual(application.status, ApplicationStatus.ACCEPTED)
@@ -501,7 +507,10 @@ class WithdrawEndpointTests(QuestApiMixin):
         response = self.withdraw({"reason": "x" * 301})
 
         self.assertEqual(response.status_code, 400)
-        self.assertIn("reason", self.body(response)["errors"])
+        self.assertIn("reason", self.body(response)["error"]["details"])
+        self.assertEqual(
+            self.body(response)["error"]["code"], ErrorCode.VALIDATION_ERROR
+        )
 
     def test_a_quest_past_its_deadline_is_a_conflict(self) -> None:
         quest, _ = accepted_quest(

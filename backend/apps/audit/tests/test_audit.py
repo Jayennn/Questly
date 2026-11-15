@@ -14,7 +14,7 @@ from apps.audit.services import read, record
 from apps.quests.tests.helpers import QuestApiMixin, make_user
 from apps.users.enums import Role
 from apps.users.services import suspend
-from config.errors import ServiceError
+from config.errors import ErrorCode, ServiceError
 
 REASON = "Repeated harassment reported by three users."
 
@@ -133,18 +133,21 @@ class ReadTests(TestCase):
             read({"action": "not_a_real_action"})
 
         self.assertEqual(caught.exception.status_code, 400)
+        self.assertEqual(caught.exception.code, ErrorCode.INVALID_QUERY_PARAMETERS)
 
     def test_an_unknown_object_type_is_refused(self) -> None:
         with self.assertRaises(ServiceError) as caught:
             read({"object_type": "spaceship"})
 
         self.assertEqual(caught.exception.status_code, 400)
+        self.assertEqual(caught.exception.code, ErrorCode.INVALID_QUERY_PARAMETERS)
 
     def test_a_malformed_id_is_refused(self) -> None:
         with self.assertRaises(ServiceError) as caught:
             read({"object_id": "not-a-uuid"})
 
         self.assertEqual(caught.exception.status_code, 400)
+        self.assertEqual(caught.exception.code, ErrorCode.INVALID_QUERY_PARAMETERS)
 
     def test_pagination_reports_the_pages(self) -> None:
         self.seed()
@@ -207,7 +210,9 @@ class AuditEndpointTests(QuestApiMixin):
         response = self.get("/api/admin/audit-logs/?action=nope")
 
         self.assertEqual(response.status_code, 400)
-        self.assertIn("action", self.body(response)["errors"])
+        body = self.body(response)["error"]
+        self.assertIn("action", body["details"])
+        self.assertEqual(body["code"], ErrorCode.INVALID_QUERY_PARAMETERS)
 
 
 class SanctionEndpointsTests(QuestApiMixin):
@@ -225,7 +230,12 @@ class SanctionEndpointsTests(QuestApiMixin):
     def test_an_ordinary_account_cannot_suspend(self) -> None:
         self.authenticate(self.user)
 
-        self.assertEqual(self.suspend().status_code, 403)
+        response = self.suspend()
+
+        self.assertEqual(response.status_code, 403)
+        self.assertEqual(
+            self.body(response)["error"]["code"], ErrorCode.PERMISSION_DENIED
+        )
 
     def test_an_admin_suspends(self) -> None:
         self.authenticate(self.admin)
@@ -276,7 +286,7 @@ class SanctionEndpointsTests(QuestApiMixin):
         response = self.suspend({"reason": "bad"})
 
         self.assertEqual(response.status_code, 400)
-        self.assertIn("reason", self.body(response)["errors"])
+        self.assertIn("reason", self.body(response)["error"]["details"])
 
     def test_an_unknown_user_is_not_found(self) -> None:
         import uuid
@@ -288,6 +298,7 @@ class SanctionEndpointsTests(QuestApiMixin):
         )
 
         self.assertEqual(response.status_code, 404)
+        self.assertEqual(self.body(response)["error"]["code"], ErrorCode.USER_NOT_FOUND)
 
 
 class WritersTests(TestCase):

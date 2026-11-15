@@ -254,3 +254,24 @@ What is missing is everything between the trigger and the money:
   plus a cron file for both cadences. The gateway reconciliation is a separate
   unit, so an Xendit outage cannot delay a quest from expiring. The intervals are
   settings and a test fails if the deployed timers disagree with them.
+
+## Known defects, not yet fixed
+
+Found during review of the error-contract change, left out of it deliberately so
+that a cross-cutting API change does not also carry a UI fix.
+
+- **`mobile/src/hooks/use-color-scheme.web.ts:11` fails the repo's ESLint.** The
+  web branch calls `setState` synchronously inside an effect
+  (`react-hooks/set-state-in-effect`), which cascades renders on first paint.
+  Pre-existing since the monorepo restructure (`5b53f48`), not caused by the
+  error-contract work; `eslint src/lib src/app` is clean, `eslint .` is not. The
+  fix is to read the media query through `useSyncExternalStore` instead of
+  mirroring it into state.
+
+## Tracked separately
+
+- **Request correlation.** The design contract's error envelope carries a
+  `request_id`; this build's does not, because nothing correlates a log line to a
+  request yet. `questly-api/README.md` records the gap in the deviations table.
+  Adding it means a middleware that mints an id, a log format that carries it,
+  and the field on every error — a change to the logging layer, not the envelope.

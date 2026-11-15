@@ -17,7 +17,7 @@ from django.db.models import QuerySet
 
 from apps.audit.models import AuditAction, AuditLog
 from apps.users.models import User
-from config.errors import ServiceError
+from config.errors import ErrorCode, ServiceError
 
 DEFAULT_PAGE_SIZE = 50
 MAX_PAGE_SIZE = 200
@@ -57,6 +57,7 @@ def _valid(value: Any, allowed: Any, field: str) -> str | None:
             "Invalid filter",
             400,
             {field: [f"must be one of {sorted(allowed)}"]},
+            code=ErrorCode.INVALID_QUERY_PARAMETERS,
         )
     return text
 
@@ -87,6 +88,7 @@ def read(params: Mapping[str, Any]) -> dict[str, Any]:
                 "Invalid filter",
                 400,
                 {"object_id": ["must be a UUID"]},
+                code=ErrorCode.INVALID_QUERY_PARAMETERS,
             ) from exc
 
     raw_actor = params.get("actor_id")
@@ -98,6 +100,7 @@ def read(params: Mapping[str, Any]) -> dict[str, Any]:
                 "Invalid filter",
                 400,
                 {"actor_id": ["must be a UUID"]},
+                code=ErrorCode.INVALID_QUERY_PARAMETERS,
             ) from exc
 
     page = _positive(params.get("page"), 1)
@@ -138,10 +141,18 @@ def _positive(raw: Any, default: int) -> int:
         value = int(cast(str, raw))
     except (TypeError, ValueError) as exc:
         raise ServiceError(
-            "Invalid pagination", 400, {"page": ["must be an integer"]}
+            "Invalid pagination",
+            400,
+            {"page": ["must be an integer"]},
+            code=ErrorCode.INVALID_QUERY_PARAMETERS,
         ) from exc
     if value < 1:
-        raise ServiceError("Invalid pagination", 400, {"page": ["must be at least 1"]})
+        raise ServiceError(
+            "Invalid pagination",
+            400,
+            {"page": ["must be at least 1"]},
+            code=ErrorCode.INVALID_QUERY_PARAMETERS,
+        )
     return value
 
 

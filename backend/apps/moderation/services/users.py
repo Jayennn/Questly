@@ -6,7 +6,7 @@ from typing import Any
 from apps.moderation.models import ModerationAction, Report, ReportTargetType
 from apps.quests.models import Quest
 from apps.users.models import User
-from config.errors import ServiceError
+from config.errors import ErrorCode, ServiceError
 
 
 def read_user_for_moderation(user_id: uuid.UUID) -> dict[str, Any]:
@@ -19,7 +19,7 @@ def read_user_for_moderation(user_id: uuid.UUID) -> dict[str, Any]:
     """
     user = User.objects.filter(id=user_id).first()
     if user is None:
-        raise ServiceError("User not found", 404)
+        raise ServiceError("User not found", 404, code=ErrorCode.USER_NOT_FOUND)
 
     from apps.gamification.services import compute_trust, inputs_for
     from apps.wallet.services.escrow import held_balance

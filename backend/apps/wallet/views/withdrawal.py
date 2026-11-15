@@ -18,7 +18,7 @@ from apps.wallet import services
 from apps.wallet.selectors import get_withdrawal
 from apps.wallet.serializers import withdrawal_payload
 from apps.wallet.services import xendit
-from config.errors import ServiceError
+from config.errors import ErrorCode, ServiceError
 from config.responses import errorResponse, serviceErrorResponse, successResponse
 from config.throttling import throttled
 
@@ -104,12 +104,18 @@ def simulate_withdrawal(request: Request, withdrawal_id: uuid.UUID) -> Response:
     probing it.
     """
     if settings.XENDIT_MODE != "test":
-        return errorResponse("Not found", status_code=status.HTTP_404_NOT_FOUND)
+        return errorResponse(
+            code=ErrorCode.RESOURCE_NOT_FOUND,
+            message="Not found",
+            status_code=status.HTTP_404_NOT_FOUND,
+        )
 
     succeed = str(cast(dict[str, Any], request.data).get("outcome", "succeed")).lower()
     if succeed not in ("succeed", "fail"):
         return errorResponse(
-            "outcome must be 'succeed' or 'fail'",
+            code=ErrorCode.VALIDATION_ERROR,
+            message="outcome must be 'succeed' or 'fail'",
+            details={"outcome": ["must be 'succeed' or 'fail'"]},
             status_code=status.HTTP_400_BAD_REQUEST,
         )
 

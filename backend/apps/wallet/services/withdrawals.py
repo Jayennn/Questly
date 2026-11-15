@@ -60,7 +60,7 @@ from apps.wallet.services.ledger import (
     external_account,
     post,
 )
-from config.errors import ServiceError
+from config.errors import ErrorCode, ServiceError
 
 logger = logging.getLogger(__name__)
 
@@ -74,16 +74,30 @@ def _validated_amount(raw: Any) -> Decimal:
     try:
         amount = Decimal(str(raw).strip())
     except (InvalidOperation, AttributeError, ValueError) as exc:
-        raise ServiceError("The amount is not a number", 400) from exc
+        raise ServiceError(
+            "The amount is not a number", 400, code=ErrorCode.AMOUNT_INVALID
+        ) from exc
 
     if not amount.is_finite():
-        raise ServiceError("The amount is not a number", 400)
+        raise ServiceError(
+            "The amount is not a number", 400, code=ErrorCode.AMOUNT_INVALID
+        )
     if amount != amount.to_integral_value():
-        raise ServiceError("The amount must be whole rupiah", 400)
+        raise ServiceError(
+            "The amount must be whole rupiah", 400, code=ErrorCode.AMOUNT_NOT_WHOLE
+        )
     if amount < MIN_AMOUNT:
-        raise ServiceError(f"The minimum withdrawal is {MIN_AMOUNT:.0f}", 400)
+        raise ServiceError(
+            f"The minimum withdrawal is {MIN_AMOUNT:.0f}",
+            400,
+            code=ErrorCode.WITHDRAWAL_BELOW_MINIMUM,
+        )
     if amount > MAX_AMOUNT:
-        raise ServiceError(f"The maximum withdrawal is {MAX_AMOUNT:.0f}", 400)
+        raise ServiceError(
+            f"The maximum withdrawal is {MAX_AMOUNT:.0f}",
+            400,
+            code=ErrorCode.WITHDRAWAL_ABOVE_MAXIMUM,
+        )
     return amount.quantize(Decimal("0.01"))
 
 
@@ -221,6 +235,7 @@ def request_withdrawal(user: User, data: Mapping[str, Any]) -> Withdrawal:
         raise ServiceError(
             "The account holder name must match your verified identity",
             403,
+            code=ErrorCode.BANK_ACCOUNT_HOLDER_MISMATCH,
         )
 
     # Quantized like the amount: `Decimal("2500")` prints as `2500`, and a fee
@@ -235,6 +250,7 @@ def request_withdrawal(user: User, data: Mapping[str, Any]) -> Withdrawal:
             f"Your available balance is {available}, which does not cover "
             f"{amount} plus a {fee} fee",
             402,
+            code=ErrorCode.INSUFFICIENT_BALANCE,
         )
 
     external_id = f"withdrawal_{uuid.uuid4().hex}"
@@ -291,7 +307,9 @@ def request_withdrawal(user: User, data: Mapping[str, Any]) -> Withdrawal:
             withdrawal.save(update_fields=["status", "failure_code", "updated_at"])
         logger.error("Withdrawal %s could not be requested: %s", external_id, exc)
         raise ServiceError(
-            "The payout could not be requested; nothing was deducted", 502
+            "The payout could not be requested; nothing was deducted",
+            502,
+            code=ErrorCode.PAYOUT_REQUEST_FAILED,
         ) from exc
 
     withdrawal.provider_ref = str(payout.get("payout_id") or payout["id"])
@@ -302,7 +320,9 @@ def request_withdrawal(user: User, data: Mapping[str, Any]) -> Withdrawal:
 def _locked(withdrawal_id: uuid.UUID) -> Withdrawal:
     withdrawal = Withdrawal.objects.select_for_update().filter(pk=withdrawal_id).first()
     if withdrawal is None:
-        raise ServiceError("Withdrawal not found", 404)
+        raise ServiceError(
+            "Withdrawal not found", 404, code=ErrorCode.WITHDRAWAL_NOT_FOUND
+        )
     return withdrawal
 
 
@@ -428,7 +448,11 @@ def find_for_callback(payload: Mapping[str, Any]) -> Withdrawal:
     """Locate the row a payout callback refers to."""
     data = payload.get("data")
     if not isinstance(data, Mapping):
-        raise ServiceError("The callback carries no payout", 400)
+        raise ServiceError(
+            "The callback carries no payout",
+            400,
+            code=ErrorCode.WEBHOOK_PAYLOAD_INVALID,
+        )
 
     payout_id = data.get("payout_id") or data.get("id")
     reference_id = data.get("reference_id")
@@ -440,7 +464,9 @@ def find_for_callback(payload: Mapping[str, Any]) -> Withdrawal:
         withdrawal = Withdrawal.objects.filter(external_id=str(reference_id)).first()
 
     if withdrawal is None:
-        raise ServiceError("Unknown withdrawal", 404)
+        raise ServiceError(
+            "Unknown withdrawal", 404, code=ErrorCode.WITHDRAWAL_NOT_FOUND
+        )
     return withdrawal
 
 
@@ -486,11 +512,19 @@ def simulate_payout(
     callback does — so the code under test is the real code.
     """
     if settings.XENDIT_MODE != "test":
-        raise ServiceError("Simulated payouts are only available in test mode", 403)
+        raise ServiceError(
+            "Simulated payouts are only available in test mode",
+            403,
+            code=ErrorCode.SIMULATION_DISABLED,
+        )
 
     withdrawal = get_withdrawal(user, withdrawal_id)
     if withdrawal.status != WithdrawalStatus.PROCESSING:
-        raise ServiceError("That withdrawal is no longer in flight", 409)
+        raise ServiceError(
+            "That withdrawal is no longer in flight",
+            409,
+            code=ErrorCode.WITHDRAWAL_NOT_IN_FLIGHT,
+        )
 
     if succeed:
         return settle(withdrawal.id)

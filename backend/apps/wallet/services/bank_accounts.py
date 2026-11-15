@@ -30,7 +30,7 @@ from apps.wallet.enums import SUPPORTED_BANKS, NameCheckedBy
 from apps.wallet.models import BankAccount
 from apps.wallet.selectors.bank_account import get_user_bank_account
 from apps.wallet.services.identity import names_match, verified_legal_name
-from config.errors import ServiceError
+from config.errors import ErrorCode, ServiceError
 
 
 def _validated_fields(data: Mapping[str, Any]) -> dict[str, str]:
@@ -41,6 +41,7 @@ def _validated_fields(data: Mapping[str, Any]) -> dict[str, str]:
             "Unsupported bank",
             400,
             {"bank_code": [f"must be one of {sorted(SUPPORTED_BANKS)}"]},
+            code=ErrorCode.BANK_UNSUPPORTED,
         )
 
     account_number = str(data.get("account_number") or "").strip()
@@ -49,6 +50,7 @@ def _validated_fields(data: Mapping[str, Any]) -> dict[str, str]:
             "The account number must be 6 to 20 digits",
             400,
             {"account_number": ["must be 6 to 20 digits"]},
+            code=ErrorCode.BANK_ACCOUNT_NUMBER_INVALID,
         )
 
     holder = " ".join(str(data.get("account_holder_name") or "").split())
@@ -57,6 +59,7 @@ def _validated_fields(data: Mapping[str, Any]) -> dict[str, str]:
             "The account holder name is required",
             400,
             {"account_holder_name": ["must be at least 3 characters"]},
+            code=ErrorCode.BANK_ACCOUNT_HOLDER_INVALID,
         )
 
     return {
@@ -81,6 +84,7 @@ def add(user: User, data: Mapping[str, Any]) -> BankAccount:
             "The account holder name must match your verified identity",
             403,
             {"account_holder_name": [f"must match {legal_name}"]},
+            code=ErrorCode.BANK_ACCOUNT_HOLDER_MISMATCH,
         )
 
     try:
@@ -94,7 +98,11 @@ def add(user: User, data: Mapping[str, Any]) -> BankAccount:
         # The unique constraint is the authority; this translates it. A second
         # identical row would appear in the picker as two rows a user cannot tell
         # apart, and picking either would be the same payout.
-        raise ServiceError("This bank account is already saved", 409) from exc
+        raise ServiceError(
+            "This bank account is already saved",
+            409,
+            code=ErrorCode.BANK_ACCOUNT_ALREADY_SAVED,
+        ) from exc
 
 
 def delete(user: User, account_id: Any) -> uuid.UUID:

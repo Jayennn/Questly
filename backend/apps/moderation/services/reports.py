@@ -46,7 +46,7 @@ from apps.moderation.params import (
 from apps.quests.enums import QuestStatus
 from apps.quests.models import Quest, QuestApplication
 from apps.users.models import User
-from config.errors import ServiceError
+from config.errors import ErrorCode, ServiceError
 
 # --------------------------------------------------------------------- reports
 
@@ -71,26 +71,32 @@ def _target_visible_to(reporter: User, target_type: str, target_id: uuid.UUID) -
         # reportable, because it is not visible to anyone.
         quest = Quest.objects.filter(id=target_id).select_related("quest_giver").first()
         if quest is None:
-            raise ServiceError("Target not found", 404)
+            raise ServiceError(
+                "Target not found", 404, code=ErrorCode.REPORT_TARGET_NOT_FOUND
+            )
 
         is_owner = quest.quest_giver.id == reporter.id
         is_participant = QuestApplication.objects.filter(
             quest=quest, adventurer=reporter
         ).exists()
         if not (is_owner or is_participant or quest.status == QuestStatus.OPEN):
-            raise ServiceError("Target not found", 404)
+            raise ServiceError(
+                "Target not found", 404, code=ErrorCode.REPORT_TARGET_NOT_FOUND
+            )
         return
 
     if target_type == ReportTargetType.USER:
         if not User.objects.filter(id=target_id).exists():
-            raise ServiceError("Target not found", 404)
+            raise ServiceError(
+                "Target not found", 404, code=ErrorCode.REPORT_TARGET_NOT_FOUND
+            )
         return
 
     # `message` is a legal enum value with nothing behind it: chat does not exist
     # in this build. Refusing with the same 404 as a missing target keeps the
     # answer honest — there is no message to report — and keeps the enum
     # accepted rather than rejecting a value the contract defines.
-    raise ServiceError("Target not found", 404)
+    raise ServiceError("Target not found", 404, code=ErrorCode.REPORT_TARGET_NOT_FOUND)
 
 
 def create_report(reporter: User, data: Mapping[str, Any]) -> Report:
@@ -100,19 +106,30 @@ def create_report(reporter: User, data: Mapping[str, Any]) -> Report:
     would defeat the purpose, and the audit trail starts when an Admin acts.
     """
     target_type = choice(
-        data.get("target_type"), ReportTargetType.values, "target_type"
+        data.get("target_type"),
+        ReportTargetType.values,
+        "target_type",
+        ErrorCode.REPORT_INVALID,
     )
-    target_id = uuid_value(data.get("target_id"), "target_id")
-    category = choice(data.get("category"), ReportCategory.values, "category")
+    target_id = uuid_value(data.get("target_id"), "target_id", ErrorCode.REPORT_INVALID)
+    category = choice(
+        data.get("category"),
+        ReportCategory.values,
+        "category",
+        ErrorCode.REPORT_INVALID,
+    )
     reason = text(
         data.get("reason"),
         field="reason",
         minimum=MIN_REASON_LENGTH,
         maximum=MAX_REPORT_REASON,
+        code=ErrorCode.REPORT_INVALID,
     )
 
     if target_type == ReportTargetType.USER and target_id == reporter.id:
-        raise ServiceError("You cannot report yourself", 403)
+        raise ServiceError(
+            "You cannot report yourself", 403, code=ErrorCode.SELF_REPORT_PROHIBITED
+        )
 
     _target_visible_to(reporter, target_type, target_id)
 
@@ -124,7 +141,9 @@ def create_report(reporter: User, data: Mapping[str, Any]) -> Report:
     ).exists()
     if existing:
         raise ServiceError(
-            "You have already reported this and it is still being reviewed", 409
+            "You have already reported this and it is still being reviewed",
+            409,
+            code=ErrorCode.REPORT_ALREADY_OPEN,
         )
 
     return Report.objects.create(
@@ -151,12 +170,22 @@ def list_reports(params: Mapping[str, Any]) -> ReportPage:
 
     category = params.get("category")
     if category not in (None, ""):
-        choice(category, ReportCategory.values, "category")
+        choice(
+            category,
+            ReportCategory.values,
+            "category",
+            ErrorCode.INVALID_QUERY_PARAMETERS,
+        )
         queryset = queryset.filter(category=category)
 
     target_type = params.get("target_type")
     if target_type not in (None, ""):
-        choice(target_type, ReportTargetType.values, "target_type")
+        choice(
+            target_type,
+            ReportTargetType.values,
+            "target_type",
+            ErrorCode.INVALID_QUERY_PARAMETERS,
+        )
         queryset = queryset.filter(target_type=target_type)
 
     # Documented as inclusive bounds on the queue since the endpoint existed, and
@@ -198,16 +227,20 @@ def read_report(report_id: uuid.UUID) -> Report:
         .first()
     )
     if report is None:
-        raise ServiceError("Report not found", 404)
+        raise ServiceError("Report not found", 404, code=ErrorCode.REPORT_NOT_FOUND)
     return report
 
 
 def _locked_report(report_id: uuid.UUID) -> Report:
     report = Report.objects.select_for_update().filter(id=report_id).first()
     if report is None:
-        raise ServiceError("Report not found", 404)
+        raise ServiceError("Report not found", 404, code=ErrorCode.REPORT_NOT_FOUND)
     if report.status in (ReportStatus.RESOLVED, ReportStatus.REJECTED):
-        raise ServiceError("That report has already been handled", 409)
+        raise ServiceError(
+            "That report has already been handled",
+            409,
+            code=ErrorCode.REPORT_ALREADY_HANDLED,
+        )
     return report
 
 
@@ -217,6 +250,7 @@ def forward(admin: User, report_id: uuid.UUID, data: Mapping[str, Any]) -> Repor
         data.get("destination"),
         {"quest_moderation", "user_moderation"},
         "destination",
+        ErrorCode.REPORT_INVALID,
     )
 
     expected = {
@@ -232,7 +266,9 @@ def forward(admin: User, report_id: uuid.UUID, data: Mapping[str, Any]) -> Repor
             # A message target cannot be forwarded: it is handled in place, and
             # this build has no messages at all.
             raise ServiceError(
-                "That destination does not match this report's target", 409
+                "That destination does not match this report's target",
+                409,
+                code=ErrorCode.REPORT_FORWARD_TARGET_MISMATCH,
             )
 
         report.status = ReportStatus.FORWARDED
@@ -262,7 +298,11 @@ def forward(admin: User, report_id: uuid.UUID, data: Mapping[str, Any]) -> Repor
 def reject_report(admin: User, report_id: uuid.UUID, reason: str) -> Report:
     """E-45: judge a report unfounded, or record a "no violation" verdict."""
     cleaned = text(
-        reason, field="reason", minimum=MIN_REASON_LENGTH, maximum=MAX_DECISION_REASON
+        reason,
+        field="reason",
+        minimum=MIN_REASON_LENGTH,
+        maximum=MAX_DECISION_REASON,
+        code=ErrorCode.REPORT_INVALID,
     )
 
     with transaction.atomic():
@@ -316,7 +356,11 @@ def resolve_for_decision(
     report = _locked_report(report_id)
 
     if report.target_type != target_type or report.target_id != target_id:
-        raise ServiceError("That report is about a different object", 409)
+        raise ServiceError(
+            "That report is about a different object",
+            409,
+            code=ErrorCode.REPORT_TARGET_MISMATCH,
+        )
 
     report.status = ReportStatus.RESOLVED
     report.resolution = resolution

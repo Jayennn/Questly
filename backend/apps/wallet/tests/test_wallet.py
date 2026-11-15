@@ -26,7 +26,7 @@ from apps.wallet.services import (
     post,
     wallet_for,
 )
-from config.errors import ServiceError
+from config.errors import ErrorCode, ServiceError
 
 PASSWORD = "Password123!"
 
@@ -134,11 +134,12 @@ class PostingTests(TestCase):
                 ],
             )
 
-        self.assertIn("Unbalanced", str(caught.exception))
+        self.assertEqual(caught.exception.code, ErrorCode.LEDGER_INVARIANT_VIOLATED)
+        self.assertEqual(caught.exception.message, "A ledger invariant was violated")
         self.assertEqual(LedgerTransaction.objects.count(), 0)
 
     def test_a_zero_amount_is_refused(self) -> None:
-        with self.assertRaises(ServiceError):
+        with self.assertRaises(ServiceError) as caught:
             post(
                 event_type="top_up",
                 idempotency_key="bad:2",
@@ -155,6 +156,8 @@ class PostingTests(TestCase):
                     ),
                 ],
             )
+
+        self.assertEqual(caught.exception.code, ErrorCode.LEDGER_INVARIANT_VIOLATED)
 
     def test_posting_the_same_key_twice_writes_one_transaction(self) -> None:
         first = credit(self.user, Decimal("50000"), idempotency_key="top_up:same")
@@ -277,7 +280,12 @@ class WalletEndpointTests(TestCase):
     def test_a_page_past_the_end_is_not_found(self) -> None:
         credit(self.user, Decimal("1000"), idempotency_key="top_up:1")
 
-        self.assertEqual(self.get("/api/wallet/transactions/?page=99").status_code, 404)
+        response = self.get("/api/wallet/transactions/?page=99")
+
+        self.assertEqual(response.status_code, 404)
+        self.assertEqual(
+            self.body(response)["error"]["code"], ErrorCode.PAGE_OUT_OF_RANGE
+        )
 
     def test_one_users_statement_never_shows_anothers(self) -> None:
         other = make_user("other@questly.app")

@@ -8,7 +8,7 @@ from django.conf import settings
 from apps.quests.enums import ApplicationStatus, QuestStatus
 from apps.quests.models import Quest, QuestApplication
 from apps.users.models import User
-from config.errors import ServiceError
+from config.errors import ErrorCode, ServiceError
 
 
 @dataclass(frozen=True)
@@ -27,7 +27,9 @@ def window_for(quest: Quest) -> RatingWindow:
     inventing one would let a participant rate work that may still be rejected.
     """
     if quest.status != QuestStatus.PAID or quest.paid_at is None:
-        raise ServiceError("This quest is not open for rating", 403)
+        raise ServiceError(
+            "This quest is not open for rating", 403, code=ErrorCode.QUEST_NOT_RATEABLE
+        )
     opens = quest.paid_at
     return RatingWindow(
         opens_at=opens,

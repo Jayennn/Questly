@@ -6,6 +6,7 @@ from rest_framework.test import APIClient
 
 from apps.quests.enums import QuestCategory, QuestStatus
 from apps.quests.models import Quest
+from config.errors import ErrorCode
 
 from .helpers import (
     BASE_LATITUDE,
@@ -41,6 +42,9 @@ class PublishQuestTests(QuestApiMixin):
         response = self.post("/api/quests/", publish_body())
 
         self.assertEqual(response.status_code, 402)
+        self.assertEqual(
+            self.body(response)["error"]["code"], ErrorCode.INSUFFICIENT_BALANCE
+        )
         self.assertEqual(Quest.objects.count(), 0)
 
     def test_unverified_account_cannot_publish(self) -> None:
@@ -50,6 +54,10 @@ class PublishQuestTests(QuestApiMixin):
         response = self.post("/api/quests/", publish_body())
 
         self.assertEqual(response.status_code, 403)
+        self.assertEqual(
+            self.body(response)["error"]["code"],
+            ErrorCode.IDENTITY_VERIFICATION_REQUIRED,
+        )
         self.assertEqual(Quest.objects.count(), 0)
 
     def test_publishes_an_open_quest_owned_by_the_caller(self) -> None:
@@ -81,31 +89,36 @@ class PublishQuestTests(QuestApiMixin):
         response = self.post("/api/quests/", publish_body(title="Buy"))
 
         self.assertEqual(response.status_code, 400)
-        self.assertIn("title", self.body(response)["errors"])
+        self.assertIn("title", self.body(response)["error"]["details"])
+        self.assertEqual(self.body(response)["error"]["code"], ErrorCode.QUEST_INVALID)
 
     def test_rejects_a_short_description(self) -> None:
         response = self.post("/api/quests/", publish_body(description="too short"))
 
         self.assertEqual(response.status_code, 400)
-        self.assertIn("description", self.body(response)["errors"])
+        self.assertIn("description", self.body(response)["error"]["details"])
+        self.assertEqual(self.body(response)["error"]["code"], ErrorCode.QUEST_INVALID)
 
     def test_rejects_an_unknown_category(self) -> None:
         response = self.post("/api/quests/", publish_body(category="dog_walking"))
 
         self.assertEqual(response.status_code, 400)
-        self.assertIn("category", self.body(response)["errors"])
+        self.assertIn("category", self.body(response)["error"]["details"])
+        self.assertEqual(self.body(response)["error"]["code"], ErrorCode.QUEST_INVALID)
 
     def test_rejects_payment_below_the_floor(self) -> None:
         response = self.post("/api/quests/", publish_body(payment_amount=9_999))
 
         self.assertEqual(response.status_code, 400)
-        self.assertIn("payment_amount", self.body(response)["errors"])
+        self.assertIn("payment_amount", self.body(response)["error"]["details"])
+        self.assertEqual(self.body(response)["error"]["code"], ErrorCode.QUEST_INVALID)
 
     def test_rejects_payment_above_the_ceiling(self) -> None:
         response = self.post("/api/quests/", publish_body(payment_amount=5_000_001))
 
         self.assertEqual(response.status_code, 400)
-        self.assertIn("payment_amount", self.body(response)["errors"])
+        self.assertIn("payment_amount", self.body(response)["error"]["details"])
+        self.assertEqual(self.body(response)["error"]["code"], ErrorCode.QUEST_INVALID)
 
     def test_rejects_a_start_by_in_the_past(self) -> None:
         now = timezone.now()
@@ -118,7 +131,8 @@ class PublishQuestTests(QuestApiMixin):
         )
 
         self.assertEqual(response.status_code, 400)
-        self.assertIn("start_by", self.body(response)["errors"])
+        self.assertIn("start_by", self.body(response)["error"]["details"])
+        self.assertEqual(self.body(response)["error"]["code"], ErrorCode.QUEST_INVALID)
 
     def test_rejects_a_deadline_before_the_start_window(self) -> None:
         now = timezone.now()
@@ -131,7 +145,8 @@ class PublishQuestTests(QuestApiMixin):
         )
 
         self.assertEqual(response.status_code, 400)
-        self.assertIn("start_by", self.body(response)["errors"])
+        self.assertIn("start_by", self.body(response)["error"]["details"])
+        self.assertEqual(self.body(response)["error"]["code"], ErrorCode.QUEST_INVALID)
 
     def test_rejects_a_deadline_beyond_fourteen_days(self) -> None:
         now = timezone.now()
@@ -144,7 +159,8 @@ class PublishQuestTests(QuestApiMixin):
         )
 
         self.assertEqual(response.status_code, 400)
-        self.assertIn("expires_at", self.body(response)["errors"])
+        self.assertIn("expires_at", self.body(response)["error"]["details"])
+        self.assertEqual(self.body(response)["error"]["code"], ErrorCode.QUEST_INVALID)
 
     def test_rejects_coordinates_outside_the_globe(self) -> None:
         response = self.post(
@@ -153,7 +169,8 @@ class PublishQuestTests(QuestApiMixin):
         )
 
         self.assertEqual(response.status_code, 400)
-        self.assertIn("location", self.body(response)["errors"])
+        self.assertIn("location", self.body(response)["error"]["details"])
+        self.assertEqual(self.body(response)["error"]["code"], ErrorCode.QUEST_INVALID)
 
     def test_rejects_a_missing_location(self) -> None:
         body = publish_body()
@@ -162,7 +179,8 @@ class PublishQuestTests(QuestApiMixin):
         response = self.post("/api/quests/", body)
 
         self.assertEqual(response.status_code, 400)
-        self.assertIn("location", self.body(response)["errors"])
+        self.assertIn("location", self.body(response)["error"]["details"])
+        self.assertEqual(self.body(response)["error"]["code"], ErrorCode.QUEST_INVALID)
 
 
 class BrowseQuestTests(QuestApiMixin):
@@ -186,7 +204,10 @@ class BrowseQuestTests(QuestApiMixin):
         response = self.get("/api/quests/")
 
         self.assertEqual(response.status_code, 400)
-        self.assertIn("latitude", self.body(response)["errors"])
+        self.assertIn("latitude", self.body(response)["error"]["details"])
+        self.assertEqual(
+            self.body(response)["error"]["code"], ErrorCode.INVALID_QUERY_PARAMETERS
+        )
 
     def test_guild_lists_open_quests_nearby(self) -> None:
         make_quest(self.giver)
@@ -271,13 +292,19 @@ class BrowseQuestTests(QuestApiMixin):
         response = self.get(self.guild_url(radius_km=5))
 
         self.assertEqual(response.status_code, 400)
-        self.assertIn("radius_km", self.body(response)["errors"])
+        self.assertIn("radius_km", self.body(response)["error"]["details"])
+        self.assertEqual(
+            self.body(response)["error"]["code"], ErrorCode.INVALID_QUERY_PARAMETERS
+        )
 
     def test_rejects_a_distance_ceiling_above_the_radius(self) -> None:
         response = self.get(self.guild_url(distance_max_km=4))
 
         self.assertEqual(response.status_code, 400)
-        self.assertIn("distance_max_km", self.body(response)["errors"])
+        self.assertIn("distance_max_km", self.body(response)["error"]["details"])
+        self.assertEqual(
+            self.body(response)["error"]["code"], ErrorCode.INVALID_QUERY_PARAMETERS
+        )
 
     def test_distance_ceiling_narrows_the_result(self) -> None:
         make_quest(self.giver, title="Near quest")
@@ -329,7 +356,10 @@ class BrowseQuestTests(QuestApiMixin):
         response = self.get(self.guild_url(sort="cheapest"))
 
         self.assertEqual(response.status_code, 400)
-        self.assertIn("sort", self.body(response)["errors"])
+        self.assertIn("sort", self.body(response)["error"]["details"])
+        self.assertEqual(
+            self.body(response)["error"]["code"], ErrorCode.INVALID_QUERY_PARAMETERS
+        )
 
     def test_sorts_by_distance_by_default(self) -> None:
         make_quest(
@@ -379,7 +409,10 @@ class BrowseQuestTests(QuestApiMixin):
         response = self.get("/api/quests/?scope=assigned")
 
         self.assertEqual(response.status_code, 400)
-        self.assertIn("scope", self.body(response)["errors"])
+        self.assertIn("scope", self.body(response)["error"]["details"])
+        self.assertEqual(
+            self.body(response)["error"]["code"], ErrorCode.INVALID_QUERY_PARAMETERS
+        )
 
     def test_paginates(self) -> None:
         for index in range(3):
@@ -437,7 +470,12 @@ class ReadQuestTests(QuestApiMixin):
         self.quest.save()
         self.authenticate(self.viewer)
 
-        self.assertEqual(self.get(f"/api/quests/{self.quest.id}/").status_code, 404)
+        response = self.get(f"/api/quests/{self.quest.id}/")
+
+        self.assertEqual(response.status_code, 404)
+        self.assertEqual(
+            self.body(response)["error"]["code"], ErrorCode.QUEST_NOT_FOUND
+        )
 
     def test_the_owner_can_read_their_own_quest_in_any_status(self) -> None:
         self.quest.status = QuestStatus.APPLIED
@@ -452,3 +490,6 @@ class ReadQuestTests(QuestApiMixin):
         response = self.get("/api/quests/00000000-0000-4000-8000-000000000000/")
 
         self.assertEqual(response.status_code, 404)
+        self.assertEqual(
+            self.body(response)["error"]["code"], ErrorCode.QUEST_NOT_FOUND
+        )

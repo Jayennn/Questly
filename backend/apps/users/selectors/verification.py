@@ -14,7 +14,7 @@ from django.utils import timezone
 
 from apps.users.enums import VerificationDecision
 from apps.users.models import ReviewClaim, User, VerificationSubmission
-from config.errors import ServiceError
+from config.errors import ErrorCode, ServiceError
 
 # A submission is a queue, not a stream: the page size is small because a
 # reviewer works through them by hand.
@@ -46,7 +46,9 @@ def read_submission(
         .first()
     )
     if submission is None:
-        raise ServiceError("Submission not found", 404)
+        raise ServiceError(
+            "Submission not found", 404, code=ErrorCode.VERIFICATION_NOT_FOUND
+        )
 
     if reviewer is not None:
         held = ReviewClaim.objects.filter(
@@ -55,7 +57,11 @@ def read_submission(
             expires_at__gt=timezone.now(),
         ).exists()
         if not held:
-            raise ServiceError("Claim this submission before reading it", 403)
+            raise ServiceError(
+                "Claim this submission before reading it",
+                403,
+                code=ErrorCode.VERIFICATION_NOT_CLAIMED,
+            )
 
     return submission
 
@@ -87,6 +93,7 @@ def pending_for_review(
             "Unknown status",
             400,
             {"status": [f"must be one of {VerificationDecision.values}"]},
+            code=ErrorCode.INVALID_QUERY_PARAMETERS,
         )
     queryset = queryset.filter(status=status)
 
@@ -119,6 +126,7 @@ def pending_for_review(
             "Unknown sort",
             400,
             {"sort": ["must be 'submitted_at' or '-submitted_at'"]},
+            code=ErrorCode.INVALID_QUERY_PARAMETERS,
         )
     queryset = queryset.order_by(sort)
 
@@ -133,7 +141,11 @@ def pending_for_review(
     rows = list(queryset[start : start + page_size])
 
     if page > 1 and not rows and total:
-        raise ServiceError("That page is past the end of the queue", 404)
+        raise ServiceError(
+            "That page is past the end of the queue",
+            404,
+            code=ErrorCode.PAGE_OUT_OF_RANGE,
+        )
 
     return {
         "count": total,
@@ -152,7 +164,10 @@ def _parsed_bound(raw: Any, field: str) -> Any:
     parsed = parse_datetime(str(raw))
     if parsed is None:
         raise ServiceError(
-            "Invalid date", 400, {field: ["must be an ISO 8601 date-time"]}
+            "Invalid date",
+            400,
+            {field: ["must be an ISO 8601 date-time"]},
+            code=ErrorCode.INVALID_QUERY_PARAMETERS,
         )
     if timezone.is_naive(parsed):
         parsed = timezone.make_aware(parsed)
@@ -169,11 +184,13 @@ def _positive_int(raw: Any, default: int, field: str) -> int:
             f"{field} must be a positive integer",
             400,
             {field: ["must be a positive integer"]},
+            code=ErrorCode.INVALID_QUERY_PARAMETERS,
         ) from exc
     if value < 1:
         raise ServiceError(
             f"{field} must be a positive integer",
             400,
             {field: ["must be a positive integer"]},
+            code=ErrorCode.INVALID_QUERY_PARAMETERS,
         )
     return value

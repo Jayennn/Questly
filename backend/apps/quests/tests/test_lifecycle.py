@@ -13,6 +13,7 @@ from rest_framework.test import APIClient
 from apps.quests.enums import ApplicationStatus, QuestStatus
 from apps.quests.models import Quest, QuestApplication
 from apps.wallet.services import hold_for_quest
+from config.errors import ErrorCode
 
 from .helpers import QuestApiMixin, fund, make_quest, make_user, publish_body
 
@@ -65,19 +66,34 @@ class StartWorkTests(QuestApiMixin):
     def test_a_non_participant_gets_not_found(self) -> None:
         self.authenticate(make_user())
 
-        self.assertEqual(self.start().status_code, 404)
+        response = self.start()
+
+        self.assertEqual(response.status_code, 404)
+        self.assertEqual(
+            self.body(response)["error"]["code"], ErrorCode.QUEST_NOT_FOUND
+        )
 
     def test_the_quest_giver_cannot_start_their_own_quest(self) -> None:
         self.authenticate(self.giver)
 
-        self.assertEqual(self.start().status_code, 404)
+        response = self.start()
+
+        self.assertEqual(response.status_code, 404)
+        self.assertEqual(
+            self.body(response)["error"]["code"], ErrorCode.QUEST_NOT_FOUND
+        )
 
     def test_a_quest_that_is_not_accepted_cannot_be_started(self) -> None:
         self.quest.status = QuestStatus.IN_PROGRESS
         self.quest.save()
         self.authenticate(self.adventurer)
 
-        self.assertEqual(self.start().status_code, 409)
+        response = self.start()
+
+        self.assertEqual(response.status_code, 409)
+        self.assertEqual(
+            self.body(response)["error"]["code"], ErrorCode.QUEST_NOT_AWAITING_START
+        )
 
     @override_settings(ASSIGNMENT_START_GRACE_HOURS=2)
     def test_starting_after_the_grace_window_is_refused(self) -> None:
@@ -91,6 +107,9 @@ class StartWorkTests(QuestApiMixin):
         response = self.start()
 
         self.assertEqual(response.status_code, 409)
+        self.assertEqual(
+            self.body(response)["error"]["code"], ErrorCode.START_WINDOW_CLOSED
+        )
         self.quest.refresh_from_db()
         self.assertEqual(self.quest.status, QuestStatus.ACCEPTED)
 
@@ -134,18 +153,33 @@ class CompleteWorkTests(QuestApiMixin):
         self.quest.save()
         self.authenticate(self.adventurer)
 
-        self.assertEqual(self.complete().status_code, 409)
+        response = self.complete()
+
+        self.assertEqual(response.status_code, 409)
+        self.assertEqual(
+            self.body(response)["error"]["code"], ErrorCode.QUEST_NOT_IN_PROGRESS
+        )
 
     def test_a_non_participant_gets_not_found(self) -> None:
         self.authenticate(make_user())
 
-        self.assertEqual(self.complete().status_code, 404)
+        response = self.complete()
+
+        self.assertEqual(response.status_code, 404)
+        self.assertEqual(
+            self.body(response)["error"]["code"], ErrorCode.QUEST_NOT_FOUND
+        )
 
     def test_completing_twice_is_refused(self) -> None:
         self.authenticate(self.adventurer)
         self.complete()
 
-        self.assertEqual(self.complete().status_code, 409)
+        response = self.complete()
+
+        self.assertEqual(response.status_code, 409)
+        self.assertEqual(
+            self.body(response)["error"]["code"], ErrorCode.QUEST_NOT_IN_PROGRESS
+        )
 
 
 class ConfirmCompletionTests(QuestApiMixin):
@@ -174,20 +208,37 @@ class ConfirmCompletionTests(QuestApiMixin):
     def test_the_adventurer_cannot_confirm_their_own_work(self) -> None:
         self.authenticate(self.adventurer)
 
-        self.assertEqual(self.confirm().status_code, 404)
+        response = self.confirm()
+
+        self.assertEqual(response.status_code, 404)
+        self.assertEqual(
+            self.body(response)["error"]["code"], ErrorCode.QUEST_NOT_FOUND
+        )
 
     def test_a_quest_that_is_not_completed_cannot_be_confirmed(self) -> None:
         self.quest.status = QuestStatus.IN_PROGRESS
         self.quest.save()
         self.authenticate(self.giver)
 
-        self.assertEqual(self.confirm().status_code, 409)
+        response = self.confirm()
+
+        self.assertEqual(response.status_code, 409)
+        self.assertEqual(
+            self.body(response)["error"]["code"],
+            ErrorCode.QUEST_NOT_AWAITING_CONFIRMATION,
+        )
 
     def test_confirming_twice_is_refused(self) -> None:
         self.authenticate(self.giver)
         self.confirm()
 
-        self.assertEqual(self.confirm().status_code, 409)
+        response = self.confirm()
+
+        self.assertEqual(response.status_code, 409)
+        self.assertEqual(
+            self.body(response)["error"]["code"],
+            ErrorCode.QUEST_NOT_AWAITING_CONFIRMATION,
+        )
 
 
 class CancelQuestTests(QuestApiMixin):
@@ -233,13 +284,21 @@ class CancelQuestTests(QuestApiMixin):
         response = self.post(f"/api/quests/{quest.id}/cancel/", {})
 
         self.assertEqual(response.status_code, 409)
+        self.assertEqual(
+            self.body(response)["error"]["code"], ErrorCode.QUEST_NOT_CANCELLABLE
+        )
         quest.refresh_from_db()
         self.assertEqual(quest.status, QuestStatus.ACCEPTED)
 
     def test_a_non_owner_cannot_cancel(self) -> None:
         self.authenticate(self.adventurer)
 
-        self.assertEqual(self.cancel().status_code, 404)
+        response = self.cancel()
+
+        self.assertEqual(response.status_code, 404)
+        self.assertEqual(
+            self.body(response)["error"]["code"], ErrorCode.QUEST_NOT_FOUND
+        )
 
     def test_a_cancelled_quest_leaves_the_guild(self) -> None:
         self.authenticate(self.giver)
@@ -257,7 +316,10 @@ class CancelQuestTests(QuestApiMixin):
         response = self.cancel("x" * 301)
 
         self.assertEqual(response.status_code, 400)
-        self.assertIn("reason", self.body(response)["errors"])
+        self.assertIn("reason", self.body(response)["error"]["details"])
+        self.assertEqual(
+            self.body(response)["error"]["code"], ErrorCode.VALIDATION_ERROR
+        )
         self.quest.refresh_from_db()
         self.assertEqual(self.quest.status, QuestStatus.OPEN)
 

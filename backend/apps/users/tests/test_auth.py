@@ -3,6 +3,7 @@ from rest_framework.test import APIClient
 
 from apps.users.enums import AccountStatus
 from apps.users.models import User
+from config.errors import ErrorCode
 
 from .helpers import PASSWORD, ApiTestMixin
 
@@ -29,6 +30,9 @@ class AuthTests(ApiTestMixin):
         )
 
         self.assertEqual(response.status_code, 401)
+        self.assertEqual(
+            self.body(response)["error"]["code"], ErrorCode.INVALID_CREDENTIALS
+        )
 
     def test_login_rejects_banned_account(self) -> None:
         self.user.account_status = AccountStatus.BANNED
@@ -40,6 +44,7 @@ class AuthTests(ApiTestMixin):
         )
 
         self.assertEqual(response.status_code, 403)
+        self.assertEqual(self.body(response)["error"]["code"], ErrorCode.ACCOUNT_BANNED)
 
     def test_protected_endpoint_requires_token(self) -> None:
         self.assertEqual(self.get("/api/users/me/").status_code, 401)
@@ -51,8 +56,8 @@ class AuthTests(ApiTestMixin):
         response = self.get("/api/users/me/")
 
         body = self.body(response)
-        self.assertIs(body["success"], False)
-        self.assertIn("message", body)
+        self.assertIn("error", body)
+        self.assertIn("message", body["error"])
         self.assertNotIn("detail", body)
 
     def test_an_invalid_token_keeps_its_machine_readable_code(self) -> None:
@@ -60,8 +65,8 @@ class AuthTests(ApiTestMixin):
 
         body = self.body(self.get("/api/users/me/"))
 
-        self.assertIs(body["success"], False)
-        self.assertEqual(body["code"], "token_not_valid")
+        self.assertIn("error", body)
+        self.assertEqual(body["error"]["code"], ErrorCode.AUTHENTICATION_REQUIRED)
 
     def test_protected_endpoint_accepts_access_token(self) -> None:
         self.use(self.login())
@@ -83,6 +88,9 @@ class AuthTests(ApiTestMixin):
         response = self.post("/api/auth/refresh/", {"refresh": tokens["access"]})
 
         self.assertEqual(response.status_code, 401)
+        self.assertEqual(
+            self.body(response)["error"]["code"], ErrorCode.REFRESH_TOKEN_INVALID
+        )
 
     def test_logout_revokes_access_and_refresh(self) -> None:
         tokens = self.login()
@@ -94,6 +102,9 @@ class AuthTests(ApiTestMixin):
         self.assertEqual(self.get("/api/users/me/").status_code, 401)
         refreshed = self.post("/api/auth/refresh/", {"refresh": tokens["refresh"]})
         self.assertEqual(refreshed.status_code, 401)
+        self.assertEqual(
+            self.body(refreshed)["error"]["code"], ErrorCode.REFRESH_TOKEN_REVOKED
+        )
 
     def test_logout_rejects_foreign_refresh_token(self) -> None:
         User.objects.create(
@@ -109,6 +120,9 @@ class AuthTests(ApiTestMixin):
         response = self.post("/api/auth/logout/", {"refresh": foreign["refresh"]})
 
         self.assertEqual(response.status_code, 403)
+        self.assertEqual(
+            self.body(response)["error"]["code"], ErrorCode.REFRESH_TOKEN_WRONG_USER
+        )
         self.assertEqual(self.get("/api/users/me/").status_code, 200)
 
     def test_logout_requires_refresh_token(self) -> None:
@@ -118,6 +132,9 @@ class AuthTests(ApiTestMixin):
         response = self.post("/api/auth/logout/", {})
 
         self.assertEqual(response.status_code, 400)
+        self.assertEqual(
+            self.body(response)["error"]["code"], ErrorCode.REFRESH_TOKEN_REQUIRED
+        )
         self.assertEqual(self.get("/api/users/me/").status_code, 200)
 
     def test_public_endpoints_ignore_revoked_access_token(self) -> None:

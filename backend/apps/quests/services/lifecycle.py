@@ -27,7 +27,7 @@ from apps.quests.models import Quest, QuestApplication
 from apps.quests.policy import auto_release_enabled, auto_release_window
 from apps.users.models import User
 from apps.wallet.services import escrow
-from config.errors import ServiceError
+from config.errors import ErrorCode, ServiceError
 
 logger = logging.getLogger(__name__)
 
@@ -77,13 +77,21 @@ def start_work(adventurer: User, quest_id: uuid.UUID) -> LifecycleResult:
             # 404, not 403: a caller who is not the assigned Adventurer has no
             # relationship to this quest, and confirming one would disclose the
             # assignment to a previous applicant.
-            raise ServiceError("Quest not found", 404)
+            raise ServiceError("Quest not found", 404, code=ErrorCode.QUEST_NOT_FOUND)
 
         if quest.status != QuestStatus.ACCEPTED:
-            raise ServiceError("This quest is not waiting to be started", 409)
+            raise ServiceError(
+                "This quest is not waiting to be started",
+                409,
+                code=ErrorCode.QUEST_NOT_AWAITING_START,
+            )
 
         if timezone.now() > start_window_closes_at(quest):
-            raise ServiceError("The start window for this quest has closed", 409)
+            raise ServiceError(
+                "The start window for this quest has closed",
+                409,
+                code=ErrorCode.START_WINDOW_CLOSED,
+            )
 
         quest.status = QuestStatus.IN_PROGRESS
         quest.started_at = timezone.now()
@@ -106,10 +114,14 @@ def complete_work(adventurer: User, quest_id: uuid.UUID) -> LifecycleResult:
 
         application = _assignment(quest, adventurer)
         if application is None:
-            raise ServiceError("Quest not found", 404)
+            raise ServiceError("Quest not found", 404, code=ErrorCode.QUEST_NOT_FOUND)
 
         if quest.status != QuestStatus.IN_PROGRESS:
-            raise ServiceError("This quest is not in progress", 409)
+            raise ServiceError(
+                "This quest is not in progress",
+                409,
+                code=ErrorCode.QUEST_NOT_IN_PROGRESS,
+            )
 
         now = timezone.now()
         quest.status = QuestStatus.COMPLETED
@@ -152,7 +164,11 @@ def _release_and_pay(quest: Quest) -> LifecycleResult:
         .first()
     )
     if application is None:
-        raise ServiceError("This quest has no accepted adventurer", 409)
+        raise ServiceError(
+            "This quest has no accepted adventurer",
+            409,
+            code=ErrorCode.QUEST_NO_ASSIGNED_ADVENTURER,
+        )
 
     release = escrow.release_escrow(quest, application.adventurer)
 
@@ -184,7 +200,11 @@ def confirm_completion(giver: User, quest_id: uuid.UUID) -> LifecycleResult:
         quest = _owned_locked(giver, quest_id)
 
         if quest.status != QuestStatus.COMPLETED:
-            raise ServiceError("This quest is not awaiting confirmation", 409)
+            raise ServiceError(
+                "This quest is not awaiting confirmation",
+                409,
+                code=ErrorCode.QUEST_NOT_AWAITING_CONFIRMATION,
+            )
 
         return _release_and_pay(quest)
 
@@ -202,20 +222,32 @@ def cancel_quest(
     `completed`.
     """
     if not isinstance(reason, str):
-        raise ServiceError("Cancellation failed", 400, {"reason": ["must be a string"]})
+        raise ServiceError(
+            "Cancellation failed",
+            400,
+            {"reason": ["must be a string"]},
+            code=ErrorCode.VALIDATION_ERROR,
+        )
     if len(reason) > MAX_CANCELLATION_REASON:
         raise ServiceError(
             "Cancellation failed",
             400,
             {"reason": [f"must not exceed {MAX_CANCELLATION_REASON} characters"]},
+            code=ErrorCode.VALIDATION_ERROR,
         )
 
     with transaction.atomic():
         quest = _owned_locked(giver, quest_id)
 
         if quest.status not in {QuestStatus.OPEN, QuestStatus.APPLIED}:
+            # Reached with no adventurer too: the expiry sweep sets EXPIRED, and
+            # a second cancel finds CANCELLED. The condition is "this quest is
+            # past the point where cancelling means anything", which is what the
+            # code names.
             raise ServiceError(
-                "A quest with an accepted adventurer cannot be cancelled", 409
+                "This quest can no longer be cancelled",
+                409,
+                code=ErrorCode.QUEST_NOT_CANCELLABLE,
             )
 
         now = timezone.now()
@@ -245,14 +277,14 @@ def cancel_quest(
 def _locked(quest_id: uuid.UUID) -> Quest:
     quest = Quest.objects.select_for_update().filter(id=quest_id).first()
     if quest is None:
-        raise ServiceError("Quest not found", 404)
+        raise ServiceError("Quest not found", 404, code=ErrorCode.QUEST_NOT_FOUND)
     return quest
 
 
 def _owned_locked(giver: User, quest_id: uuid.UUID) -> Quest:
     quest = Quest.objects.select_for_update().filter(id=quest_id).first()
     if quest is None or quest.quest_giver.id != giver.id:
-        raise ServiceError("Quest not found", 404)
+        raise ServiceError("Quest not found", 404, code=ErrorCode.QUEST_NOT_FOUND)
     return quest
 
 
@@ -350,12 +382,18 @@ def withdraw_assignment(
     wait.
     """
     if not isinstance(reason, str):
-        raise ServiceError("Cancellation failed", 400, {"reason": ["must be a string"]})
+        raise ServiceError(
+            "Cancellation failed",
+            400,
+            {"reason": ["must be a string"]},
+            code=ErrorCode.VALIDATION_ERROR,
+        )
     if len(reason) > MAX_CANCELLATION_REASON:
         raise ServiceError(
             "Cancellation failed",
             400,
             {"reason": [f"must not exceed {MAX_CANCELLATION_REASON} characters"]},
+            code=ErrorCode.VALIDATION_ERROR,
         )
 
     with transaction.atomic():
@@ -365,11 +403,13 @@ def withdraw_assignment(
         if application is None:
             # 404 for a stranger as well as for a previous applicant: neither
             # should learn that this quest has a live assignment.
-            raise ServiceError("Quest not found", 404)
+            raise ServiceError("Quest not found", 404, code=ErrorCode.QUEST_NOT_FOUND)
 
         if quest.status not in {QuestStatus.ACCEPTED, QuestStatus.IN_PROGRESS}:
             raise ServiceError(
-                "This quest can no longer be cancelled by its adventurer", 409
+                "This quest can no longer be cancelled by its adventurer",
+                409,
+                code=ErrorCode.APPLICATION_NOT_CANCELLABLE,
             )
 
         now = timezone.now()
@@ -377,6 +417,7 @@ def withdraw_assignment(
             raise ServiceError(
                 "The quest deadline has passed; the expiry sweep will close it",
                 409,
+                code=ErrorCode.QUEST_DEADLINE_PASSED,
             )
 
         close_assignment(

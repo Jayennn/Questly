@@ -22,7 +22,7 @@ runtime:
           expect(res.getStatus()).to.equal(403);
         });
         test("the refusal is the standard envelope", function () {
-          expect(res.getBody().success).to.equal(false);
+          expect(res.getBody().error.code).to.equal("PERMISSION_DENIED");
         });
 
 docs: |-

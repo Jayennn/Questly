@@ -23,7 +23,7 @@ from PIL import Image
 
 from apps.users.models import VerificationSubmission
 from apps.users.services import documents
-from config.errors import ServiceError
+from config.errors import ErrorCode, ServiceError
 from config.testing_storage import TEST_BUCKET, TEST_REGION, private_bucket
 
 STORAGE_OVERRIDES = {
@@ -117,18 +117,25 @@ class ValidateDocumentTests(TestCase):
             documents.validate_document(UploadFile(b"not an image at all"))
 
         self.assertEqual(caught.exception.status_code, 415)
+        self.assertEqual(caught.exception.code, ErrorCode.DOCUMENT_UNREADABLE)
 
     def test_a_missing_file_is_a_validation_error(self) -> None:
         with self.assertRaises(ServiceError) as caught:
             documents.validate_document(None)
 
         self.assertEqual(caught.exception.status_code, 400)
+        self.assertEqual(
+            caught.exception.code, ErrorCode.VERIFICATION_SUBMISSION_INVALID
+        )
 
     def test_an_empty_file_is_a_validation_error(self) -> None:
         with self.assertRaises(ServiceError) as caught:
             documents.validate_document(UploadFile(b""))
 
         self.assertEqual(caught.exception.status_code, 400)
+        self.assertEqual(
+            caught.exception.code, ErrorCode.VERIFICATION_SUBMISSION_INVALID
+        )
 
     @override_settings(KTP_MAX_BYTES=100)
     def test_a_file_above_the_ceiling_is_refused_as_too_large(self) -> None:
@@ -138,12 +145,14 @@ class ValidateDocumentTests(TestCase):
         # 413, not 400: the request is well-formed, the file is simply too big,
         # and a client should not resend it unchanged.
         self.assertEqual(caught.exception.status_code, 413)
+        self.assertEqual(caught.exception.code, ErrorCode.DOCUMENT_TOO_LARGE)
 
     def test_an_image_below_the_minimum_dimensions_is_refused(self) -> None:
         with self.assertRaises(ServiceError) as caught:
             documents.validate_document(UploadFile(image_bytes(size=(320, 240))))
 
         self.assertEqual(caught.exception.status_code, 415)
+        self.assertEqual(caught.exception.code, ErrorCode.DOCUMENT_TOO_SMALL)
         self.assertIn("too small", caught.exception.message)
 
     def test_the_dimension_check_uses_the_decoded_image_not_the_name(self) -> None:
@@ -154,6 +163,7 @@ class ValidateDocumentTests(TestCase):
             documents.validate_document(UploadFile(small, name="huge-ktp.jpg"))
 
         self.assertEqual(caught.exception.status_code, 415)
+        self.assertEqual(caught.exception.code, ErrorCode.DOCUMENT_TOO_SMALL)
 
     def test_a_gif_is_refused_even_though_pillow_can_read_it(self) -> None:
         buffer = io.BytesIO()
@@ -163,6 +173,7 @@ class ValidateDocumentTests(TestCase):
             documents.validate_document(UploadFile(buffer.getvalue()))
 
         self.assertEqual(caught.exception.status_code, 415)
+        self.assertEqual(caught.exception.code, ErrorCode.DOCUMENT_FORMAT_UNSUPPORTED)
 
     def test_the_stored_bytes_carry_no_exif(self) -> None:
         with_metadata = image_bytes(exif=True)
@@ -197,6 +208,7 @@ class ValidateDocumentTests(TestCase):
             documents.validate_document(UploadFile(forged_png(20000, 10000)))
 
         self.assertEqual(caught.exception.status_code, 415)
+        self.assertEqual(caught.exception.code, ErrorCode.DOCUMENT_UNPROCESSABLE)
         self.assertIn("too large", caught.exception.message)
 
     def test_a_decompression_bomb_is_refused_rather_than_decoded(self) -> None:
@@ -205,6 +217,7 @@ class ValidateDocumentTests(TestCase):
             documents.validate_document(UploadFile(forged_png(20000, 20000)))
 
         self.assertEqual(caught.exception.status_code, 415)
+        self.assertEqual(caught.exception.code, ErrorCode.DOCUMENT_UNPROCESSABLE)
         self.assertIn("too large", caught.exception.message)
 
     def test_the_sanitized_image_is_still_readable(self) -> None:

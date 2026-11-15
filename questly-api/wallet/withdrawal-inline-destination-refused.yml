@@ -29,9 +29,10 @@ runtime:
           expect(res.getStatus()).to.equal(400);
         });
         test("the missing field is named", function () {
+          expect(res.getBody().error.code).to.equal("BANK_ACCOUNT_REQUIRED");
           // A silent fallback to some other destination would be worse than the
           // error: the caller would have sent money somewhere they did not pick.
-          expect(res.getBody().errors).to.have.property("bank_account_id");
+          expect(res.getBody().error.details).to.have.property("bank_account_id");
         });
 
 docs: |-

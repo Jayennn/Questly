@@ -8,6 +8,7 @@ from rest_framework.request import Request
 from rest_framework.response import Response
 
 from apps.gamification import services
+from config.errors import ErrorCode
 from config.responses import errorResponse, successResponse
 
 PERIODS = ("weekly", "monthly")
@@ -24,8 +25,9 @@ def leaderboard(request: Request) -> Response:
     period = str(params.get("period") or "weekly")
     if period not in PERIODS:
         return errorResponse(
+            code=ErrorCode.INVALID_QUERY_PARAMETERS,
             message="Unknown period",
-            errors={"period": [f"must be one of {list(PERIODS)}"]},
+            details={"period": [f"must be one of {list(PERIODS)}"]},
         )
 
     # `metric` exists so a future metric does not change the shape. Only `xp` is
@@ -34,8 +36,9 @@ def leaderboard(request: Request) -> Response:
     metric = str(params.get("metric") or "xp")
     if metric != "xp":
         return errorResponse(
+            code=ErrorCode.INVALID_QUERY_PARAMETERS,
             message="Unsupported metric",
-            errors={"metric": ["only 'xp' is available"]},
+            details={"metric": ["only 'xp' is available"]},
         )
 
     raw_limit = params.get("limit")
@@ -43,12 +46,15 @@ def leaderboard(request: Request) -> Response:
         limit = int(raw_limit) if raw_limit is not None else DEFAULT_LIMIT
     except (TypeError, ValueError):
         return errorResponse(
-            message="Invalid limit", errors={"limit": ["must be an integer"]}
+            code=ErrorCode.INVALID_QUERY_PARAMETERS,
+            message="Invalid limit",
+            details={"limit": ["must be an integer"]},
         )
     if not 1 <= limit <= MAX_LIMIT:
         return errorResponse(
+            code=ErrorCode.INVALID_QUERY_PARAMETERS,
             message="Invalid limit",
-            errors={"limit": [f"must be between 1 and {MAX_LIMIT}"]},
+            details={"limit": [f"must be between 1 and {MAX_LIMIT}"]},
         )
 
     return successResponse(

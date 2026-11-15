@@ -28,7 +28,7 @@ from apps.users.serializers import (
     VerificationSubmitSerializer,
 )
 from apps.users.services import documents
-from config.errors import ServiceError
+from config.errors import ErrorCode, ServiceError
 
 # A submission is a queue, not a stream: the page size is small because a
 # reviewer works through them by hand.
@@ -55,7 +55,11 @@ def submit(user: User, data: Mapping[str, Any]) -> VerificationSubmission:
     IntegrityError.
     """
     if user.verification_status == VerificationStatus.VERIFIED:
-        raise ServiceError("This account is already verified", 409)
+        raise ServiceError(
+            "This account is already verified",
+            409,
+            code=ErrorCode.ACCOUNT_ALREADY_VERIFIED,
+        )
 
     serializer = VerificationSubmitSerializer(data=data)
     if not serializer.is_valid():
@@ -63,12 +67,17 @@ def submit(user: User, data: Mapping[str, Any]) -> VerificationSubmission:
             "Verification submission invalid",
             400,
             cast(Any, serializer.errors),
+            code=ErrorCode.VERIFICATION_SUBMISSION_INVALID,
         )
 
     if VerificationSubmission.objects.filter(
         user=user, status=VerificationDecision.PENDING
     ).exists():
-        raise ServiceError("A verification request is already pending", 409)
+        raise ServiceError(
+            "A verification request is already pending",
+            409,
+            code=ErrorCode.VERIFICATION_ALREADY_PENDING,
+        )
 
     cleaned = cast(dict[str, Any], serializer.validated_data)
     document = documents.validate_document(data.get("file"))
@@ -118,7 +127,11 @@ def _locked(submission_id: Any) -> VerificationSubmission:
         .first()
     )
     if submission is None:
-        raise ServiceError("Verification request not found", 404)
+        raise ServiceError(
+            "Verification request not found",
+            404,
+            code=ErrorCode.VERIFICATION_NOT_FOUND,
+        )
     return submission
 
 
@@ -191,6 +204,7 @@ def approve(
                     "identity document"
                 ]
             },
+            code=ErrorCode.VALIDATION_ERROR,
         )
 
     with db_transaction.atomic():
@@ -199,7 +213,11 @@ def approve(
         if submission.status == VerificationDecision.APPROVED:
             return submission
         if submission.status != VerificationDecision.PENDING:
-            raise ServiceError("That request has already been decided", 409)
+            raise ServiceError(
+                "That request has already been decided",
+                409,
+                code=ErrorCode.VERIFICATION_ALREADY_DECIDED,
+            )
 
         submission.status = VerificationDecision.APPROVED
         submission.reviewed_by = reviewer
@@ -242,6 +260,7 @@ def reject(
             "A rejection needs a reason",
             400,
             {"reason": ["must be at least 5 characters"]},
+            code=ErrorCode.VERIFICATION_REJECTION_REASON_REQUIRED,
         )
 
     with db_transaction.atomic():
@@ -250,7 +269,11 @@ def reject(
         if submission.status == VerificationDecision.REJECTED:
             return submission
         if submission.status != VerificationDecision.PENDING:
-            raise ServiceError("That request has already been decided", 409)
+            raise ServiceError(
+                "That request has already been decided",
+                409,
+                code=ErrorCode.VERIFICATION_ALREADY_DECIDED,
+            )
 
         submission.status = VerificationDecision.REJECTED
         submission.rejection_reason = cleaned[:500]
@@ -307,10 +330,16 @@ def claim(admin: User, submission_id: Any) -> ReviewClaim:
             .first()
         )
         if submission is None:
-            raise ServiceError("Submission not found", 404)
+            raise ServiceError(
+                "Submission not found", 404, code=ErrorCode.VERIFICATION_NOT_FOUND
+            )
 
         if submission.status != VerificationDecision.PENDING:
-            raise ServiceError("That submission has already been decided", 409)
+            raise ServiceError(
+                "That submission has already been decided",
+                409,
+                code=ErrorCode.VERIFICATION_ALREADY_DECIDED,
+            )
 
         existing = (
             ReviewClaim.objects.select_for_update()
@@ -323,7 +352,9 @@ def claim(admin: User, submission_id: Any) -> ReviewClaim:
                 # The holder is not disclosed: naming them would tell one Admin
                 # who else is working, which is not theirs to know.
                 raise ServiceError(
-                    "Another reviewer is currently handling that submission", 409
+                    "Another reviewer is currently handling that submission",
+                    409,
+                    code=ErrorCode.VERIFICATION_CLAIMED_BY_OTHER,
                 )
             # Renewal by the same Admin: same row, later expiry.
             existing.expires_at = expires_at

@@ -33,7 +33,7 @@ from apps.quests.enums import ApplicationStatus, QuestStatus
 from apps.quests.models import Quest, QuestApplication
 from apps.users.models import User
 from apps.wallet.enums import EscrowStatus
-from config.errors import ServiceError
+from config.errors import ErrorCode, ServiceError
 
 # The statuses a quest may be deleted in (E-56's allowlist). Everything from
 # `accepted` upward is refused: deleting it would destroy money owed for work
@@ -77,7 +77,7 @@ def read_quest_for_moderation(quest_id: uuid.UUID) -> dict[str, Any]:
     # able to open a quest that has already been deleted and see why.
     quest = Quest.all_objects.select_related("quest_giver").filter(id=quest_id).first()
     if quest is None:
-        raise ServiceError("Quest not found", 404)
+        raise ServiceError("Quest not found", 404, code=ErrorCode.QUEST_NOT_FOUND)
 
     from apps.quests.geo import FUZZY_RADIUS_M, fuzzy_center
 
@@ -174,9 +174,16 @@ def delete_quest(
         field="reason",
         minimum=MIN_REASON_LENGTH,
         maximum=MAX_DECISION_REASON,
+        # A malformed deletion reason is a bad field, not a bad report: the
+        # report this deletion may cite is a separate, optional value.
+        code=ErrorCode.VALIDATION_ERROR,
     )
     report_id = data.get("report_id")
-    parsed_report = uuid_value(report_id, "report_id") if report_id else None
+    parsed_report = (
+        uuid_value(report_id, "report_id", ErrorCode.VALIDATION_ERROR)
+        if report_id
+        else None
+    )
 
     from apps.wallet.services import escrow
 
@@ -206,7 +213,7 @@ class _DeleteRefused(ServiceError):
     """
 
     def __init__(self, message: str, status: str) -> None:
-        super().__init__(message, 409)
+        super().__init__(message, 409, code=ErrorCode.QUEST_NOT_DELETABLE)
         self.status = status
 
 
@@ -228,7 +235,7 @@ def _delete_quest_locked(
         .first()
     )
     if quest is None:
-        raise ServiceError("Quest not found", 404)
+        raise ServiceError("Quest not found", 404, code=ErrorCode.QUEST_NOT_FOUND)
 
     if quest.deleted_at is not None:
         # A repeat call is not an error: an Admin who double-clicks a

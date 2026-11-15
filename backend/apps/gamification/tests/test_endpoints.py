@@ -19,6 +19,7 @@ from apps.quests.models import QuestApplication
 from apps.quests.services import confirm_completion
 from apps.quests.tests.helpers import QuestApiMixin, fund, make_quest, make_user
 from apps.wallet.services import hold_for_quest
+from config.errors import ErrorCode
 
 
 def paid_quest(giver, adventurer):
@@ -125,7 +126,9 @@ class LeaderboardEndpointTests(QuestApiMixin):
         response = self.get("/api/gamification/leaderboard/?period=yearly")
 
         self.assertEqual(response.status_code, 400)
-        self.assertIn("period", self.body(response)["errors"])
+        body = self.body(response)["error"]
+        self.assertIn("period", body["details"])
+        self.assertEqual(body["code"], ErrorCode.INVALID_QUERY_PARAMETERS)
 
     def test_an_unsupported_metric_is_refused(self) -> None:
         self.authenticate(self.user)
@@ -133,7 +136,9 @@ class LeaderboardEndpointTests(QuestApiMixin):
         response = self.get("/api/gamification/leaderboard/?metric=trust_score")
 
         self.assertEqual(response.status_code, 400)
-        self.assertIn("metric", self.body(response)["errors"])
+        body = self.body(response)["error"]
+        self.assertIn("metric", body["details"])
+        self.assertEqual(body["code"], ErrorCode.INVALID_QUERY_PARAMETERS)
 
     def test_the_limit_is_bounded(self) -> None:
         self.authenticate(self.user)
@@ -142,6 +147,10 @@ class LeaderboardEndpointTests(QuestApiMixin):
             with self.subTest(limit=value):
                 response = self.get(f"/api/gamification/leaderboard/?limit={value}")
                 self.assertEqual(response.status_code, 400)
+                self.assertEqual(
+                    self.body(response)["error"]["code"],
+                    ErrorCode.INVALID_QUERY_PARAMETERS,
+                )
 
 
 class PaidQuestAwardsXpTests(TestCase):

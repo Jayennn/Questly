@@ -17,7 +17,7 @@ from apps.users.enums import AccountStatus
 from apps.users.models import User
 from apps.users.serializers import LoginSerializer, RegisterSerializer
 from apps.users.tokens import is_token_revoked, issue_tokens, revoke_token
-from config.errors import ServiceError
+from config.errors import ErrorCode, ServiceError
 
 
 def register_user(data: Mapping[str, Any]) -> User:
@@ -29,7 +29,10 @@ def register_user(data: Mapping[str, Any]) -> User:
     serializer = RegisterSerializer(data=data)
     if not serializer.is_valid():
         raise ServiceError(
-            "User registration failed", 400, cast(Any, serializer.errors)
+            "User registration failed",
+            400,
+            cast(Any, serializer.errors),
+            code=ErrorCode.VALIDATION_ERROR,
         )
 
     with transaction.atomic():
@@ -40,7 +43,12 @@ def login(data: Mapping[str, Any]) -> tuple[User, dict[str, str]]:
     """Authenticate and issue a token pair."""
     serializer = LoginSerializer(data=data)
     if not serializer.is_valid():
-        raise ServiceError("Invalid request body", 400, cast(Any, serializer.errors))
+        raise ServiceError(
+            "Invalid request body",
+            400,
+            cast(Any, serializer.errors),
+            code=ErrorCode.VALIDATION_ERROR,
+        )
 
     validated = cast(dict[str, Any], serializer.validated_data)
     user = _authenticate(
@@ -55,11 +63,17 @@ def refresh_access_token(raw: Any) -> str:
     token = _read_refresh_token(raw)
 
     if is_token_revoked(token):
-        raise ServiceError("Refresh token has been revoked", 401)
+        raise ServiceError(
+            "Refresh token has been revoked", 401, code=ErrorCode.REFRESH_TOKEN_REVOKED
+        )
 
     user = User.objects.filter(id=token.get("user_id")).first()
     if user is None or user.account_status != AccountStatus.ACTIVE:
-        raise ServiceError("Refresh token is invalid or expired", 401)
+        raise ServiceError(
+            "Refresh token is invalid or expired",
+            401,
+            code=ErrorCode.REFRESH_TOKEN_INVALID,
+        )
 
     return str(token.access_token)
 
@@ -73,7 +87,11 @@ def logout(user: User, access_token: Any, raw_refresh: Any) -> None:
     token = _read_refresh_token(raw_refresh)
 
     if token.get("user_id") != str(user.id):
-        raise ServiceError("Refresh token does not belong to this user", 403)
+        raise ServiceError(
+            "Refresh token does not belong to this user",
+            403,
+            code=ErrorCode.REFRESH_TOKEN_WRONG_USER,
+        )
 
     revoke_token(cast(Token, access_token))
     revoke_token(token)
@@ -85,22 +103,36 @@ def _authenticate(email: str, password: str) -> User:
     if user is None or not check_password(password, user.password):
         # One message for both cases, so the endpoint cannot be used to discover
         # which email addresses are registered.
-        raise ServiceError("Invalid credentials", 401)
+        raise ServiceError(
+            "Invalid credentials", 401, code=ErrorCode.INVALID_CREDENTIALS
+        )
 
     if user.account_status == AccountStatus.SUSPENDED:
-        raise ServiceError("Account is suspended. Please contact support.", 403)
+        raise ServiceError(
+            "Account is suspended. Please contact support.",
+            403,
+            code=ErrorCode.ACCOUNT_SUSPENDED,
+        )
 
     if user.account_status == AccountStatus.BANNED:
-        raise ServiceError("Account has been banned.", 403)
+        raise ServiceError(
+            "Account has been banned.", 403, code=ErrorCode.ACCOUNT_BANNED
+        )
 
     return user
 
 
 def _read_refresh_token(raw: Any) -> RefreshToken:
     if not isinstance(raw, str) or not raw:
-        raise ServiceError("Refresh token is required", 400)
+        raise ServiceError(
+            "Refresh token is required", 400, code=ErrorCode.REFRESH_TOKEN_REQUIRED
+        )
 
     try:
         return RefreshToken(cast(Any, raw))
     except TokenError:
-        raise ServiceError("Refresh token is invalid or expired", 401) from None
+        raise ServiceError(
+            "Refresh token is invalid or expired",
+            401,
+            code=ErrorCode.REFRESH_TOKEN_INVALID,
+        ) from None

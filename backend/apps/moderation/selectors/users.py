@@ -10,6 +10,7 @@ from apps.moderation.params import choice
 from apps.moderation.selectors.reports import report_rows, sorted_reported
 from apps.users.enums import AccountStatus
 from apps.users.models import User
+from config.errors import ErrorCode
 
 
 def list_reported_users(params: Mapping[str, Any]) -> dict[str, Any]:
@@ -17,7 +18,12 @@ def list_reported_users(params: Mapping[str, Any]) -> dict[str, Any]:
     account_status = params.get("account_status")
     eligible: QuerySet | None = None
     if account_status not in (None, ""):
-        choice(account_status, AccountStatus.values, "account_status")
+        choice(
+            account_status,
+            AccountStatus.values,
+            "account_status",
+            ErrorCode.INVALID_QUERY_PARAMETERS,
+        )
         # Restricted before paging, so the total matches what the filter selects.
         eligible = User.objects.filter(account_status=str(account_status)).values("id")
 

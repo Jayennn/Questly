@@ -5,7 +5,7 @@ from typing import Any
 
 from apps.users.models import User
 from apps.wallet.models import BankAccount
-from config.errors import ServiceError
+from config.errors import ErrorCode, ServiceError
 
 
 def get_user_bank_accounts(user: User) -> list[BankAccount]:
@@ -32,9 +32,12 @@ def get_user_bank_account(user: User, account_id: Any) -> BankAccount:
             "The bank account is required",
             400,
             {"bank_account_id": ["must be the id of one of your saved accounts"]},
+            code=ErrorCode.BANK_ACCOUNT_REQUIRED,
         ) from exc
 
     account = BankAccount.objects.filter(pk=parsed, user=user).first()
     if account is None:
-        raise ServiceError("Bank account not found", 404)
+        raise ServiceError(
+            "Bank account not found", 404, code=ErrorCode.BANK_ACCOUNT_NOT_FOUND
+        )
     return account

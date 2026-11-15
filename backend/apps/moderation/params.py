@@ -19,7 +19,7 @@ from django.utils import timezone
 from django.utils.dateparse import parse_datetime
 
 from apps.moderation.models import ReportStatus
-from config.errors import ServiceError
+from config.errors import ErrorCode, ServiceError
 
 DEFAULT_PAGE_SIZE = 20
 MAX_PAGE_SIZE = 100
@@ -32,32 +32,49 @@ MAX_REPORT_REASON = 1000
 MAX_DECISION_REASON = 500
 
 
-def text(raw: Any, *, field: str, minimum: int, maximum: int) -> str:
+def text(raw: Any, *, field: str, minimum: int, maximum: int, code: ErrorCode) -> str:
+    """A free-text field, or a refusal naming its bounds.
+
+    `code` is a parameter rather than a constant because this helper validates a
+    report's reason and a quest's deletion reason, and those are different
+    conditions. The shape check is the same; what it means to the caller is not.
+    """
     if not isinstance(raw, str):
-        raise ServiceError("Report invalid", 400, {field: ["is required"]})
+        raise ServiceError("Report invalid", 400, {field: ["is required"]}, code=code)
     cleaned = raw.strip()
     if not minimum <= len(cleaned) <= maximum:
         raise ServiceError(
             "Report invalid",
             400,
             {field: [f"must be {minimum} to {maximum} characters"]},
+            code=code,
         )
     return cleaned
 
 
-def uuid_value(raw: Any, field: str) -> uuid.UUID:
+def uuid_value(raw: Any, field: str, code: ErrorCode) -> uuid.UUID:
     try:
         return uuid.UUID(str(raw))
     except (TypeError, ValueError) as exc:
-        raise ServiceError("Report invalid", 400, {field: ["must be a UUID"]}) from exc
+        raise ServiceError(
+            "Report invalid", 400, {field: ["must be a UUID"]}, code=code
+        ) from exc
 
 
-def choice(raw: Any, allowed: Any, field: str) -> str:
+def choice(raw: Any, allowed: Any, field: str, code: ErrorCode) -> str:
+    """One of a closed set.
+
+    `code` is a parameter because the same helper validates a request body and a
+    query filter: a malformed `target_type` in a report is a bad report, while a
+    malformed `account_status` in a listing is a bad query parameter. One code
+    cannot describe both.
+    """
     if not isinstance(raw, str) or raw not in allowed:
         raise ServiceError(
             "Report invalid",
             400,
             {field: [f"must be one of {sorted(allowed)}"]},
+            code=code,
         )
     return raw
 
@@ -69,10 +86,18 @@ def positive(raw: Any, default: int) -> int:
         value = int(str(raw))
     except (TypeError, ValueError) as exc:
         raise ServiceError(
-            "Invalid pagination", 400, {"page": ["must be an integer"]}
+            "Invalid pagination",
+            400,
+            {"page": ["must be an integer"]},
+            code=ErrorCode.INVALID_QUERY_PARAMETERS,
         ) from exc
     if value < 1:
-        raise ServiceError("Invalid pagination", 400, {"page": ["must be at least 1"]})
+        raise ServiceError(
+            "Invalid pagination",
+            400,
+            {"page": ["must be at least 1"]},
+            code=ErrorCode.INVALID_QUERY_PARAMETERS,
+        )
     return value
 
 
@@ -84,7 +109,10 @@ def status_list(params: Mapping[str, Any], default: str) -> list[str]:
     unknown = [value for value in values if value not in ReportStatus.values]
     if unknown:
         raise ServiceError(
-            "Unknown status", 400, {"status": [f"unknown: {', '.join(unknown)}"]}
+            "Unknown status",
+            400,
+            {"status": [f"unknown: {', '.join(unknown)}"]},
+            code=ErrorCode.INVALID_QUERY_PARAMETERS,
         )
     return values
 
@@ -121,7 +149,10 @@ def _parsed_datetime(raw: Any, field: str) -> datetime:
     parsed = parse_datetime(str(raw))
     if parsed is None:
         raise ServiceError(
-            "Invalid date", 400, {field: ["must be an ISO 8601 date-time"]}
+            "Invalid date",
+            400,
+            {field: ["must be an ISO 8601 date-time"]},
+            code=ErrorCode.INVALID_QUERY_PARAMETERS,
         )
     if timezone.is_naive(parsed):
         parsed = timezone.make_aware(parsed)

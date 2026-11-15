@@ -1,0 +1,109 @@
+import type { ApiError } from "./api";
+
+/**
+ * What a screen says when the backend refuses.
+ *
+ * The backend's `message` is English — API-STANDARD §2 requires it, and it is
+ * written for whoever reads a log. A screen that renders it shows English to an
+ * Indonesian user, which is why the app localises from `code` and never from
+ * `message`.
+ *
+ * The map is deliberately partial. Every code a screen can actually receive is
+ * here; anything else falls back to a sentence that is true regardless of the
+ * cause, rather than leaking English or inventing a specific claim.
+ */
+const MESSAGES: Record<string, string> = {
+  // Sessions
+  INVALID_CREDENTIALS: "Email atau kata sandi salah.",
+  AUTHENTICATION_REQUIRED: "Sesi kamu sudah berakhir. Silakan masuk lagi.",
+  REFRESH_TOKEN_REQUIRED: "Sesi kamu sudah berakhir. Silakan masuk lagi.",
+  REFRESH_TOKEN_INVALID: "Sesi kamu sudah berakhir. Silakan masuk lagi.",
+  REFRESH_TOKEN_REVOKED: "Sesi kamu sudah berakhir. Silakan masuk lagi.",
+  REFRESH_TOKEN_WRONG_USER: "Sesi kamu sudah berakhir. Silakan masuk lagi.",
+  ACCOUNT_SUSPENDED: "Akun kamu sedang ditangguhkan. Hubungi dukungan.",
+  ACCOUNT_BANNED: "Akun kamu diblokir permanen.",
+
+  // Profile
+  PHONE_ALREADY_REGISTERED: "Nomor telepon ini sudah terdaftar.",
+  PROFILE_NOT_PUBLIC: "Profil ini tidak tersedia.",
+
+  // Identity
+  IDENTITY_VERIFICATION_REQUIRED:
+    "Kamu harus terverifikasi dulu. Ajukan verifikasi lewat profil.",
+  IDENTITY_NOT_ON_FILE:
+    "Akun kamu terverifikasi, tapi tidak ada identitas tersimpan untuk dicocokkan.",
+  VERIFICATION_ALREADY_PENDING: "Pengajuan verifikasi kamu masih menunggu tinjauan.",
+  ACCOUNT_ALREADY_VERIFIED: "Akun kamu sudah terverifikasi.",
+  DOCUMENT_TOO_LARGE: "Berkas terlalu besar. Maksimal 5 MB.",
+  DOCUMENT_TOO_SMALL:
+    "Foto terlalu kecil. Minimal 640×480 supaya nomor identitas terbaca.",
+  DOCUMENT_FORMAT_UNSUPPORTED: "Format harus JPEG, PNG, atau WebP.",
+  DOCUMENT_UNREADABLE: "Berkas tidak bisa dibaca sebagai gambar.",
+  DOCUMENT_UNPROCESSABLE: "Gambar terlalu besar untuk diproses.",
+  STORAGE_UNAVAILABLE:
+    "Penyimpanan dokumen sedang tidak tersedia. Coba lagi sebentar.",
+
+  // Bank accounts
+  BANK_UNSUPPORTED: "Bank ini belum didukung.",
+  BANK_ACCOUNT_REQUIRED: "Pilih rekening tujuan dulu.",
+  BANK_ACCOUNT_NOT_FOUND: "Rekening itu tidak ada di daftar kamu.",
+  BANK_ACCOUNT_NUMBER_INVALID: "Nomor rekening harus 6–20 digit angka.",
+  BANK_ACCOUNT_HOLDER_INVALID: "Nama pemilik rekening wajib diisi.",
+  BANK_ACCOUNT_HOLDER_MISMATCH:
+    "Nama pemilik rekening harus sama dengan identitas yang sudah diverifikasi.",
+  BANK_ACCOUNT_ALREADY_SAVED: "Rekening ini sudah tersimpan.",
+
+  // Money
+  INSUFFICIENT_BALANCE: "Saldo kamu tidak mencukupi.",
+  AMOUNT_INVALID: "Nominal tidak valid.",
+  AMOUNT_NOT_WHOLE: "Nominal harus rupiah bulat.",
+  AMOUNT_MUST_BE_POSITIVE: "Nominal harus lebih dari nol.",
+  TOP_UP_BELOW_MINIMUM: "Nominal isi saldo di bawah batas minimum.",
+  TOP_UP_ABOVE_MAXIMUM: "Nominal isi saldo melebihi batas maksimum.",
+  TOP_UP_NOT_FOUND: "Transaksi isi saldo itu tidak ditemukan.",
+  TOP_UP_NOT_PAYABLE: "Transaksi isi saldo ini sudah tidak bisa dibayar.",
+  WITHDRAWAL_BELOW_MINIMUM: "Nominal penarikan di bawah batas minimum.",
+  WITHDRAWAL_ABOVE_MAXIMUM: "Nominal penarikan melebihi batas maksimum.",
+  WITHDRAWAL_NOT_FOUND: "Penarikan itu tidak ditemukan.",
+  WITHDRAWAL_NOT_IN_FLIGHT: "Penarikan ini sudah selesai.",
+  PAYOUT_REQUEST_FAILED:
+    "Penarikan gagal diminta ke bank. Tidak ada dana yang dipotong.",
+
+  // The gateway. A user cannot fix these, so they say "try later", not "fix this".
+  PAYMENT_GATEWAY_NOT_CONFIGURED:
+    "Pembayaran sedang tidak tersedia. Coba lagi nanti.",
+  PAYMENT_GATEWAY_REJECTED: "Pembayaran ditolak penyedia. Coba lagi nanti.",
+  PAYMENT_GATEWAY_UNREACHABLE:
+    "Penyedia pembayaran tidak bisa dihubungi. Coba lagi nanti.",
+  PAYMENT_GATEWAY_INVALID_RESPONSE:
+    "Penyedia pembayaran memberi jawaban yang tidak dikenali. Coba lagi nanti.",
+  SIMULATION_DISABLED: "Mode simulasi tidak tersedia di sini.",
+
+  // Request shape — the field is named in `details`, so this stays generic.
+  VALIDATION_ERROR: "Ada isian yang belum benar. Periksa lagi.",
+  INVALID_QUERY_PARAMETERS: "Permintaan tidak valid.",
+  PAGE_OUT_OF_RANGE: "Halaman itu sudah lewat dari daftar.",
+
+  // Transport
+  PERMISSION_DENIED: "Kamu tidak punya akses ke ini.",
+  RESOURCE_NOT_FOUND: "Yang kamu cari tidak ditemukan.",
+  RATE_LIMITED: "Terlalu banyak percobaan. Tunggu sebentar.",
+  INTERNAL_ERROR: "Terjadi kesalahan di server. Coba lagi.",
+};
+
+/**
+ * The sentence to show for a refusal.
+ *
+ * Branches on `code` only. The backend's `message` is never rendered: it is
+ * English, and it is allowed to change with a wording edit without the API
+ * version changing.
+ */
+export function describeApiError(error: ApiError): string {
+  const mapped = MESSAGES[error.code ?? ""];
+  if (mapped) {
+    return mapped;
+  }
+  // A code this build does not know is a client older than the server. Say
+  // something true without guessing at the cause.
+  return "Permintaan tidak bisa diproses. Coba lagi.";
+}

@@ -25,6 +25,7 @@ from apps.users.enums import (
     VerificationStatus,
 )
 from apps.users.models import User, VerificationSubmission
+from config.errors import ErrorCode
 from config.testing import ThrottleIsolatedTestCase
 from config.testing_storage import TEST_BUCKET, TEST_REGION, private_bucket
 
@@ -139,6 +140,9 @@ class SubmissionTests(VerificationApiMixin):
         response = self.submit()
 
         self.assertEqual(response.status_code, 409)
+        self.assertEqual(
+            self.body(response)["error"]["code"], ErrorCode.ACCOUNT_ALREADY_VERIFIED
+        )
         self.assertEqual(VerificationSubmission.objects.count(), 0)
 
     def test_a_second_pending_submission_is_refused(self) -> None:
@@ -147,6 +151,10 @@ class SubmissionTests(VerificationApiMixin):
         response = self.submit()
 
         self.assertEqual(response.status_code, 409)
+        self.assertEqual(
+            self.body(response)["error"]["code"],
+            ErrorCode.VERIFICATION_ALREADY_PENDING,
+        )
         self.assertEqual(
             VerificationSubmission.objects.filter(user=self.user).count(), 1
         )
@@ -174,6 +182,10 @@ class SubmissionTests(VerificationApiMixin):
             with self.subTest(id_number=bad):
                 response = self.submit(id_number=bad)
                 self.assertEqual(response.status_code, 400)
+                self.assertEqual(
+                    self.body(response)["error"]["code"],
+                    ErrorCode.VERIFICATION_SUBMISSION_INVALID,
+                )
 
         self.assertEqual(VerificationSubmission.objects.count(), 0)
 
@@ -181,6 +193,10 @@ class SubmissionTests(VerificationApiMixin):
         response = self.submit(legal_name="Bu")
 
         self.assertEqual(response.status_code, 400)
+        self.assertEqual(
+            self.body(response)["error"]["code"],
+            ErrorCode.VERIFICATION_SUBMISSION_INVALID,
+        )
 
     def test_the_owner_sees_the_identity_number_masked(self) -> None:
         """A full national ID in a response ends up in logs and screenshots."""
@@ -211,6 +227,9 @@ class QueueTests(VerificationApiMixin):
         response = self.get("/api/admin/verifications/")
 
         self.assertEqual(response.status_code, 403)
+        self.assertEqual(
+            self.body(response)["error"]["code"], ErrorCode.PERMISSION_DENIED
+        )
 
     def test_the_queue_is_oldest_first(self) -> None:
         """A queue sorted newest-first never reaches the oldest."""
@@ -271,6 +290,9 @@ class QueueTests(VerificationApiMixin):
         response = self.get("/api/admin/verifications/?status=whatever")
 
         self.assertEqual(response.status_code, 400)
+        self.assertEqual(
+            self.body(response)["error"]["code"], ErrorCode.INVALID_QUERY_PARAMETERS
+        )
 
 
 class DecisionTests(VerificationApiMixin):
@@ -349,6 +371,10 @@ class DecisionTests(VerificationApiMixin):
         response = self.reject(reason="")
 
         self.assertEqual(response.status_code, 400)
+        self.assertEqual(
+            self.body(response)["error"]["code"],
+            ErrorCode.VERIFICATION_REJECTION_REASON_REQUIRED,
+        )
         self.user.refresh_from_db()
         self.assertEqual(
             self.user.verification_status, VerificationStatus.PENDING_REVIEW
@@ -360,6 +386,10 @@ class DecisionTests(VerificationApiMixin):
         response = self.reject()
 
         self.assertEqual(response.status_code, 409)
+        self.assertEqual(
+            self.body(response)["error"]["code"],
+            ErrorCode.VERIFICATION_ALREADY_DECIDED,
+        )
         submission = VerificationSubmission.objects.get(pk=self.submission_id)
         self.assertEqual(submission.status, VerificationDecision.APPROVED)
 
@@ -372,6 +402,9 @@ class DecisionTests(VerificationApiMixin):
         )
 
         self.assertEqual(response.status_code, 403)
+        self.assertEqual(
+            self.body(response)["error"]["code"], ErrorCode.PERMISSION_DENIED
+        )
         self.user.refresh_from_db()
         self.assertEqual(
             self.user.verification_status, VerificationStatus.PENDING_REVIEW
@@ -386,6 +419,9 @@ class DecisionTests(VerificationApiMixin):
         )
 
         self.assertEqual(response.status_code, 404)
+        self.assertEqual(
+            self.body(response)["error"]["code"], ErrorCode.VERIFICATION_NOT_FOUND
+        )
 
     def test_a_suspended_admin_cannot_decide(self) -> None:
         self.admin.account_status = AccountStatus.SUSPENDED
@@ -408,6 +444,9 @@ class RoleTests(VerificationApiMixin):
         response = self.get("/api/admin/verifications/")
 
         self.assertEqual(response.status_code, 403)
+        self.assertEqual(
+            self.body(response)["error"]["code"], ErrorCode.PERMISSION_DENIED
+        )
 
     def test_the_own_profile_reports_the_role(self) -> None:
         self.authenticate(self.admin)
@@ -465,6 +504,9 @@ class ThrottleRateSettingTests(ThrottleIsolatedTestCase):
         env = {
             k: v for k, v in os.environ.items() if not k.startswith("DJANGO_THROTTLE_")
         }
+        # The subject is `config.settings`, and `manage.py test` exports the
+        # suite's module into the environment this subprocess inherits.
+        env["DJANGO_SETTINGS_MODULE"] = "config.settings"
         env["DJANGO_SECRET_KEY"] = "subprocess-not-a-real-secret"
         env["DJANGO_THROTTLE_LOGIN"] = env_value
 
@@ -472,8 +514,7 @@ class ThrottleRateSettingTests(ThrottleIsolatedTestCase):
             [
                 sys.executable,
                 "-c",
-                "import django, os, json;"
-                "os.environ.setdefault('DJANGO_SETTINGS_MODULE','config.settings');"
+                "import django, json;"
                 "django.setup();"
                 "from django.conf import settings;"
                 "print(json.dumps(settings.REST_FRAMEWORK"

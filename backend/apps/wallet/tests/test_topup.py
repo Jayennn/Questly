@@ -27,7 +27,7 @@ from apps.wallet.enums import EventType, TopUpStatus
 from apps.wallet.models import LedgerTransaction, TopUp
 from apps.wallet.services import account_for, balance_for, xendit
 from apps.wallet.services import topup as topup_service
-from config.errors import ServiceError
+from config.errors import ErrorCode, ServiceError
 
 PASSWORD = "Password123!"
 _SEQUENCE = count(1)
@@ -128,12 +128,14 @@ class TopUpCreationTests(TestCase):
             create(self.user, 9999)
 
         self.assertEqual(caught.exception.status_code, 400)
+        self.assertEqual(caught.exception.code, ErrorCode.TOP_UP_BELOW_MINIMUM)
         self.assertEqual(TopUp.objects.count(), 0)
 
     def test_an_amount_above_the_maximum_is_refused(self) -> None:
-        with self.assertRaises(ServiceError):
+        with self.assertRaises(ServiceError) as caught:
             create(self.user, 10_000_001)
 
+        self.assertEqual(caught.exception.code, ErrorCode.TOP_UP_ABOVE_MAXIMUM)
         self.assertEqual(TopUp.objects.count(), 0)
 
     def test_a_fractional_amount_is_refused_rather_than_rounded(self) -> None:
@@ -141,21 +143,31 @@ class TopUpCreationTests(TestCase):
             create(self.user, "50000.5")
 
         self.assertEqual(caught.exception.status_code, 400)
+        self.assertEqual(caught.exception.code, ErrorCode.AMOUNT_NOT_WHOLE)
 
     def test_zero_and_negative_are_refused(self) -> None:
         for amount in (0, -1, "-50000"):
-            with self.subTest(amount=amount), self.assertRaises(ServiceError):
+            with (
+                self.subTest(amount=amount),
+                self.assertRaises(ServiceError) as caught,
+            ):
                 create(self.user, amount)
+
+            self.assertEqual(caught.exception.code, ErrorCode.AMOUNT_MUST_BE_POSITIVE)
 
         self.assertEqual(TopUp.objects.count(), 0)
 
     def test_a_non_numeric_amount_is_refused(self) -> None:
-        with self.assertRaises(ServiceError):
+        with self.assertRaises(ServiceError) as caught:
             create(self.user, "fifty thousand")
 
+        self.assertEqual(caught.exception.code, ErrorCode.AMOUNT_INVALID)
+
     def test_a_missing_amount_is_refused(self) -> None:
-        with self.assertRaises(ServiceError):
+        with self.assertRaises(ServiceError) as caught:
             create(self.user, None)
+
+        self.assertEqual(caught.exception.code, ErrorCode.AMOUNT_INVALID)
 
     def test_a_gateway_refusal_leaves_a_failed_row_and_no_money(self) -> None:
         """A top-up that never existed must not look like one that might arrive."""
@@ -164,7 +176,9 @@ class TopUpCreationTests(TestCase):
                 xendit,
                 "create_qris_payment",
                 side_effect=ServiceError(
-                    "The payment gateway refused the request", 502
+                    "The payment gateway refused the request",
+                    502,
+                    code=ErrorCode.PAYMENT_GATEWAY_REJECTED,
                 ),
             ),
             self.assertRaises(ServiceError),
@@ -191,6 +205,9 @@ class TopUpCreationTests(TestCase):
             topup_service.create_top_up(self.user, 50000)
 
         self.assertEqual(caught.exception.status_code, 502)
+        self.assertEqual(
+            caught.exception.code, ErrorCode.PAYMENT_GATEWAY_INVALID_RESPONSE
+        )
 
 
 class SettlementTests(TestCase):
@@ -310,7 +327,9 @@ class SettlementTests(TestCase):
                 xendit,
                 "create_qris_payment",
                 side_effect=ServiceError(
-                    "The payment gateway refused the request", 502
+                    "The payment gateway refused the request",
+                    502,
+                    code=ErrorCode.PAYMENT_GATEWAY_REJECTED,
                 ),
             ),
             self.assertRaises(ServiceError),
@@ -322,6 +341,7 @@ class SettlementTests(TestCase):
             topup_service.settle(failed.id, paid_amount=50000)
 
         self.assertEqual(caught.exception.status_code, 409)
+        self.assertEqual(caught.exception.code, ErrorCode.TOP_UP_NOT_PAYABLE)
 
 
 class CallbackRoutingTests(TestCase):
@@ -373,12 +393,14 @@ class CallbackRoutingTests(TestCase):
             )
 
         self.assertEqual(caught.exception.status_code, 404)
+        self.assertEqual(caught.exception.code, ErrorCode.TOP_UP_NOT_FOUND)
 
     def test_a_payload_without_a_data_object_is_refused(self) -> None:
         with self.assertRaises(ServiceError) as caught:
             topup_service.apply_callback({"event": "payment.succeeded"})
 
         self.assertEqual(caught.exception.status_code, 400)
+        self.assertEqual(caught.exception.code, ErrorCode.WEBHOOK_PAYLOAD_INVALID)
 
     def test_an_unrecognised_status_is_ignored_rather_than_failing(self) -> None:
         """A status we do not handle should not trigger six retries."""
@@ -466,8 +488,9 @@ class TopUpEndpointTests(TestCase):
 
         self.assertEqual(response.status_code, 400)
         body = self.body(response)
-        self.assertFalse(body["success"])
-        self.assertIn("minimum", body["message"])
+        self.assertIn("error", body)
+        self.assertEqual(body["error"]["code"], ErrorCode.TOP_UP_BELOW_MINIMUM)
+        self.assertIn("minimum", body["error"]["message"])
 
     def test_a_top_up_can_be_read_back_by_its_owner(self) -> None:
         top_up = create(self.user, 50000)
@@ -484,6 +507,9 @@ class TopUpEndpointTests(TestCase):
         response = cast(HttpResponse, self.api.get(f"/api/wallet/top-ups/{top_up.id}/"))
 
         self.assertEqual(response.status_code, 404)
+        self.assertEqual(
+            self.body(response)["error"]["code"], ErrorCode.TOP_UP_NOT_FOUND
+        )
 
     @override_settings(XENDIT_MODE="live")
     def test_a_live_code_is_marked_scannable(self) -> None:
@@ -565,6 +591,8 @@ class WebhookEndpointTests(TestCase):
         )
 
         self.assertEqual(response.status_code, 404)
+        body = json.loads(response.content)
+        self.assertEqual(body["error"]["code"], ErrorCode.TOP_UP_NOT_FOUND)
 
 
 @override_settings(
@@ -587,6 +615,7 @@ class XenditAdapterTests(TestCase):
             xendit.verify_callback({"x-callback-token": "wrong"})
 
         self.assertEqual(caught.exception.status_code, 401)
+        self.assertEqual(caught.exception.code, ErrorCode.WEBHOOK_TOKEN_INVALID)
 
     def test_a_missing_webhook_token_fails_closed(self) -> None:
         """An endpoint that accepts unverified callbacks when unconfigured is
@@ -599,6 +628,9 @@ class XenditAdapterTests(TestCase):
             xendit.verify_callback({"x-callback-token": ""})
 
         self.assertEqual(caught.exception.status_code, 503)
+        self.assertEqual(
+            caught.exception.code, ErrorCode.PAYMENT_GATEWAY_NOT_CONFIGURED
+        )
 
     def test_an_incomplete_payment_request_is_refused(self) -> None:
         with (
@@ -610,6 +642,9 @@ class XenditAdapterTests(TestCase):
             )
 
         self.assertEqual(caught.exception.status_code, 502)
+        self.assertEqual(
+            caught.exception.code, ErrorCode.PAYMENT_GATEWAY_INVALID_RESPONSE
+        )
 
     def test_the_payload_names_qris_and_carries_our_expiry(self) -> None:
         captured: dict[str, Any] = {}
@@ -656,6 +691,7 @@ class XenditAdapterTests(TestCase):
             xendit.simulate_payment("pr-123", 50000)
 
         self.assertEqual(caught.exception.status_code, 403)
+        self.assertEqual(caught.exception.code, ErrorCode.SIMULATION_DISABLED)
 
 
 class SimulateEndpointTests(TestCase):
@@ -729,6 +765,8 @@ class SimulateEndpointTests(TestCase):
             response = self.simulate(top_up)
 
         self.assertEqual(response.status_code, 404)
+        body = json.loads(response.content)
+        self.assertEqual(body["error"]["code"], ErrorCode.RESOURCE_NOT_FOUND)
 
     def test_a_settled_top_up_cannot_be_simulated_again(self) -> None:
         top_up = create(self.user, 50000)
@@ -738,6 +776,8 @@ class SimulateEndpointTests(TestCase):
             response = self.simulate(top_up)
 
         self.assertEqual(response.status_code, 409)
+        body = json.loads(response.content)
+        self.assertEqual(body["error"]["code"], ErrorCode.TOP_UP_NOT_PAYABLE)
 
     def test_someone_elses_top_up_is_not_found(self) -> None:
         other = make_user()
@@ -747,6 +787,8 @@ class SimulateEndpointTests(TestCase):
             response = self.simulate(top_up)
 
         self.assertEqual(response.status_code, 404)
+        body = json.loads(response.content)
+        self.assertEqual(body["error"]["code"], ErrorCode.TOP_UP_NOT_FOUND)
 
     def test_simulating_requires_authentication(self) -> None:
         top_up = create(self.user, 50000)
@@ -836,7 +878,11 @@ class ReconcileTests(TestCase):
 
         def fetch(payment_request_id: str) -> dict[str, Any]:
             if payment_request_id == "pr-123":
-                raise ServiceError("The payment gateway is unreachable", 503)
+                raise ServiceError(
+                    "The payment gateway is unreachable",
+                    503,
+                    code=ErrorCode.PAYMENT_GATEWAY_UNREACHABLE,
+                )
             return self.succeeded(payment_request_id="pr-456", request_amount=25000)
 
         with patch.object(xendit, "fetch_payment_request", side_effect=fetch):

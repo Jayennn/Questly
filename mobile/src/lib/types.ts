@@ -46,13 +46,20 @@ export interface ApiEnvelope<T> {
   data: T;
 }
 
+/**
+ * A refusal, in the backend's error envelope (API-STANDARD §2).
+ *
+ * `code` is the only field a screen may decide from — including which language
+ * to show. `message` is English prose for a developer or a log; a screen that
+ * renders it directly shows English to an Indonesian user.
+ */
 export interface ApiErrorEnvelope {
-  success: false;
-  message: string;
-  /** Per-field problems, keyed by field name. */
-  errors?: Record<string, string[]>;
-  /** A machine-readable code where the backend supplies one. */
-  code?: string;
+  error: {
+    code: string;
+    message: string;
+    /** Per-field problems, keyed by field name. */
+    details: Record<string, string[]>;
+  };
 }
 
 export type QuestStatus =

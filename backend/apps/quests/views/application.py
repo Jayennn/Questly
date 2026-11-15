@@ -12,7 +12,7 @@ from rest_framework.response import Response
 from apps.quests import selectors, services
 from apps.quests.enums import QuestStatus
 from apps.quests.serializers import application_payload
-from config.errors import ServiceError
+from config.errors import ErrorCode, ServiceError
 from config.responses import (
     errorResponse,
     serviceErrorResponse,
@@ -147,8 +147,9 @@ def _decision_target(request: Request) -> tuple[uuid.UUID | None, Response | Non
 
     if not isinstance(raw, str) or not raw:
         return None, errorResponse(
+            code=ErrorCode.VALIDATION_ERROR,
             message="application_id is required",
-            errors={"application_id": ["is required"]},
+            details={"application_id": ["is required"]},
             status_code=status.HTTP_400_BAD_REQUEST,
         )
 
@@ -156,8 +157,9 @@ def _decision_target(request: Request) -> tuple[uuid.UUID | None, Response | Non
         return uuid.UUID(raw), None
     except ValueError:
         return None, errorResponse(
+            code=ErrorCode.VALIDATION_ERROR,
             message="application_id is malformed",
-            errors={"application_id": ["must be a UUID"]},
+            details={"application_id": ["must be a UUID"]},
             status_code=status.HTTP_400_BAD_REQUEST,
         )
 
@@ -191,7 +193,9 @@ def withdraw(request: Request, quest_id: uuid.UUID) -> Response:
         # assignment, so it always carries one. The branch exists so the type is
         # narrowed here rather than every caller asserting.
         return errorResponse(
-            "Assignment not found", status_code=status.HTTP_409_CONFLICT
+            code=ErrorCode.APPLICATION_NOT_FOUND,
+            message="Assignment not found",
+            status_code=status.HTTP_409_CONFLICT,
         )
 
     return successResponse(

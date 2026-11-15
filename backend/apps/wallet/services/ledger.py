@@ -5,6 +5,7 @@ That check is the reason the ledger is double-entry: it makes a bug in a caller
 visible immediately rather than as a balance that drifts.
 """
 
+import logging
 import uuid
 from collections.abc import Iterable
 from dataclasses import dataclass
@@ -23,7 +24,9 @@ from apps.wallet.models import (
     Wallet,
     signed_amount,
 )
-from config.errors import ServiceError
+from config.errors import ErrorCode, ServiceError
+
+logger = logging.getLogger(__name__)
 
 # The counter-account for money that arrives from outside the system. Every
 # credit to a user has to come from somewhere; this is that somewhere.
@@ -97,7 +100,12 @@ def post(
 
     lines = list(entries)
     if not lines:
-        raise ServiceError("A ledger transaction needs at least one entry", 400)
+        logger.error("Empty ledger transaction %s", idempotency_key)
+        raise ServiceError(
+            "A ledger invariant was violated",
+            500,
+            code=ErrorCode.LEDGER_INVARIANT_VIOLATED,
+        )
 
     debits = sum(
         (line.amount for line in lines if line.direction == EntryDirection.DEBIT),
@@ -108,14 +116,32 @@ def post(
         ZERO,
     )
     if debits != credits:
-        # Not a client error: this is a programming mistake, and the message says
-        # so rather than pretending a request was invalid.
+        # Not a client error: this is a programming mistake. The client is told
+        # only that an invariant broke — the amounts are accounting structure and
+        # API-STANDARD §2 forbids exposing them — while the diagnosis goes to the
+        # log.
+        logger.error(
+            "Unbalanced ledger transaction %s: debits %s != credits %s",
+            idempotency_key,
+            debits,
+            credits,
+        )
         raise ServiceError(
-            f"Unbalanced ledger transaction: debits {debits} != credits {credits}",
+            "A ledger invariant was violated",
             500,
+            code=ErrorCode.LEDGER_INVARIANT_VIOLATED,
         )
     if any(line.amount <= ZERO for line in lines):
-        raise ServiceError("A ledger entry must be a positive amount", 500)
+        logger.error(
+            "Non-positive ledger entry in transaction %s: %s",
+            idempotency_key,
+            [str(line.amount) for line in lines],
+        )
+        raise ServiceError(
+            "A ledger invariant was violated",
+            500,
+            code=ErrorCode.LEDGER_INVARIANT_VIOLATED,
+        )
 
     with db_transaction.atomic():
         journal = LedgerTransaction.objects.create(
@@ -150,7 +176,11 @@ def credit(
 ) -> LedgerTransaction:
     """Put money into a user's available balance, from outside the system."""
     if amount <= ZERO:
-        raise ServiceError("The amount must be greater than zero", 400)
+        raise ServiceError(
+            "The amount must be greater than zero",
+            400,
+            code=ErrorCode.AMOUNT_MUST_BE_POSITIVE,
+        )
 
     return post(
         event_type=event_type,

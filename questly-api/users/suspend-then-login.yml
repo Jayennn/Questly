@@ -24,7 +24,7 @@ runtime:
           expect(res.getStatus()).to.equal(403);
         });
         test("the refusal says the account is suspended", function () {
-          expect(res.getBody().message.toLowerCase()).to.include("suspend");
+          expect(res.getBody().error.code).to.equal("ACCOUNT_SUSPENDED");
         });
 
 docs: |-

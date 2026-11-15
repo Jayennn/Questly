@@ -33,7 +33,7 @@ from apps.wallet.models import TopUp
 from apps.wallet.selectors.topup import get_top_up
 from apps.wallet.services import xendit
 from apps.wallet.services.ledger import ZERO, credit
-from config.errors import ServiceError
+from config.errors import ErrorCode, ServiceError
 
 logger = logging.getLogger(__name__)
 
@@ -58,18 +58,36 @@ def _validated_amount(raw: Any) -> Decimal:
     try:
         amount = Decimal(str(raw).strip())
     except (InvalidOperation, AttributeError, ValueError) as exc:
-        raise ServiceError("The amount is not a number", 400) from exc
+        raise ServiceError(
+            "The amount is not a number", 400, code=ErrorCode.AMOUNT_INVALID
+        ) from exc
 
     if not amount.is_finite():
-        raise ServiceError("The amount is not a number", 400)
+        raise ServiceError(
+            "The amount is not a number", 400, code=ErrorCode.AMOUNT_INVALID
+        )
     if amount != amount.to_integral_value():
-        raise ServiceError("The amount must be whole rupiah", 400)
+        raise ServiceError(
+            "The amount must be whole rupiah", 400, code=ErrorCode.AMOUNT_NOT_WHOLE
+        )
     if amount <= ZERO:
-        raise ServiceError("The amount must be greater than zero", 400)
+        raise ServiceError(
+            "The amount must be greater than zero",
+            400,
+            code=ErrorCode.AMOUNT_MUST_BE_POSITIVE,
+        )
     if amount < MIN_AMOUNT:
-        raise ServiceError(f"The minimum top-up is {MIN_AMOUNT:.0f}", 400)
+        raise ServiceError(
+            f"The minimum top-up is {MIN_AMOUNT:.0f}",
+            400,
+            code=ErrorCode.TOP_UP_BELOW_MINIMUM,
+        )
     if amount > MAX_AMOUNT:
-        raise ServiceError(f"The maximum top-up is {MAX_AMOUNT:.0f}", 400)
+        raise ServiceError(
+            f"The maximum top-up is {MAX_AMOUNT:.0f}",
+            400,
+            code=ErrorCode.TOP_UP_ABOVE_MAXIMUM,
+        )
 
     # Stored at the ledger's scale, so the row and the balance agree to the
     # decimal place a client reads back.
@@ -177,11 +195,19 @@ def settle(
         if top_up.status == TopUpStatus.PAID:
             return top_up
         if top_up.status == TopUpStatus.FAILED:
-            raise ServiceError("That top-up has no invoice to settle", 409)
+            raise ServiceError(
+                "That top-up has no invoice to settle",
+                409,
+                code=ErrorCode.TOP_UP_NOT_PAYABLE,
+            )
 
         amount = Decimal(str(paid_amount))
         if amount <= ZERO:
-            raise ServiceError("The settled amount must be greater than zero", 400)
+            raise ServiceError(
+                "The settled amount must be greater than zero",
+                400,
+                code=ErrorCode.AMOUNT_MUST_BE_POSITIVE,
+            )
 
         credit(
             top_up.user,
@@ -237,7 +263,11 @@ def find_for_callback(payload: Mapping[str, Any]) -> TopUp:
     """
     data = payload.get("data")
     if not isinstance(data, Mapping):
-        raise ServiceError("The callback carries no payment", 400)
+        raise ServiceError(
+            "The callback carries no payment",
+            400,
+            code=ErrorCode.WEBHOOK_PAYLOAD_INVALID,
+        )
 
     request_id = data.get("payment_request_id")
     reference_id = data.get("reference_id")
@@ -250,7 +280,7 @@ def find_for_callback(payload: Mapping[str, Any]) -> TopUp:
 
     if top_up is None:
         # Not a client error: the gateway sent something we have no record of.
-        raise ServiceError("Unknown top-up", 404)
+        raise ServiceError("Unknown top-up", 404, code=ErrorCode.TOP_UP_NOT_FOUND)
     return top_up
 
 
@@ -305,7 +335,9 @@ def simulate_payment(user: User, top_up_id: uuid.UUID) -> TopUp:
     """
     top_up = get_top_up(user, top_up_id)
     if top_up.status != TopUpStatus.PENDING:
-        raise ServiceError("That top-up is no longer payable", 409)
+        raise ServiceError(
+            "That top-up is no longer payable", 409, code=ErrorCode.TOP_UP_NOT_PAYABLE
+        )
 
     xendit.simulate_payment(top_up.provider_ref, top_up.amount)
 

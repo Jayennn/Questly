@@ -4,7 +4,7 @@ import uuid
 
 from apps.users.models import User
 from apps.wallet.models import Withdrawal
-from config.errors import ServiceError
+from config.errors import ErrorCode, ServiceError
 
 
 def get_withdrawal(user: User, withdrawal_id: uuid.UUID) -> Withdrawal:
@@ -15,7 +15,9 @@ def get_withdrawal(user: User, withdrawal_id: uuid.UUID) -> Withdrawal:
     """
     withdrawal = Withdrawal.objects.filter(pk=withdrawal_id, user=user).first()
     if withdrawal is None:
-        raise ServiceError("Withdrawal not found", 404)
+        raise ServiceError(
+            "Withdrawal not found", 404, code=ErrorCode.WITHDRAWAL_NOT_FOUND
+        )
     return withdrawal
 
 

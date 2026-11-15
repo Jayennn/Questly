@@ -39,7 +39,7 @@ from typing import Any
 
 from django.conf import settings
 
-from config.errors import ServiceError
+from config.errors import ErrorCode, ServiceError
 
 logger = logging.getLogger(__name__)
 
@@ -89,7 +89,11 @@ def is_configured() -> bool:
 def _authorization() -> str:
     """Xendit's scheme: HTTP Basic, secret key as username, empty password."""
     if not is_configured():
-        raise ServiceError("The payment gateway is not configured", 503)
+        raise ServiceError(
+            "The payment gateway is not configured",
+            503,
+            code=ErrorCode.PAYMENT_GATEWAY_NOT_CONFIGURED,
+        )
     raw = f"{settings.XENDIT_SECRET_KEY}:".encode()
     return f"Basic {base64.b64encode(raw).decode()}"
 
@@ -131,14 +135,24 @@ def _request(
     except urllib.error.HTTPError as exc:
         detail = exc.read().decode(errors="replace")
         logger.error("Xendit refused %s %s (%s): %s", method, path, exc.code, detail)
-        raise ServiceError("The payment gateway refused the request", 502) from exc
+        raise ServiceError(
+            "The payment gateway refused the request",
+            502,
+            code=ErrorCode.PAYMENT_GATEWAY_REJECTED,
+        ) from exc
     except urllib.error.URLError as exc:
         logger.error("Xendit unreachable at %s: %s", url, exc.reason)
-        raise ServiceError("The payment gateway is unreachable", 503) from exc
+        raise ServiceError(
+            "The payment gateway is unreachable",
+            503,
+            code=ErrorCode.PAYMENT_GATEWAY_UNREACHABLE,
+        ) from exc
     except json.JSONDecodeError as exc:
         logger.error("Xendit returned something that is not JSON: %s", exc)
         raise ServiceError(
-            "The payment gateway returned an unreadable answer", 502
+            "The payment gateway returned an unreadable answer",
+            502,
+            code=ErrorCode.PAYMENT_GATEWAY_INVALID_RESPONSE,
         ) from exc
 
 
@@ -184,12 +198,20 @@ def create_qris_payment(
 
     if not request.get("payment_request_id"):
         logger.error("Xendit payment request missing an id: %s", request)
-        raise ServiceError("The payment gateway returned an incomplete request", 502)
+        raise ServiceError(
+            "The payment gateway returned an incomplete request",
+            502,
+            code=ErrorCode.PAYMENT_GATEWAY_INVALID_RESPONSE,
+        )
     if not qr_string_from(request):
         # A request with no QR payload cannot be shown, and a row we cannot show
         # is a row the user will stare at forever.
         logger.error("Xendit payment request has no QR action: %s", request)
-        raise ServiceError("The payment gateway returned no QR code", 502)
+        raise ServiceError(
+            "The payment gateway returned no QR code",
+            502,
+            code=ErrorCode.PAYMENT_GATEWAY_INVALID_RESPONSE,
+        )
 
     return request
 
@@ -213,7 +235,11 @@ def simulate_payment(payment_request_id: str, amount: Any) -> dict[str, Any]:
     second guard costs a line.
     """
     if settings.XENDIT_MODE != "test":
-        raise ServiceError("Simulated payments are only available in test mode", 403)
+        raise ServiceError(
+            "Simulated payments are only available in test mode",
+            403,
+            code=ErrorCode.SIMULATION_DISABLED,
+        )
 
     quoted = urllib.parse.quote(payment_request_id, safe="")
     return _request(
@@ -235,11 +261,17 @@ def verify_callback(headers: Mapping[str, str]) -> None:
         # Failing closed. An endpoint that accepts unverified callbacks when the
         # token is missing is worse than one that is down.
         logger.error("XENDIT_WEBHOOK_TOKEN is not set; refusing every callback")
-        raise ServiceError("The payment gateway is not configured", 503)
+        raise ServiceError(
+            "The payment gateway is not configured",
+            503,
+            code=ErrorCode.PAYMENT_GATEWAY_NOT_CONFIGURED,
+        )
 
     received = headers.get(CALLBACK_TOKEN_HEADER, "")
     if not hmac.compare_digest(received, expected):
-        raise ServiceError("Invalid callback token", 401)
+        raise ServiceError(
+            "Invalid callback token", 401, code=ErrorCode.WEBHOOK_TOKEN_INVALID
+        )
 
 
 def callback_status(payload: Mapping[str, Any]) -> str:
@@ -312,7 +344,11 @@ def create_payout(
     payout_id = payout.get("payout_id") or payout.get("id")
     if not payout_id:
         logger.error("Xendit payout response missing an id: %s", payout)
-        raise ServiceError("The payment gateway returned an incomplete payout", 502)
+        raise ServiceError(
+            "The payment gateway returned an incomplete payout",
+            502,
+            code=ErrorCode.PAYMENT_GATEWAY_INVALID_RESPONSE,
+        )
 
     return payout
 

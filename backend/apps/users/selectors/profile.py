@@ -3,7 +3,7 @@
 import uuid
 
 from apps.users.models import User
-from config.errors import ServiceError
+from config.errors import ErrorCode, ServiceError
 
 
 def read_public_profile(viewer: User, user_id: uuid.UUID) -> User:
@@ -13,10 +13,14 @@ def read_public_profile(viewer: User, user_id: uuid.UUID) -> User:
     exactly one place.
     """
     if user_id == viewer.id:
-        raise ServiceError("Use the profile endpoint for your own account", 404)
+        raise ServiceError(
+            "Use the profile endpoint for your own account",
+            404,
+            code=ErrorCode.PROFILE_NOT_PUBLIC,
+        )
 
     user = User.objects.filter(id=user_id).first()
     if user is None:
-        raise ServiceError("User not found", 404)
+        raise ServiceError("User not found", 404, code=ErrorCode.USER_NOT_FOUND)
 
     return user

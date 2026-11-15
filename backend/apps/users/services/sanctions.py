@@ -34,7 +34,7 @@ from apps.audit.services import record
 from apps.moderation.models import ModerationActionType
 from apps.users.enums import AccountStatus, Role
 from apps.users.models import User
-from config.errors import ServiceError
+from config.errors import ErrorCode, ServiceError
 
 MIN_REASON_LENGTH = 10
 MAX_REASON_LENGTH = 500
@@ -78,7 +78,10 @@ def _report_id(data: Mapping[str, Any]) -> uuid.UUID | None:
         return uuid.UUID(str(raw))
     except ValueError as exc:
         raise ServiceError(
-            "Sanction invalid", 400, {"report_id": ["must be a UUID"]}
+            "Sanction invalid",
+            400,
+            {"report_id": ["must be a UUID"]},
+            code=ErrorCode.SANCTION_INVALID,
         ) from exc
 
 
@@ -127,7 +130,12 @@ def _decision(
 
 def _validated_reason(raw: Any) -> str:
     if not isinstance(raw, str):
-        raise ServiceError("Sanction invalid", 400, {"reason": ["is required"]})
+        raise ServiceError(
+            "Sanction invalid",
+            400,
+            {"reason": ["is required"]},
+            code=ErrorCode.SANCTION_INVALID,
+        )
     reason = raw.strip()
     if not MIN_REASON_LENGTH <= len(reason) <= MAX_REASON_LENGTH:
         raise ServiceError(
@@ -138,6 +146,7 @@ def _validated_reason(raw: Any) -> str:
                     f"must be {MIN_REASON_LENGTH} to {MAX_REASON_LENGTH} characters"
                 ]
             },
+            code=ErrorCode.SANCTION_INVALID,
         )
     return reason
 
@@ -151,9 +160,13 @@ def _target(admin: User, user_id: uuid.UUID) -> User:
     """
     user = User.objects.select_for_update().filter(id=user_id).first()
     if user is None:
-        raise ServiceError("User not found", 404)
+        raise ServiceError("User not found", 404, code=ErrorCode.USER_NOT_FOUND)
     if user.id == admin.id:
-        raise ServiceError("You cannot sanction your own account", 409)
+        raise ServiceError(
+            "You cannot sanction your own account",
+            409,
+            code=ErrorCode.SELF_SANCTION_PROHIBITED,
+        )
     return user
 
 
@@ -170,7 +183,11 @@ def suspend(
         user = _target(admin, user_id)
 
         if user.account_status == AccountStatus.BANNED:
-            raise ServiceError("A banned account cannot be suspended", 409)
+            raise ServiceError(
+                "A banned account cannot be suspended",
+                409,
+                code=ErrorCode.ACCOUNT_ALREADY_BANNED,
+            )
 
         # Idempotent on an already-suspended account, as the contract requires:
         # a retried request must not fail, and must not lose the earlier reason.
@@ -233,7 +250,11 @@ def ban(admin: User, user_id: uuid.UUID, data: Mapping[str, Any]) -> SanctionRes
         user = _target(admin, user_id)
 
         if user.account_status == AccountStatus.BANNED:
-            raise ServiceError("This account is already banned", 409)
+            raise ServiceError(
+                "This account is already banned",
+                409,
+                code=ErrorCode.ACCOUNT_ALREADY_BANNED,
+            )
 
         previous = user.account_status
         previous_at = user.sanctioned_at
@@ -309,6 +330,7 @@ def lift(
                     "not verify the account"
                 ]
             },
+            code=ErrorCode.SANCTION_INVALID,
         )
 
     reason_code = str(data.get("sanction_reason_code") or "").strip()
@@ -317,13 +339,18 @@ def lift(
             "Sanction invalid",
             400,
             {"sanction_reason_code": [f"must be one of {sorted(REASON_CODES)}"]},
+            code=ErrorCode.SANCTION_INVALID,
         )
 
     with transaction.atomic():
         user = _target(admin, user_id)
 
         if user.account_status == AccountStatus.ACTIVE:
-            raise ServiceError("This account is not sanctioned", 409)
+            raise ServiceError(
+                "This account is not sanctioned",
+                409,
+                code=ErrorCode.ACCOUNT_NOT_SANCTIONED,
+            )
 
         if (
             reason_code == SUSPENSION_ONLY_REASON
@@ -331,7 +358,11 @@ def lift(
         ):
             # 422 rather than 400: the request is well-formed, the code simply
             # cannot describe this sanction. A ban has no period to complete.
-            raise ServiceError("sanction_period_completed cannot apply to a ban", 422)
+            raise ServiceError(
+                "sanction_period_completed cannot apply to a ban",
+                422,
+                code=ErrorCode.SANCTION_PERIOD_COMPLETED_INVALID,
+            )
 
         # Raw column: pyright's django-stubs does not model `<fk>_id`.
         sanctioned_by = user.sanctioned_by_id  # type: ignore[attr-defined]
@@ -343,7 +374,9 @@ def lift(
             # Unreachable today — `_target` refuses self-sanction — but kept as
             # the guard's home so a future path that allows it cannot skip it.
             raise ServiceError(
-                "You imposed this sanction and are not the only active admin", 403
+                "You imposed this sanction and are not the only active admin",
+                403,
+                code=ErrorCode.SANCTION_SELF_LIFT_PROHIBITED,
             )
 
         previous = user.account_status
@@ -455,6 +488,7 @@ def _parsed_expiry(raw: Any) -> datetime | None:
             "Sanction invalid",
             400,
             {"sanction_expires_at": ["must be an ISO 8601 date-time"]},
+            code=ErrorCode.SANCTION_INVALID,
         )
     if timezone.is_naive(parsed):
         parsed = timezone.make_aware(parsed)
@@ -463,6 +497,7 @@ def _parsed_expiry(raw: Any) -> datetime | None:
             "Sanction invalid",
             400,
             {"sanction_expires_at": ["must be in the future"]},
+            code=ErrorCode.SANCTION_INVALID,
         )
     return parsed
 

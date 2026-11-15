@@ -48,7 +48,10 @@ runtime:
         } else {
           test("without a second account, an unknown id answers the documented 404", function () {
             expect(res.getStatus()).to.equal(404);
-            expect(res.getBody().success).to.equal(false);
+            expect(res.getBody()).to.have.property("error");
+            // `USER_NOT_FOUND`, not the generic `RESOURCE_NOT_FOUND`: the
+            // route exists and this build does serve it, the account does not.
+            expect(res.getBody().error.code).to.equal("USER_NOT_FOUND");
           });
         }
 
