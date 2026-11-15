@@ -1,0 +1,33 @@
+"""A saved destination, as the client sees it."""
+
+from typing import Any
+
+from apps.wallet.models import BankAccount
+
+
+def mask_account_number(number: str) -> str:
+    """Everything but the last four digits.
+
+    The user knows which account they chose; a full account number in a response is
+    a value that ends up in logs and screenshots. One function so the saved-account
+    list and the payout record cannot mask differently.
+    """
+    return f"{'*' * (len(number) - 4)}{number[-4:]}" if len(number) > 4 else "****"
+
+
+def bank_account_payload(account: BankAccount) -> dict[str, Any]:
+    """One saved destination.
+
+    `name_checked_by` is returned because it is the difference between two claims
+    of very different strength, and a client that hides it is implying the
+    stronger one. Today it is always `identity`: a comparison against the legal
+    name on a reviewed KTP, not an inquiry to the bank.
+    """
+    return {
+        "id": str(account.id),
+        "bank_code": account.bank_code,
+        "account_number": mask_account_number(account.account_number),
+        "account_holder_name": account.account_holder_name,
+        "name_checked_by": account.name_checked_by,
+        "created_at": account.created_at.isoformat(),
+    }

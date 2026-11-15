@@ -48,7 +48,9 @@ from apps.wallet.enums import (
     WithdrawalStatus,
 )
 from apps.wallet.models import LedgerAccount, Withdrawal
-from apps.wallet.services import bank_accounts, xendit
+from apps.wallet.selectors.bank_account import get_user_bank_account
+from apps.wallet.selectors.withdrawal import get_withdrawal
+from apps.wallet.services import xendit
 from apps.wallet.services.identity import names_match, verified_legal_name
 from apps.wallet.services.ledger import (
     ZERO,
@@ -205,7 +207,7 @@ def request_withdrawal(user: User, data: Mapping[str, Any]) -> Withdrawal:
     """
     amount = _validated_amount(data.get("amount"))
 
-    account = bank_accounts.owned(user, data.get("bank_account_id"))
+    account = get_user_bank_account(user, data.get("bank_account_id"))
     bank_code = account.bank_code
     account_number = account.account_number
     holder = account.account_holder_name
@@ -469,22 +471,6 @@ def apply_callback(payload: Mapping[str, Any]) -> Withdrawal:
     return withdrawal
 
 
-def read_withdrawal(user: User, withdrawal_id: uuid.UUID) -> Withdrawal:
-    """One withdrawal, scoped to its owner.
-
-    404 rather than 403 for someone else's row: whether an id exists is not
-    something a stranger needs to learn.
-    """
-    withdrawal = Withdrawal.objects.filter(pk=withdrawal_id, user=user).first()
-    if withdrawal is None:
-        raise ServiceError("Withdrawal not found", 404)
-    return withdrawal
-
-
-def recent_withdrawals(user: User, limit: int = 10) -> list[Withdrawal]:
-    return list(Withdrawal.objects.filter(user=user)[:limit])
-
-
 def simulate_payout(
     user: User, withdrawal_id: uuid.UUID, *, succeed: bool
 ) -> Withdrawal:
@@ -502,7 +488,7 @@ def simulate_payout(
     if settings.XENDIT_MODE != "test":
         raise ServiceError("Simulated payouts are only available in test mode", 403)
 
-    withdrawal = read_withdrawal(user, withdrawal_id)
+    withdrawal = get_withdrawal(user, withdrawal_id)
     if withdrawal.status != WithdrawalStatus.PROCESSING:
         raise ServiceError("That withdrawal is no longer in flight", 409)
 

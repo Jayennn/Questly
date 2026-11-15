@@ -21,10 +21,10 @@ from rest_framework.test import APIClient
 from apps.users.enums import VerificationStatus
 from apps.wallet.enums import NameCheckedBy
 from apps.wallet.models import BankAccount
+from apps.wallet.selectors import get_user_bank_accounts
 from apps.wallet.services import (
     add_bank_account,
     delete_bank_account,
-    list_bank_accounts,
     xendit,
 )
 from apps.wallet.services import withdrawals as withdrawal_service
@@ -163,7 +163,7 @@ class ListTests(ThrottleIsolatedTestCase):
         self.user = make_user()
 
     def test_an_account_with_no_destinations_lists_empty(self) -> None:
-        self.assertEqual(list_bank_accounts(self.user), [])
+        self.assertEqual(get_user_bank_accounts(self.user), [])
 
     def test_only_the_callers_accounts_are_returned(self) -> None:
         other = make_user()
@@ -171,7 +171,7 @@ class ListTests(ThrottleIsolatedTestCase):
         make_bank_account(other, account_number="9999999999")
 
         self.assertEqual(
-            [account.id for account in list_bank_accounts(self.user)], [mine.id]
+            [account.id for account in get_user_bank_accounts(self.user)], [mine.id]
         )
 
     def test_the_newest_is_first(self) -> None:
@@ -179,7 +179,7 @@ class ListTests(ThrottleIsolatedTestCase):
         second = make_bank_account(self.user, account_number="2222222222")
 
         self.assertEqual(
-            [account.id for account in list_bank_accounts(self.user)],
+            [account.id for account in get_user_bank_accounts(self.user)],
             [second.id, first.id],
         )
 
