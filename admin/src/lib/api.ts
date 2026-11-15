@@ -46,6 +46,23 @@ export function getAccessToken(): string | null {
   return accessToken;
 }
 
+/**
+ * One field's problems, as DRF reports them.
+ *
+ * A leaf field is a list of sentences. A nested serializer is an object keyed by
+ * its own fields — `location: { latitude: [...] }` — and a list serializer is an
+ * array of those. The shape is recursive, so the type is too: assuming a flat
+ * `Record<string, string[]>` is what makes `fieldError("location")` silently
+ * return nothing when the error is really one level down.
+ */
+export type FieldErrors =
+  | string[]
+  | { [field: string]: FieldErrors }
+  | FieldErrors[];
+
+/** Every field-level problem on a refusal, keyed by field name. */
+export type ErrorDetails = { [field: string]: FieldErrors };
+
 /** A refusal, or a failure to reach the API at all. */
 export class ApiError extends Error {
   /**
@@ -56,13 +73,16 @@ export class ApiError extends Error {
   readonly status: number;
   /** Stable identifier from the backend's `ErrorCode`; absent on a non-envelope failure. */
   readonly code?: string;
-  /** Per-field problems, keyed by field name. Always an object, never null. */
-  readonly details: Record<string, string[]>;
+  /**
+   * Per-field problems, keyed by field name. Always an object, never null, and
+   * possibly nested — see `FieldErrors`.
+   */
+  readonly details: ErrorDetails;
 
   constructor(
     message: string,
     status: number,
-    options: { code?: string; details?: Record<string, string[]> } = {},
+    options: { code?: string; details?: ErrorDetails } = {},
   ) {
     super(message);
     this.name = "ApiError";
@@ -81,9 +101,33 @@ export class ApiError extends Error {
     return this.status === 0;
   }
 
-  /** The first problem recorded against one field, if any. */
-  fieldError(field: string): string | undefined {
-    return this.details[field]?.[0];
+  /**
+   * The first problem recorded against one field, if any.
+   *
+   * A dotted path reaches into a nested serializer: `fieldError("location.latitude")`.
+   * Arrays along the way are entered at their first element, because that is the
+   * one a form is showing.
+   */
+  fieldError(path: string): string | undefined {
+    // Walked as `unknown` rather than as `FieldErrors`: each step has to narrow
+    // (array? object? leaf?), and a union cannot express "the value one level
+    // down" without a cast at every step.
+    let node: unknown = this.details;
+    for (const segment of path.split(".")) {
+      // A list serializer reports per element; a form shows the first.
+      if (Array.isArray(node)) {
+        node = node[0];
+      }
+      if (typeof node !== "object" || node === null) {
+        return undefined;
+      }
+      node = (node as Record<string, unknown>)[segment];
+    }
+    // The path landed on a leaf: its messages are the strings in the list.
+    if (Array.isArray(node)) {
+      return node.find((entry): entry is string => typeof entry === "string");
+    }
+    return undefined;
   }
 }
 
@@ -94,7 +138,7 @@ interface SuccessEnvelope<T> {
 }
 
 interface FailureEnvelope {
-  error: { code: string; message: string; details?: Record<string, string[]> };
+  error: { code: string; message: string; details?: ErrorDetails };
 }
 
 /**
