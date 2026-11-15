@@ -1,0 +1,44 @@
+info:
+  name: Approve Applicant to Withdraw
+  type: http
+  seq: 22
+  tags:
+    - setup
+
+http:
+  method: POST
+  url: "{{baseUrl}}/api/quests/{{withdrawQuestId}}/approve/"
+  auth:
+    type: bearer
+    token: "{{verifiedAccessToken}}"
+  body:
+    type: json
+    data: |-
+      {
+        "application_id": "{{withdrawApplicationId}}"
+      }
+
+runtime:
+  scripts:
+    - type: tests
+      code: |-
+        test("returns 200", function () {
+          expect(res.getStatus()).to.equal(200);
+        });
+        test("the quest is accepted, which is what withdraw requires", function () {
+          expect(res.getBody().data.quest.status).to.equal("accepted");
+        });
+
+docs: |-
+  **Setup fixture.** The Quest Giver accepts applicant one, which creates the
+  live assignment the withdraw request cancels.
+
+  Without this step the quest would still be `applied` and the withdraw would
+  answer 404: E-30 is about an assignment, and a pending application is not one.
+
+settings:
+  encodeUrl: true
+  timeout: 0
+  followRedirects: true
+  maxRedirects: 5
+  forwardAuthorizationHeader: false

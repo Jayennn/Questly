@@ -1,0 +1,64 @@
+info:
+  name: Publish Reportable Quest
+  type: http
+  seq: 1
+  tags:
+    - setup
+
+http:
+  method: POST
+  url: "{{baseUrl}}/api/quests/"
+  auth:
+    type: bearer
+    token: "{{verifiedAccessToken}}"
+  body:
+    type: json
+    data: |-
+      {
+        "title": "Transfer the fee to my personal account",
+        "description": "Pay me directly outside the app and I will do the task faster.",
+        "category": "buy_on_behalf",
+        "location": {
+          "latitude": "-7.771234",
+          "longitude": "110.377890"
+        },
+        "payment_amount": 20000,
+        "minimum_level": 1,
+        "start_by": "{{reportStartBy}}",
+        "expires_at": "{{reportExpiresAt}}"
+      }
+
+runtime:
+  scripts:
+    - type: before-request
+      code: |-
+        const now = Date.now();
+        bru.setVar("reportStartBy", new Date(now + 6 * 3600 * 1000).toISOString());
+        bru.setVar("reportExpiresAt", new Date(now + 24 * 3600 * 1000).toISOString());
+    - type: after-response
+      code: |-
+        bru.setVar("reportableQuestId", res.getBody().data.id);
+
+    - type: tests
+      code: |-
+        test("returns 201", function () {
+          expect(res.getStatus()).to.equal(201);
+        });
+        test("the quest id was captured", function () {
+          expect(bru.getVar("reportableQuestId")).to.be.a("string");
+        });
+
+docs: |-
+  **Setup fixture.** Publishes a quest that a later request reports, so the
+  moderation flow has something real to judge and delete.
+
+  Its description deliberately solicits an off-platform payment: that is what the
+  report is about, and a queue entry for a legitimate quest would not exercise the
+  deletion path the flow is here to prove.
+
+settings:
+  encodeUrl: true
+  timeout: 0
+  followRedirects: true
+  maxRedirects: 5
+  forwardAuthorizationHeader: false

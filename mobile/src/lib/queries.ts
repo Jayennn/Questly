@@ -1,7 +1,7 @@
 import { useMutation, useQuery, useQueryClient } from "@tanstack/react-query";
 
 import { request } from "./api";
-import type { QuestPage, TopUp, User, Wallet } from "./types";
+import type { QuestPage, TopUp, User, Wallet, Withdrawal } from "./types";
 
 /**
  * Server state, one hook per read or write.
@@ -13,11 +13,12 @@ import type { QuestPage, TopUp, User, Wallet } from "./types";
 export const queryKeys = {
   me: ["users", "me"] as const,
   // Deliberately not `["wallet"]`: invalidation matches by prefix, so a bare
-  // `["wallet"]` would also invalidate every top-up query — and since the poll
-  // invalidates the balance when it sees `paid`, that would make each poll
-  // trigger the next one, forever.
+  // `["wallet"]` would also invalidate every top-up and withdrawal query — and
+  // since each poll invalidates the balance when it sees a terminal state, that
+  // would make every poll trigger the next one, forever.
   wallet: ["wallet", "balance"] as const,
   topUp: (id: string) => ["wallet", "top-ups", id] as const,
+  withdrawal: (id: string) => ["wallet", "withdrawals", id] as const,
   myQuests: ["quests", "mine"] as const,
   guild: (latitude: number, longitude: number) =>
     ["quests", "guild", latitude, longitude] as const,
@@ -159,5 +160,98 @@ export function useSimulateTopUp() {
   return useMutation({
     mutationFn: (id: string) =>
       request<TopUp>(`/api/wallet/top-ups/${id}/simulate/`, { method: "POST" }),
+  });
+}
+
+/** What a withdrawal needs from the caller. The server re-validates all of it. */
+export interface WithdrawalRequest {
+  amount: number;
+  bank_code: string;
+  account_number: string;
+  account_holder_name: string;
+}
+
+/**
+ * Ask the bank to put money in an account.
+ *
+ * The server reserves the funds before it talks to the gateway, so a successful
+ * response has already moved the balance into clearing. The wallet cache is
+ * therefore stale whatever happens next, which is why it is invalidated on
+ * success rather than waiting for the payout to settle.
+ */
+export function useCreateWithdrawal() {
+  const queryClient = useQueryClient();
+
+  return useMutation({
+    mutationFn: (body: WithdrawalRequest) =>
+      request<Withdrawal>("/api/wallet/withdrawals/", {
+        method: "POST",
+        body,
+      }),
+    onSuccess: () => {
+      void queryClient.invalidateQueries({ queryKey: queryKeys.wallet });
+    },
+  });
+}
+
+/**
+ * Poll one withdrawal until the bank has answered.
+ *
+ * The same shape as the top-up poll: `processing` is the only non-terminal
+ * state, and `succeeded`, `failed` and `reversed` all mean the money is no
+ * longer in flight — two of them because it came back.
+ */
+export function useWithdrawalStatus(id: string | null) {
+  const queryClient = useQueryClient();
+
+  return useQuery({
+    queryKey: queryKeys.withdrawal(id ?? ""),
+    queryFn: async () => {
+      const withdrawal = await request<Withdrawal>(
+        `/api/wallet/withdrawals/${id}/`,
+      );
+      if (withdrawal.status !== "processing") {
+        // The reversal or settle posting changed the balance.
+        void queryClient.invalidateQueries({ queryKey: queryKeys.wallet });
+      }
+      return withdrawal;
+    },
+    enabled: id !== null,
+    refetchInterval: (query) => {
+      const status = query.state.data?.status;
+      return status === undefined || status === "processing" ? 2000 : false;
+    },
+  });
+}
+
+/**
+ * Finish a withdrawal without a real payout. Sandbox only.
+ *
+ * The sandbox account has no domestic bank payout channel, so a payout asked for
+ * there never settles on its own. The backend refuses this outside test mode and
+ * answers 404, and `Withdrawal.simulatable` says which mode the server is in.
+ */
+export function useSimulateWithdrawal() {
+  const queryClient = useQueryClient();
+
+  return useMutation({
+    mutationFn: ({
+      id,
+      outcome,
+    }: {
+      id: string;
+      outcome: "succeed" | "fail";
+    }) =>
+      request<Withdrawal>(`/api/wallet/withdrawals/${id}/simulate/`, {
+        method: "POST",
+        body: { outcome },
+      }),
+    onSuccess: (withdrawal) => {
+      // A failure gives the money back, and the screen stops polling once the
+      // row it holds is terminal — so the balance refresh has to happen here
+      // rather than in the poll.
+      queryClient.setQueryData(queryKeys.withdrawal(withdrawal.id), withdrawal);
+      void queryClient.invalidateQueries({ queryKey: queryKeys.wallet });
+    },
   });
 }

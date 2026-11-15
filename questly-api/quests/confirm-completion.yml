@@ -22,14 +22,35 @@ runtime:
           expect(quest.status).to.equal("paid");
           expect(quest.paid_at).to.be.a("string");
         });
+        test("the payout splits 10 percent to the platform", function () {
+          // 50 000: 5 000 commission, 45 000 net. The two must add back to the
+          // payment, or a rupiah has gone missing between them.
+          const payout = res.getBody().data.payout;
+          expect(payout.payment_amount).to.equal(50000);
+          expect(payout.platform_commission).to.equal("5000.00");
+          expect(payout.adventurer_net).to.equal("45000.00");
+          expect(payout.escrow_status).to.equal("released");
+        });
+        test("the adventurer earned XP for the quest", function () {
+          const gamification = res.getBody().data.gamification;
+          expect(gamification.adventurer_xp).to.be.at.least(10);
+          expect(gamification.adventurer_level).to.be.at.least(1);
+          expect(gamification.completion_rate).to.be.a("string");
+        });
 
 docs: |-
   Accept the completed work (`POST /api/quests/{id}/confirm/`). Quest Giver only.
 
-  THIS IS THE TRANSITION ESCROW WILL ATTACH TO. No money moves today: `paid`
-  means "the Quest Giver accepted the work", not "funds were released". The
-  ledger, the 10 percent commission and the Adventurer's credit all arrive with
-  the wallet, and they change this transition rather than replacing it.
+  **This is where the money moves.** One transaction: the escrow hold goes
+  `held -> released`, the Adventurer's available balance is credited their net,
+  the platform's commission account is credited 10 percent, the quest becomes
+  `paid`, and the Adventurer earns 10 XP. The auto-release sweep
+  (`manage.py auto_release`) calls the same function, so an automatic
+  confirmation pays out identically.
+
+  The XP award is part of this path rather than a separate call: `paid` is the
+  event that earns it (FR-029), and awarding it from the endpoint would miss the
+  sweep.
 
   The Adventurer cannot confirm their own work — they receive 404, because they
   have no authority over the quest.

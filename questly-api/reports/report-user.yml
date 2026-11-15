@@ -1,0 +1,58 @@
+info:
+  name: Report a User
+  type: http
+  seq: 3
+  tags:
+    - setup
+
+http:
+  method: POST
+  url: "{{baseUrl}}/api/reports/"
+  auth:
+    type: bearer
+    token: "{{secondAccessToken}}"
+  body:
+    type: json
+    data: |-
+      {
+        "target_type": "user",
+        "target_id": "{{applicantOneId}}",
+        "category": "harassment",
+        "reason": "Sent abusive messages after the quest was cancelled."
+      }
+
+runtime:
+  scripts:
+    - type: tests
+      code: |-
+        test("returns 201", function () {
+          expect(res.getStatus()).to.equal(201);
+        });
+        test("the report names the account", function () {
+          const report = res.getBody().data.report;
+          expect(report.target_type).to.equal("user");
+          expect(report.target_id).to.equal(bru.getVar("applicantOneId"));
+        });
+        test("the report id was captured", function () {
+          const id = res.getBody().data.report.id;
+          bru.setVar("userReportId", id);
+          expect(id).to.be.a("string");
+        });
+
+docs: |-
+  **Setup fixture**, and the second half of the moderation surface: a report about
+  an account rather than a quest, so E-57 and E-58 have something to list.
+
+  Applicant one is the target because the collection already knows that id from
+  `quests/Login Applicant One`, and a user target needs no visibility rule beyond
+  the account existing — a stranger's public profile is readable by any
+  authenticated account.
+
+  Expected: 201.
+
+settings:
+  encodeUrl: true
+  timeout: 0
+  followRedirects: true
+  maxRedirects: 5
+  forwardAuthorizationHeader: false

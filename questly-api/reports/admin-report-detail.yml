@@ -1,0 +1,55 @@
+info:
+  name: Admin Report Detail
+  type: http
+  seq: 5
+
+http:
+  method: GET
+  url: "{{baseUrl}}/api/admin/reports/{{questReportId}}/"
+  auth:
+    type: bearer
+    token: "{{adminAccessToken}}"
+
+runtime:
+  scripts:
+    - type: tests
+      code: |-
+        test("returns 200", function () {
+          expect(res.getStatus()).to.equal(200);
+        });
+        test("the reporter's history is included", function () {
+          // An Admin judging a report needs to know whether this person reports
+          // everything they see.
+          const reporter = res.getBody().data.reporter;
+          expect(reporter.reports_submitted).to.be.at.least(1);
+          expect(reporter.reports_upheld).to.be.a("number");
+        });
+        test("the decisions taken so far are listed", function () {
+          expect(res.getBody().data.moderation_actions).to.be.an("array");
+        });
+        test("the reason the report was filed is visible", function () {
+          expect(res.getBody().data.reason).to.be.a("string");
+        });
+
+docs: |-
+  One report (`GET /api/admin/reports/{id}/`). **Admin only.**
+
+  The full object plus the reporter's identity and history — `reports_submitted`
+  and `reports_upheld` — and the moderation actions already taken on it. That is
+  what lets a report and the decision it produced be read together.
+
+  `target_summary` is absent: it is a projection across a quest, a user or a
+  message, and chat does not exist in this build. The Admin reaches the target
+  through `target_type` and `target_id` instead, which is what
+  `next_action.resource` on a forward points at.
+
+  Errors: 401; 403 not an Admin; 404 no such report.
+
+  Expected: 200.
+
+settings:
+  encodeUrl: true
+  timeout: 0
+  followRedirects: true
+  maxRedirects: 5
+  forwardAuthorizationHeader: false

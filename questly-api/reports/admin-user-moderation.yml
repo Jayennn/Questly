@@ -1,0 +1,73 @@
+info:
+  name: Admin User Moderation
+  type: http
+  seq: 11
+
+http:
+  method: GET
+  url: "{{baseUrl}}/api/admin/users/{{applicantOneId}}/moderation/"
+  auth:
+    type: bearer
+    token: "{{adminAccessToken}}"
+
+runtime:
+  scripts:
+    - type: tests
+      code: |-
+        test("returns 200", function () {
+          expect(res.getStatus()).to.equal(200);
+        });
+        test("the identity is visible, because moderation needs it", function () {
+          // Email and phone are never returned to another user; an Admin gets
+          // them because judging a report means identifying a person.
+          const user = res.getBody().data.user;
+          expect(user.email).to.be.a("string");
+          expect(user.phone_number).to.be.a("string");
+        });
+        test("the derived totals are present, not a stored counter", function () {
+          const gamification = res.getBody().data.gamification;
+          expect(gamification.completion_rate).to.be.a("string");
+          expect(gamification.completed_quests).to.be.a("number");
+        });
+        test("the reports against the account are listed", function () {
+          const data = res.getBody().data;
+          expect(data.activity.reports_received).to.be.at.least(1);
+          expect(data.reports.length).to.be.at.least(1);
+        });
+        test("the wallet is two totals, not a ledger", function () {
+          const wallet = res.getBody().data.wallet;
+          expect(wallet).to.have.all.keys("available_balance", "held_balance");
+        });
+        test("no location and no verification document are present", function () {
+          const data = res.getBody().data;
+          expect(data).to.not.have.property("location");
+          expect(data).to.not.have.property("verification_document");
+        });
+
+docs: |-
+  One account, as an Admin judging a report against it sees it
+  (`GET /api/admin/users/{id}/moderation/`). **Admin only.**
+
+  The path carries `/moderation/` because `/api/admin/users/{id}/` is the
+  suspend/ban prefix, and a bare GET there would read as an account-edit surface
+  that does not exist.
+
+  `email` and `phone_number` are present — moderation requires identifying a
+  person — but neither is searchable by value, and neither is ever returned to
+  another user. The response carries no location, no ledger entries and no
+  verification document; `wallet` is the two derived totals, present so an Admin
+  can see that a refund exists rather than so balances can be browsed.
+
+  `verification_status` is shown as it stands. A sanctioned account is never
+  reported as `verified` by implication of the sanction.
+
+  Errors: 401; 403 not an Admin; 404 no such user.
+
+  Expected: 200.
+
+settings:
+  encodeUrl: true
+  timeout: 0
+  followRedirects: true
+  maxRedirects: 5
+  forwardAuthorizationHeader: false

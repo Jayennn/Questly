@@ -1,0 +1,47 @@
+info:
+  name: Apply to Withdraw Quest
+  type: http
+  seq: 21
+  tags:
+    - setup
+
+http:
+  method: POST
+  url: "{{baseUrl}}/api/quests/{{withdrawQuestId}}/apply/"
+  auth:
+    type: bearer
+    token: "{{applicantOneToken}}"
+  body:
+    type: json
+    data: |-
+      {
+        "message": "I can do this in the next hour."
+      }
+
+runtime:
+  scripts:
+    - type: tests
+      code: |-
+        test("returns 201", function () {
+          expect(res.getStatus()).to.equal(201);
+        });
+        test("the application id was captured for the approval", function () {
+          const id = res.getBody().data.application.id;
+          bru.setVar("withdrawApplicationId", id);
+          expect(id).to.be.a("string");
+        });
+
+docs: |-
+  **Setup fixture.** Applicant one applies to the quest published for the
+  withdraw flow, so the Quest Giver has somebody to accept.
+
+  Applicant one is used rather than applicant two because applicant two carries
+  the assignment through the main flow — start, complete, confirm — and cannot
+  also withdraw from a different quest in the same run.
+
+settings:
+  encodeUrl: true
+  timeout: 0
+  followRedirects: true
+  maxRedirects: 5
+  forwardAuthorizationHeader: false

@@ -34,6 +34,7 @@ from apps.wallet.enums import (
     EscrowStatus,
     EventType,
     TopUpStatus,
+    WithdrawalStatus,
 )
 
 # Whole rupiah in the API, but two decimal places here so a commission that is
@@ -293,3 +294,75 @@ class TopUp(models.Model):
 
     def __str__(self) -> str:
         return f"TopUp({self.external_id} {self.status} {self.amount})"
+
+
+class Withdrawal(models.Model):
+    """One attempt to move money from a wallet to a bank account.
+
+    The destination is **copied onto the row**, not referenced from a saved
+    account. A financial record has to say where the money went at the time it
+    went there; a saved account that the user later edits must not rewrite the
+    history of a payout that already happened.
+
+    `account_holder_name` is the name that must match the verified identity. The
+    service compares it against the approved submission's `legal_name` and
+    refuses a mismatch: a payout to a name the platform has not verified is how
+    money laundering looks from the outside.
+
+    `amount` is what the user asked to send; `fee` is the platform's charge, taken
+    from the same balance in the same posting; `total_debited` is their sum and is
+    stored so the ledger legs can be checked against the row rather than
+    recomputed from a rate that may since have changed.
+    """
+
+    objects = models.Manager()
+
+    id = models.UUIDField(primary_key=True, default=uuid.uuid4, editable=False)
+    user = models.ForeignKey(
+        User,
+        on_delete=models.PROTECT,
+        related_name="withdrawals",
+    )
+
+    amount = models.DecimalField(max_digits=14, decimal_places=2)
+    fee = models.DecimalField(max_digits=14, decimal_places=2, default=0)
+    total_debited = models.DecimalField(max_digits=14, decimal_places=2)
+
+    bank_code = models.CharField(max_length=16)
+    account_number = models.CharField(max_length=32)
+    account_holder_name = models.CharField(max_length=150)
+
+    status = models.CharField(
+        max_length=16,
+        choices=WithdrawalStatus.choices,
+        default=WithdrawalStatus.PROCESSING,
+    )
+
+    provider = models.CharField(max_length=32, default="xendit")
+    provider_ref = models.CharField(max_length=128, unique=True)
+    external_id = models.CharField(max_length=128, unique=True)
+
+    failure_code = models.CharField(max_length=64, blank=True)
+    settled_at = models.DateTimeField(null=True, blank=True)
+    created_at = models.DateTimeField(auto_now_add=True)
+    updated_at = models.DateTimeField(auto_now=True)
+
+    class Meta:
+        ordering = ("-created_at",)
+        indexes = [
+            models.Index(fields=["user", "-created_at"]),
+            models.Index(fields=["status"]),
+        ]
+        constraints = [
+            models.CheckConstraint(
+                condition=Q(amount__gt=0),
+                name="withdrawal_amount_positive",
+            ),
+            models.CheckConstraint(
+                condition=Q(fee__gte=0),
+                name="withdrawal_fee_not_negative",
+            ),
+        ]
+
+    def __str__(self) -> str:
+        return f"Withdrawal({self.external_id} {self.status} {self.amount})"

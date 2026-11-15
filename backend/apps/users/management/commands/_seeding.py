@@ -11,7 +11,8 @@ from typing import Any
 from django.contrib.auth.hashers import make_password
 from django.core.management.base import BaseCommand
 
-from apps.users.models import User
+from apps.users.enums import VerificationDecision, VerificationStatus
+from apps.users.models import User, VerificationSubmission
 
 
 def seed_accounts(
@@ -23,6 +24,11 @@ def seed_accounts(
     Keyed by email because it is the login identifier and unique in the schema,
     so running a command twice updates the same rows instead of duplicating
     them or failing on the unique constraint.
+
+    A roster entry may carry `legal_name`. A verified account without an approved
+    identity on file is an inconsistent state: withdrawals compare the destination
+    name against it, so a verified account that has no name on file can never
+    withdraw. Seeding one keeps the demo data coherent.
     """
     created_count = 0
     updated_count = 0
@@ -31,11 +37,25 @@ def seed_accounts(
         fields: dict[str, Any] = dict(account)
         fields["password"] = make_password(fields["password"])
         email = fields.pop("email")
+        legal_name = fields.pop("legal_name", "")
 
         user, created = User.objects.update_or_create(
             email=email,
             defaults=fields,
         )
+
+        if legal_name and user.verification_status == VerificationStatus.VERIFIED:
+            VerificationSubmission.objects.update_or_create(
+                user=user,
+                status=VerificationDecision.APPROVED,
+                defaults={
+                    "legal_name": legal_name,
+                    # A fixed, obviously-fake number. A real NIK is not something
+                    # a seeder should invent, and this one is not a valid NIK
+                    # check digit either.
+                    "id_number": "0000000000000000",
+                },
+            )
 
         if created:
             created_count += 1

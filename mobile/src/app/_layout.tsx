@@ -54,6 +54,7 @@ export default function RootLayout() {
           <Stack.Screen name="welcome" />
           <Stack.Screen name="login" />
           <Stack.Screen name="top-up" />
+          <Stack.Screen name="withdraw" />
         </Stack>
       </SessionProvider>
     </QueryClientProvider>

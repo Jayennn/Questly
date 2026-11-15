@@ -1,7 +1,7 @@
 info:
   name: Approve Verification
   type: http
-  seq: 12
+  seq: 14
   tags:
     - verification
 
@@ -11,6 +11,12 @@ http:
   auth:
     type: bearer
     token: "{{adminAccessToken}}"
+  body:
+    type: json
+    data: |-
+      {
+        "name_matches_document": true
+      }
 
 runtime:
   scripts:
@@ -30,6 +36,13 @@ runtime:
         test("it records who decided and when", function () {
           expect(res.getBody().data.reviewed_at).to.be.a("string");
         });
+        test("the name check is recorded and the retention clock started", function () {
+          // The withdrawal's name-match rule rests on this flag, and the document
+          // is kept for a stated period rather than indefinitely.
+          const data = res.getBody().data;
+          expect(data.name_matches_document).to.equal(true);
+          expect(data.retention_until).to.be.a("string");
+        });
 
 docs: |-
   Approve a submission (`POST /api/admin/verifications/{id}/approve/`). **Admin only.**
@@ -38,6 +51,20 @@ docs: |-
   `verified`, in one transaction. Two rows describing the same decision is how
   they disagree, and the one that disagrees in the permissive direction is the
   one that lets an unverified account publish.
+
+  `name_matches_document` is **required and must be `true`**. This build has no
+  document to compare against yet, so the flag is the reviewer's assertion that
+  the typed legal name is the name on the identity — and it is what the
+  withdrawal's name-match rule rests on. Approving with `false` answers `400`
+  rather than storing a check that failed.
+
+  The decision also starts the retention clock: `retention_until` is
+  `KTP_RETENTION_YEARS` (5) from now, because UU 27/2022 requires the period to be
+  stated and deletion once the data is no longer needed. A decision never deletes
+  the document — that is `retain_after_decision`, and the period is what bounds it.
+
+  Errors: 400 missing or false `name_matches_document`; 401; 403 not an Admin; 404
+  no such submission; 409 already decided.
 
   Approving an already-approved submission returns 200 with the same row rather
   than an error: a double-click is not a mistake worth a failure. A **rejected**

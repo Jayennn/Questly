@@ -1,0 +1,83 @@
+info:
+  name: Admin Delete Quest
+  type: http
+  seq: 9
+
+http:
+  method: DELETE
+  url: "{{baseUrl}}/api/admin/quests/{{reportableQuestId}}/"
+  auth:
+    type: bearer
+    token: "{{adminAccessToken}}"
+  body:
+    type: json
+    data: |-
+      {
+        "reason": "The description solicits an off-platform payment.",
+        "report_id": "{{questReportId}}"
+      }
+
+runtime:
+  scripts:
+    - type: tests
+      code: |-
+        test("returns 200", function () {
+          expect(res.getStatus()).to.equal(200);
+        });
+        test("the quest is soft-deleted, not erased", function () {
+          const quest = res.getBody().data.quest;
+          expect(quest.deleted).to.equal(true);
+          expect(quest.deleted_at).to.be.a("string");
+        });
+        test("the escrow is refunded to the quest giver", function () {
+          const data = res.getBody().data;
+          expect(data.escrow.status).to.equal("refunded");
+          expect(data.refunded_to.amount).to.equal("20000.00");
+        });
+        test("the named report is resolved by the deletion", function () {
+          const report = res.getBody().data.report;
+          expect(report.status).to.equal("resolved");
+          expect(report.resolution).to.equal("quest_deleted");
+        });
+        test("this was not an idempotent replay", function () {
+          expect(res.getBody().data.idempotent_replay).to.equal(false);
+        });
+
+docs: |-
+  Soft-delete a violating quest (`DELETE /api/admin/quests/{id}/`).
+  **Admin only.**
+
+  The row is retained — `deleted_at`, `deleted_by`, `deletion_reason` are set —
+  so financial and audit history stays intact and ledger references do not
+  dangle. It disappears from the Guild and from non-participant reads.
+
+  **The refund is driven by the hold's status, never by the act of deletion.** A
+  `cancelled` or `expired` quest has already refunded; deleting it moves no money
+  and reports `refunded_to: null`. An earlier draft of the contract refunded
+  unconditionally, which would have created money (R-11).
+
+  Deletable: `open`, `applied`, `cancelled`, `expired`. Refused: `accepted`,
+  `in_progress`, `completed`, `paid` — deleting those would destroy money owed for
+  work performed or hand the Adventurer a loss with no adjudication path. The
+  refusal is audited as `quest_delete_refused`, which is why it is visible even
+  though the transaction rolls back.
+
+  A repeat call is **not** an error: it returns `200` with the original outcome
+  and `idempotent_replay: true`, because an Admin who double-clicks a destructive
+  button must not see a failure and must never cause a second refund.
+
+  `report_id` is optional. When present it must target this quest, and it becomes
+  `resolved` with `resolution: quest_deleted`.
+
+  Errors: 400 a bad reason; 401; 403 not an Admin; 404 no such quest; 409 the
+  quest is not deletable, or the report targets something else, or is already
+  handled.
+
+  Expected: 200.
+
+settings:
+  encodeUrl: true
+  timeout: 0
+  followRedirects: true
+  maxRedirects: 5
+  forwardAuthorizationHeader: false

@@ -1,0 +1,79 @@
+info:
+  name: Read Verification Detail
+  type: http
+  seq: 13
+
+http:
+  method: GET
+  url: "{{baseUrl}}/api/admin/verifications/{{submissionId}}/"
+  auth:
+    type: bearer
+    token: "{{adminAccessToken}}"
+
+runtime:
+  scripts:
+    - type: tests
+      code: |-
+        test("returns 200", function () {
+          expect(res.getStatus()).to.equal(200);
+        });
+        test("the claiming admin sees the full identity number", function () {
+          // The queue deliberately omits it; this is the only path that returns
+          // it, one submission at a time.
+          expect(res.getBody().data.id_number).to.equal("3201234567890123");
+        });
+        test("the retention policy is reported", function () {
+          const retention = res.getBody().data.retention;
+          expect(retention.policy).to.equal("retain_after_decision");
+          expect(retention.retention_years).to.be.a("number");
+          expect(retention.pending_max_age_hours).to.be.a("number");
+        });
+        test("the document is reachable only through a signed URL", function () {
+          // The bucket is private, so this is the only way in, and the signature
+          // is what makes it expire. A plain bucket URL would be a permanent
+          // way to read someone's identity card.
+          const url = res.getBody().data.document_url;
+          expect(url).to.be.a("string");
+          expect(url).to.contain("X-Amz-Signature");
+          expect(url).to.contain("X-Amz-Expires");
+          expect(url).to.not.include("public");
+        });
+        test("the signed URL expires", function () {
+          const expiresAt = res.getBody().data.document_url_expires_at;
+          expect(Date.parse(expiresAt)).to.be.above(Date.now());
+          // Ten minutes, not ten days: long enough to look, short enough that a
+          // URL pasted somewhere is dead by the time anyone follows it.
+          const minutes = (Date.parse(expiresAt) - Date.now()) / 60000;
+          expect(minutes).to.be.below(15);
+        });
+
+docs: |-
+  One submission, for the Admin holding the claim
+  (`GET /api/admin/verifications/{id}/`). **Admin only, and only with the claim.**
+
+  Returns the full identity number — the queue listing deliberately does not, so
+  that a queue cannot be scraped for national IDs in one request.
+
+  `document_url` is a **presigned URL**, valid for ten minutes
+  (`PRESIGNED_URL_TTL_SECONDS`). The bucket is private and nothing can make it
+  otherwise, so this URL is the only way to read the document: it is a bearer
+  token for one identity card, which is why every issuance is audited
+  (`ktp_document_viewed`) and why the URL itself is never logged.
+
+  `retention` is the policy object: `locked`, `retain_after_decision`, the number
+  of years, and the pending-age ceiling. It is returned here and on E-06 so a
+  client can state how long an identity document is held — UU 27/2022 Pasal 21
+  requires the period to be stated, and Pasal 43 requires deletion once the data
+  is no longer needed.
+
+  Errors: 401; 403 not an Admin, **or not holding the claim**; 404 no such
+  submission.
+
+  Expected: 200.
+
+settings:
+  encodeUrl: true
+  timeout: 0
+  followRedirects: true
+  maxRedirects: 5
+  forwardAuthorizationHeader: false

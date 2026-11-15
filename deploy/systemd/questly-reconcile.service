@@ -1,0 +1,19 @@
+[Unit]
+Description=Questly gateway reconciliation (top-ups and withdrawals)
+Documentation=file:///srv/questly/questly-api/README.md
+After=network-online.target
+Wants=network-online.target
+
+[Service]
+Type=oneshot
+User=questly
+Group=questly
+WorkingDirectory=/srv/questly/backend
+EnvironmentFile=/srv/questly/backend/.env
+# Two commands, one unit: both ask Xendit what it thinks happened, and a run that
+# did one but not the other would leave the two sides of the ledger answering to
+# different sources of truth.
+ExecStart=/bin/sh -c '/srv/questly/backend/.venv/bin/python manage.py reconcile_top_ups && /srv/questly/backend/.venv/bin/python manage.py reconcile_withdrawals'
+TimeoutStartSec=600
+StandardOutput=journal
+StandardError=journal

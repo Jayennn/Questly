@@ -58,7 +58,11 @@ class ExpireServiceTests(TestCase):
         self.assertEqual(application.status, ApplicationStatus.EXPIRED)
         self.assertIsNotNone(application.decided_at)
 
-    def test_an_overdue_accepted_quest_expires(self) -> None:
+    def test_an_overdue_accepted_quest_whose_start_window_closed_is_T13s(self) -> None:
+        # The contract's ordering (T13 before T14): once the start window has
+        # closed, the timeout sweep owns the row and records the application as
+        # `timed_out`. This sweep must leave it alone, or the same event would be
+        # recorded two different ways depending on which job ran first.
         quest = overdue_quest(self.giver, status=QuestStatus.ACCEPTED)
         application = QuestApplication.objects.create(
             quest=quest,
@@ -66,13 +70,36 @@ class ExpireServiceTests(TestCase):
             status=ApplicationStatus.ACCEPTED,
         )
 
-        expire_quests()
+        self.assertEqual(expire_quests(), [])
 
         quest.refresh_from_db()
         application.refresh_from_db()
+        self.assertEqual(quest.status, QuestStatus.ACCEPTED)
+        self.assertEqual(application.status, ApplicationStatus.ACCEPTED)
+
+    def test_an_overdue_accepted_quest_inside_its_start_window_expires(self) -> None:
+        # A short deadline that falls inside the grace period: `expires_at` has
+        # passed but the Adventurer could still have started, so this is T14's
+        # row and not T13's.
+        now = timezone.now()
+        quest = make_quest(
+            self.giver,
+            status=QuestStatus.ACCEPTED,
+            start_by=now - timedelta(minutes=30),
+            expires_at=now - timedelta(minutes=10),
+        )
+        application = QuestApplication.objects.create(
+            quest=quest,
+            adventurer=make_user(),
+            status=ApplicationStatus.ACCEPTED,
+        )
+
+        expired = expire_quests()
+
+        self.assertEqual([q.id for q in expired], [quest.id])
+        quest.refresh_from_db()
+        application.refresh_from_db()
         self.assertEqual(quest.status, QuestStatus.EXPIRED)
-        # The Adventurer held the assignment and did not deliver; the
-        # application records that rather than staying accepted.
         self.assertEqual(application.status, ApplicationStatus.EXPIRED)
 
     def test_an_overdue_in_progress_quest_expires(self) -> None:

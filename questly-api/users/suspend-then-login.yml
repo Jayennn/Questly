@@ -1,0 +1,45 @@
+info:
+  name: Suspended Login Is Refused
+  type: http
+  seq: 17
+
+http:
+  method: POST
+  url: "{{baseUrl}}/api/auth/login/"
+  auth:
+    type: none
+  body:
+    type: json
+    data: |-
+      {
+        "email": "{{secondEmail}}",
+        "password": "Password123!"
+      }
+
+runtime:
+  scripts:
+    - type: tests
+      code: |-
+        test("returns 403", function () {
+          expect(res.getStatus()).to.equal(403);
+        });
+        test("the refusal says the account is suspended", function () {
+          expect(res.getBody().message.toLowerCase()).to.include("suspend");
+        });
+
+docs: |-
+  The suspension actually doing something: the account that just signed in
+  successfully cannot sign in now.
+
+  This is the whole point of the endpoint. `account_status` was checked by
+  authentication and by the apply gate long before anything could set it, so the
+  field was enforced and unreachable — a ban nobody could impose.
+
+  Expected: 403.
+
+settings:
+  encodeUrl: true
+  timeout: 0
+  followRedirects: true
+  maxRedirects: 5
+  forwardAuthorizationHeader: false

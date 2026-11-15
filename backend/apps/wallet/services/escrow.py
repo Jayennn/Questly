@@ -21,6 +21,8 @@ from django.conf import settings
 from django.db import transaction
 from django.utils import timezone
 
+from apps.audit import services as audit
+from apps.audit.models import AuditAction
 from apps.quests.models import Quest
 from apps.users.models import User
 from apps.wallet.enums import AccountType, EntryDirection, EscrowStatus, EventType
@@ -119,7 +121,7 @@ def hold_for_quest(giver: User, quest: Quest) -> EscrowHold:
             ],
         )
 
-        hold, _ = EscrowHold.objects.get_or_create(
+        hold, created = EscrowHold.objects.get_or_create(
             quest=quest,
             defaults={
                 "ledger_account": account,
@@ -127,6 +129,16 @@ def hold_for_quest(giver: User, quest: Quest) -> EscrowHold:
                 "status": EscrowStatus.HELD,
             },
         )
+        if created:
+            # Audited inside the transaction: an entry written after the commit
+            # could describe a hold that rolled back.
+            audit.record(
+                action=AuditAction.ESCROW_HELD,
+                object_type="quest",
+                object_id=quest.id,
+                actor=giver,
+                metadata={"amount": str(amount)},
+            )
 
     return hold
 
@@ -175,6 +187,22 @@ def release_escrow(quest: Quest, adventurer: User) -> Release:
         hold.released_at = timezone.now()
         hold.save(update_fields=["status", "released_at"])
 
+        # The contract's E-36 side effect 8: the split and the ledger transaction
+        # id are what an Admin needs to explain a payout, so they are recorded
+        # rather than left to be reconstructed from the ledger.
+        audit.record(
+            action=AuditAction.ESCROW_RELEASED,
+            object_type="quest",
+            object_id=quest.id,
+            actor_label="system",
+            metadata={
+                "payment_amount": str(hold.amount),
+                "platform_commission": str(commission),
+                "adventurer_net": str(net),
+                "adventurer_id": str(adventurer.id),
+            },
+        )
+
     return Release(commission=commission, net=net, adventurer=adventurer)
 
 
@@ -217,6 +245,14 @@ def refund_escrow(quest: Quest, giver: User) -> EscrowHold | None:
         hold.status = EscrowStatus.REFUNDED
         hold.released_at = timezone.now()
         hold.save(update_fields=["status", "released_at"])
+
+        audit.record(
+            action=AuditAction.ESCROW_REFUNDED,
+            object_type="quest",
+            object_id=quest.id,
+            actor_label="system",
+            metadata={"amount": str(hold.amount)},
+        )
 
     return hold
 

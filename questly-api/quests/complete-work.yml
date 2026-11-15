@@ -22,6 +22,21 @@ runtime:
           expect(quest.status).to.equal("completed");
           expect(quest.completed_at).to.be.a("string");
         });
+        test("the response says when the platform will confirm instead", function () {
+          const deadline = res.getBody().data.confirmation_deadline;
+          expect(deadline).to.be.an("object");
+          expect(deadline.auto_release_enabled).to.equal(true);
+          expect(deadline.auto_release_at).to.be.a("string");
+        });
+        test("the deadline is 24 hours after completion", function () {
+          const quest = res.getBody().data.quest;
+          const deadline = res.getBody().data.confirmation_deadline;
+          const hours =
+            (Date.parse(deadline.auto_release_at) -
+              Date.parse(quest.completed_at)) /
+            3600000;
+          expect(hours).to.be.closeTo(24, 0.01);
+        });
 
 docs: |-
   Mark the work done (`POST /api/quests/{id}/complete/`). Only the accepted

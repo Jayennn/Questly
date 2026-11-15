@@ -1,11 +1,3 @@
-# Local PostgreSQL for the Django backend.
-#
-#   cp .env.example .env   # once; adjust POSTGRES_PORT if 5432 is taken
-#   docker compose up -d
-#   .venv/bin/python manage.py migrate
-#
-# Django picks the server up when POSTGRES_DB is in the environment; direnv
-# loads the same .env (see .envrc). Data lives in the pgdata volume.
 services:
   db:
     image: postgres:17-alpine
@@ -27,5 +19,45 @@ services:
       timeout: 5s
       retries: 10
 
+  # Private object storage for identity documents. S3-compatible, so the backend
+  # talks to it through the same client a deployment uses against real S3 — the
+  # only difference is the endpoint.
+  minio:
+    image: minio/minio:latest
+    container_name: questly-minio
+    restart: unless-stopped
+    command: server /data --console-address ":9001"
+    environment:
+      MINIO_ROOT_USER: ${MINIO_ROOT_USER:-questly}
+      MINIO_ROOT_PASSWORD: ${MINIO_ROOT_PASSWORD:-questly-secret}
+    ports:
+      - "${MINIO_PORT:-9000}:9000"
+      - "${MINIO_CONSOLE_PORT:-9001}:9001"
+    volumes:
+      - miniodata:/data
+    healthcheck:
+      test:
+        - CMD-SHELL
+        - mc ready local || exit 1
+      interval: 5s
+      timeout: 5s
+      retries: 12
+
+  # Creates the bucket once, then exits. A bucket that does not exist makes every
+  # upload answer 503, and "run this curl by hand" is a setup step that gets
+  # forgotten.
+  minio-init:
+    image: minio/mc:latest
+    depends_on:
+      minio:
+        condition: service_healthy
+    entrypoint: >
+      /bin/sh -c "
+      mc alias set local http://minio:9000 ${MINIO_ROOT_USER:-questly} ${MINIO_ROOT_PASSWORD:-questly-secret} &&
+      mc mb --ignore-existing local/${KTP_BUCKET_NAME:-questly-ktp} &&
+      mc anonymous set none local/${KTP_BUCKET_NAME:-questly-ktp}
+      "
+
 volumes:
   pgdata:
+  miniodata:

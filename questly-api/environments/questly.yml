@@ -75,3 +75,6 @@ variables:
   - name: adminAccessToken
     value: ""
     description: Set by users/Login Admin (admin@questly.app, seeded by `manage.py seed_admin`).
+  - name: withdrawalId
+    value: "00000000-0000-4000-8000-000000000000"
+    description: Set by wallet/Create Withdrawal. The all-zero default answers the documented 404 until that request runs.

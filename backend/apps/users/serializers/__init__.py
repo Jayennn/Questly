@@ -12,10 +12,12 @@ from .profile import (
     PublicProfileSerializer,
 )
 from .verification import (
+    VerificationDecisionSerializer,
     VerificationRejectSerializer,
     VerificationReviewSerializer,
     VerificationSubmissionSerializer,
     VerificationSubmitSerializer,
+    queue_payload,
     reviewer_payload,
 )
 
@@ -25,9 +27,11 @@ __all__ = [
     "ProfileUpdateSerializer",
     "PublicProfileSerializer",
     "RegisterSerializer",
+    "VerificationDecisionSerializer",
     "VerificationRejectSerializer",
     "VerificationReviewSerializer",
     "VerificationSubmissionSerializer",
     "VerificationSubmitSerializer",
+    "queue_payload",
     "reviewer_payload",
 ]

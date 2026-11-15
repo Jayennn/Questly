@@ -1,0 +1,71 @@
+info:
+  name: Leaderboard
+  type: http
+  seq: 2
+
+http:
+  method: GET
+  url: "{{baseUrl}}/api/gamification/leaderboard/?period=weekly"
+  auth:
+    type: bearer
+    token: "{{applicantTwoToken}}"
+
+runtime:
+  scripts:
+    - type: tests
+      code: |-
+        test("returns 200", function () {
+          expect(res.getStatus()).to.equal(200);
+        });
+        test("the window is the current ISO week in the product zone", function () {
+          const data = res.getBody().data;
+          expect(data.period).to.equal("weekly");
+          expect(data.window.timezone).to.equal("Asia/Jakarta");
+          expect(data.window.from).to.be.a("string");
+          expect(data.window.to).to.be.a("string");
+        });
+        test("the adventurer who was paid is ranked", function () {
+          const rows = res.getBody().data.results;
+          const mine = rows.find(
+            (row) => row.user.id === bru.getVar("applicantTwoId"),
+          );
+          expect(mine).to.be.an("object");
+          expect(mine.rank).to.be.a("number");
+          expect(mine.xp_earned).to.be.at.least(10);
+          expect(mine.quests_completed).to.be.at.least(1);
+        });
+        test("ranks are positional from 1", function () {
+          const rows = res.getBody().data.results;
+          rows.forEach((row, index) => {
+            expect(row.rank).to.equal(index + 1);
+          });
+        });
+
+docs: |-
+  The current week's or month's top XP earners
+  (`GET /api/gamification/leaderboard/`).
+
+  | Param | Default | Rules |
+  |---|---|---|
+  | `period` | `weekly` | `weekly` (current ISO week) or `monthly` |
+  | `metric` | `xp` | `xp` only; any other value answers 400 rather than being answered with XP under a different name |
+  | `limit` | 20 | 1 to 100 |
+
+  Both windows are measured in `LEADERBOARD_TIMEZONE` (Asia/Jakarta), because a
+  weekly board that reset at 07:00 local time would be a different board from the
+  one users expect.
+
+  `quests_completed` counts the paid quests that earned XP in the window, not
+  every quest the account has ever finished.
+
+  Errors: 400 unknown `period`, unsupported `metric`, or a `limit` outside
+  1-100; 401 unauthenticated.
+
+  Expected: 200.
+
+settings:
+  encodeUrl: true
+  timeout: 0
+  followRedirects: true
+  maxRedirects: 5
+  forwardAuthorizationHeader: false

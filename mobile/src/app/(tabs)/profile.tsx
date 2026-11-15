@@ -5,6 +5,7 @@ import { SafeAreaView } from "react-native-safe-area-context";
 import { Button } from "@/components/ui/button";
 import { colors, Fonts, radius } from "@/constants/theme";
 import { describeError } from "@/lib/api";
+import { ACCOUNT_LABELS, VERIFICATION_LABELS } from "@/lib/format";
 import { useMe } from "@/lib/queries";
 import { useSession } from "@/lib/session-provider";
 import type { User } from "@/lib/types";
@@ -55,11 +56,11 @@ export default function ProfileScreen() {
 
               <View style={styles.badges}>
                 <StatusBadge
-                  label={user.verification_status}
+                  label={VERIFICATION_LABELS[user.verification_status]}
                   tone={user.verification_status === "verified" ? "good" : "muted"}
                 />
                 <StatusBadge
-                  label={user.account_status}
+                  label={ACCOUNT_LABELS[user.account_status]}
                   tone={user.account_status === "active" ? "good" : "bad"}
                 />
               </View>

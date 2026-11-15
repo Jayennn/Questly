@@ -89,6 +89,10 @@ INSTALLED_APPS = [
     "apps.users",
     "apps.quests",
     "apps.wallet",
+    "apps.gamification",
+    "apps.ratings",
+    "apps.audit",
+    "apps.moderation",
 ]
 
 MIDDLEWARE = [
@@ -276,7 +280,17 @@ REST_FRAMEWORK = {
         # A submission writes a row and queues an identity review. Bounded so a
         # loop cannot bury the reviewer, and generous enough that a rejection
         # followed by a corrected resubmission is not punished.
-        "verification": _throttle_rate("VERIFICATION", "10/hour"),
+        # Three submissions per day per account. The contract says "3 per 24
+        # hours"; DRF's period vocabulary has `day` but not `24h`, and a review is
+        # a person's time — a fourth upload in a day is a client retry loop rather
+        # than a user trying again.
+        "verification": _throttle_rate("VERIFICATION", "3/day"),
+        # Each call sends money out of the system. The tightest ceiling of any
+        # scope here, because a loop does not just pollute a dashboard.
+        "withdrawal": _throttle_rate("WITHDRAWAL", "10/hour"),
+        # A report writes a row and enters the Admin queue. Ten a day is the
+        # contract's value; a lower limit would stop a genuinely harassed user.
+        "report": _throttle_rate("REPORT", "10/day"),
     },
 }
 
@@ -308,12 +322,167 @@ CORS_ALLOW_CREDENTIALS = False
 # code edit, and so the future timeout worker and the start endpoint read the
 # same number.
 
-ASSIGNMENT_START_GRACE_HOURS = 2
+
+def _flag(name: str, default: bool) -> bool:
+    """A boolean from the environment, refusing anything that is not one.
+
+    Validated at startup so a typo in a deployment variable fails with a
+    sentence rather than by silently reading `"false"` as true.
+    """
+    raw = os.environ.get(name)
+    if raw is None:
+        return default
+    value = raw.strip().lower()
+    if value in {"1", "true", "yes", "on"}:
+        return True
+    if value in {"0", "false", "no", "off"}:
+        return False
+    raise ImproperlyConfigured(
+        f"{name}={raw!r} is not a boolean. Use 'true' or 'false'."
+    )
+
+
+def _positive_int(name: str, default: int) -> int:
+    """A whole number of at least 1 from the environment."""
+    raw = os.environ.get(name, str(default))
+    try:
+        value = int(raw)
+    except ValueError as exc:
+        raise ImproperlyConfigured(f"{name}={raw!r} is not a whole number.") from exc
+    if value < 1:
+        raise ImproperlyConfigured(f"{name} must be at least 1, not {value}.")
+    return value
+
+
+ASSIGNMENT_START_GRACE_HOURS = _positive_int("ASSIGNMENT_START_GRACE_HOURS", 2)
+
+# Auto-release of a completed quest
+#
+# A Quest Giver who stops answering must not leave the Adventurer's money in
+# escrow forever. After this window the platform confirms on their behalf, through
+# the same release path as the confirm endpoint.
+#
+# `AUTO_RELEASE_ENABLED` exists because the sweep is a policy, not a law: a
+# deployment that wants confirmation to be strictly manual can turn it off, and
+# `confirmation_deadline.auto_release_enabled` then reports `false` to clients
+# instead of promising a release that will never come. Both values are read from
+# the environment so the worker and the API cannot disagree about them.
+AUTO_RELEASE_ENABLED = _flag("AUTO_RELEASE_ENABLED", True)
+
+AUTO_RELEASE_HOURS = _positive_int("AUTO_RELEASE_HOURS", 24)
 
 # The platform's cut of a completed quest. Locked at 10 percent by the product,
 # but read from settings so the release calculation cannot hard-code it in one
 # place and drift from another.
 COMMISSION_RATE = 0.10
+
+# Gamification
+#
+# XP is awarded once per paid quest and never removed, so a level cannot fall.
+# The thresholds are the locked table from Spec §10.2: configuration data, not
+# logic, because a revised table is a product decision and must not require a
+# schema or code change. Index 0 is level 1, so the list is ordered ascending and
+# its length is the number of configured levels.
+XP_PER_PAID_QUEST = 10
+LEVEL_XP_THRESHOLDS = (0, 30, 80, 150, 250, 400, 600, 850, 1150, 1500)
+
+# Trust Score weights, locked at 0.6 / 0.4 by Spec §13.1. The rating is converted
+# to a percentage first: a 1-5 value times 0.6 added to a 0-100 rate produces a
+# maximum of 43, which is not a score on any scale a user can read.
+TRUST_RATING_WEIGHT = 0.60
+TRUST_COMPLETION_WEIGHT = 0.40
+
+# How long a paid quest accepts ratings, from `paid_at` (FR-035). Read at call
+# time so a test can close the window without waiting three days.
+RATING_WINDOW_DAYS = 3
+
+# The zone the leaderboard's week and month are measured in. Jakarta rather than
+# UTC because the product is Indonesian: a "weekly" board that resets at 07:00
+# local time would be a different board from the one users expect.
+LEADERBOARD_TIMEZONE = os.environ.get("LEADERBOARD_TIMEZONE", "Asia/Jakarta")
+
+# Scheduling
+#
+# The sweeps are what make the state machine finish on its own: a quest past its
+# deadline expires, a ghosted assignment times out, a quiet Quest Giver's escrow
+# is released, a suspension lapses. Without a timer they are commands nobody
+# runs, and the product behaves as though every deadline were advisory.
+#
+# Two cadences, because the work differs in kind:
+#
+# - `SWEEP_INTERVAL_MINUTES` — the internal transitions. Cheap, idempotent, and
+#   every one is a no-op when nothing is due, so running it more often than
+#   necessary costs a few queries. The contract asks for 5 minutes.
+# - `RECONCILE_INTERVAL_MINUTES` — the gateway reconciliation. Each run makes
+#   outbound calls to Xendit, so it is slower on purpose: a network dependency
+#   must not be able to delay a quest from expiring.
+#
+# These values are the source of truth. `deploy/systemd/*.timer` carries the same
+# numbers, and a test asserts the two agree — a schedule that drifts from the
+# documented cadence is the failure this setting exists to prevent.
+SWEEP_INTERVAL_MINUTES = _positive_int("SWEEP_INTERVAL_MINUTES", 5)
+RECONCILE_INTERVAL_MINUTES = _positive_int("RECONCILE_INTERVAL_MINUTES", 30)
+
+# Identity verification
+#
+# A submission is reviewed by a person, so three numbers govern the queue:
+#
+# - `REVIEW_CLAIM_TTL_MINUTES` — how long one Admin's exclusive claim on a
+#   submission lasts before another may take it. Long enough to read a document
+#   and decide, short enough that an abandoned claim does not strand a submission.
+# - `PENDING_MAX_AGE_HOURS` — an undecided submission older than this is
+#   escalated in the queue; at twice this age it expires, because an abandoned
+#   submission otherwise holds the account at `pending_review` forever.
+# - `KTP_RETENTION_YEARS` — how long the document is kept after the decision.
+#
+# On the retention number: UU 8/2010 Pasal 21(2) and POJK 8/2023 Pasal 63(1)(a)
+# require financial service providers to keep customer identity documents for at
+# least five years from the end of the business relationship. Questly is not
+# enumerated in UU 8/2010 Pasal 17, so that floor does not apply to it directly —
+# but it does apply if the platform is ever treated as a payment service provider,
+# and UU 27/2022 Pasal 21 requires the retention period to be stated in the
+# privacy notice and Pasal 43 requires deletion once the data is no longer needed.
+# Five years is the shortest period that satisfies all three readings, and it is a
+# setting so the number can change without a migration.
+# Object storage for identity documents
+#
+# S3-compatible, pointed at MinIO locally and at real S3 in a deployment — the
+# same client, a different endpoint. The bucket is private and every read is a
+# presigned URL, so there is no configuration here that can make a document
+# public.
+#
+# `KTP_BUCKET_NAME` is deliberately not defaulted to the same bucket as anything
+# else: identity documents are the one class that must not share a bucket with
+# quest evidence, because a misconfigured policy on the shared bucket would
+# expose both.
+KTP_BUCKET_NAME = os.environ.get("KTP_BUCKET_NAME", "questly-ktp")
+
+AWS_ACCESS_KEY_ID = os.environ.get("AWS_ACCESS_KEY_ID", "")
+AWS_SECRET_ACCESS_KEY = os.environ.get("AWS_SECRET_ACCESS_KEY", "")
+AWS_S3_ENDPOINT_URL = os.environ.get("AWS_S3_ENDPOINT_URL", "")
+AWS_S3_REGION_NAME = os.environ.get("AWS_S3_REGION_NAME", "us-east-1")
+# Path-style addressing: MinIO serves buckets as `/bucket/key`, not as
+# `bucket.host/key`, and without this every request 404s against a local server.
+AWS_S3_ADDRESSING_STYLE = os.environ.get("AWS_S3_ADDRESSING_STYLE", "path")
+AWS_S3_SIGNATURE_VERSION = "s3v4"
+
+# An object written without a committed row is deleted within this bound (§3.11
+# step 5). An orphan is not a submission: it is the residue of a failed upload,
+# and leaving it is both a privacy leak and a bill.
+ORPHAN_OBJECT_MAX_AGE_HOURS = _positive_int("ORPHAN_OBJECT_MAX_AGE_HOURS", 24)
+
+# Bounds on an identity document (§3.11). The dimensions are a floor: a smaller
+# image cannot be read. The ceiling on pixels lives in
+# `apps.users.services.documents`, because it is a property of the decoder rather
+# than a policy anyone would want to tune per deployment.
+KTP_MAX_BYTES = _positive_int("KTP_MAX_BYTES", 5 * 1024 * 1024)
+KTP_MIN_WIDTH = _positive_int("KTP_MIN_WIDTH", 640)
+KTP_MIN_HEIGHT = _positive_int("KTP_MIN_HEIGHT", 480)
+
+REVIEW_CLAIM_TTL_MINUTES = _positive_int("REVIEW_CLAIM_TTL_MINUTES", 30)
+PENDING_MAX_AGE_HOURS = _positive_int("PENDING_MAX_AGE_HOURS", 168)
+KTP_RETENTION_YEARS = _positive_int("KTP_RETENTION_YEARS", 5)
+PRESIGNED_URL_TTL_SECONDS = _positive_int("PRESIGNED_URL_TTL_SECONDS", 600)
 
 # Payment gateway (Xendit)
 #
@@ -340,6 +509,19 @@ XENDIT_INVOICE_TTL_SECONDS = int(os.environ.get("XENDIT_INVOICE_TTL_SECONDS", "3
 # typing an extra zero is refused before an invoice is created.
 TOP_UP_MIN_AMOUNT = Decimal(os.environ.get("TOP_UP_MIN_AMOUNT", "10000"))
 TOP_UP_MAX_AMOUNT = Decimal(os.environ.get("TOP_UP_MAX_AMOUNT", "10000000"))
+
+# Withdrawals
+#
+# `WITHDRAWAL_FEE` is charged on top of the amount and is refunded if the payout
+# fails, so a withdrawal that did not happen costs nothing. It exists because the
+# gateway charges per disbursement: on a small quest the platform's 10 percent
+# commission is close to the cost of sending the money, so absorbing it silently
+# would make a successful quest a loss.
+#
+# The bounds are product decisions, not gateway limits.
+WITHDRAWAL_FEE = Decimal(os.environ.get("WITHDRAWAL_FEE", "2500"))
+WITHDRAWAL_MIN_AMOUNT = Decimal(os.environ.get("WITHDRAWAL_MIN_AMOUNT", "10000"))
+WITHDRAWAL_MAX_AMOUNT = Decimal(os.environ.get("WITHDRAWAL_MAX_AMOUNT", "10000000"))
 
 if XENDIT_SECRET_KEY:
     _development_key = XENDIT_SECRET_KEY.startswith("xnd_development_")

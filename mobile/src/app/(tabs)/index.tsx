@@ -5,6 +5,7 @@ import { Fonts } from "@/constants/theme";
 import { describeError } from "@/lib/api";
 import {
   CATEGORY_LABELS,
+  VERIFICATION_LABELS,
   formatRelative,
   formatRemaining,
   formatRupiah,
@@ -96,9 +97,7 @@ export default function HomeScreen() {
               {me ? (
                 <View style={styles.roleTag}>
                   <Text style={styles.roleText}>
-                    {me.verification_status === "verified"
-                      ? "Verified"
-                      : "Not verified"}
+                    {VERIFICATION_LABELS[me.verification_status]}
                   </Text>
                 </View>
               ) : null}
@@ -113,6 +112,7 @@ export default function HomeScreen() {
         <WalletBalance
           balance={wallet ? formatRupiah(Number(wallet.available_balance)) : "—"}
           onTopUp={() => router.push("/top-up")}
+          onWithdraw={() => router.push("/withdraw")}
         />
 
         <View style={styles.section}>

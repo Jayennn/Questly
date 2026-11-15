@@ -14,6 +14,7 @@ from apps.quests.models import (
     Quest,
     QuestApplication,
 )
+from apps.quests.services.lifecycle import auto_release_enabled
 
 MIN_TITLE_LENGTH = 5
 MAX_TITLE_LENGTH = 100
@@ -98,6 +99,38 @@ class QuestCreateSerializer(serializers.Serializer):
             longitude=location["longitude"],
             **validated_data,
         )
+
+
+def money(value: Decimal) -> str:
+    """A money amount as the API always prints it: two decimals, as a string.
+
+    Balances and amounts read from a `DecimalField` arrive with two places
+    already, but a value computed in memory does not — `split_commission` rounds
+    the commission to whole rupiah, so `str()` gives "5000" next to "45000.00"
+    for the net. Two renderings of the same kind of number in one response is how
+    a client ends up parsing one of them as an integer.
+    """
+    return str(Decimal(value).quantize(Decimal("0.01")))
+
+
+def confirmation_deadline(quest: Quest) -> dict:
+    """When the platform will confirm on the Quest Giver's behalf, if ever.
+
+    Read from `quest.confirmation_deadline_at`, which is written once at
+    completion, rather than recomputed from the current setting: the deadline is
+    a promise made when the work was finished, and shortening or lengthening the
+    window later must not move it for a quest already waiting.
+
+    `null` before completion, because there is nothing to confirm yet, and `null`
+    when the deployment has the sweep switched off, because a promise the worker
+    will not keep is worse than no promise.
+    """
+    enabled = auto_release_enabled()
+    at = quest.confirmation_deadline_at if enabled else None
+    return {
+        "auto_release_enabled": enabled,
+        "auto_release_at": at.isoformat() if at is not None else None,
+    }
 
 
 def quest_payload(

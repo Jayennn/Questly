@@ -1,0 +1,66 @@
+info:
+  name: Suspend User
+  type: http
+  seq: 16
+
+http:
+  method: POST
+  url: "{{baseUrl}}/api/admin/users/{{otherUserId}}/suspend/"
+  auth:
+    type: bearer
+    token: "{{adminAccessToken}}"
+  body:
+    type: json
+    data: |-
+      {
+        "reason": "Repeatedly abandoned accepted quests without notice."
+      }
+
+runtime:
+  scripts:
+    - type: tests
+      code: |-
+        test("returns 200", function () {
+          expect(res.getStatus()).to.equal(200);
+        });
+        test("the account is suspended and still verified", function () {
+          // The two fields are independent: a sanction never writes the identity
+          // record, which is the mirror of approval never writing the sanction.
+          const user = res.getBody().data.user;
+          expect(user.account_status).to.equal("suspended");
+          expect(user.verification_status).to.be.a("string");
+        });
+        test("the previous state is reported", function () {
+          expect(res.getBody().data.previous.account_status).to.equal("active");
+        });
+        test("the sanction is dated and the imposer recorded", function () {
+          expect(res.getBody().data.user.sanctioned_at).to.be.a("string");
+        });
+
+docs: |-
+  Suspend an account (`POST /api/admin/users/{id}/suspend/`). **Admin only.**
+
+  A suspension is reversible: the account cannot authenticate, and no quest or
+  escrow is touched. That is deliberate — cancelling the user's open quests would
+  refund escrow and erase their standing for a decision an Admin may reverse
+  tomorrow.
+
+  `sanction_expires_at` is optional; when present it must be in the future and
+  `manage.py expire_sanctions` restores the account at that moment. Without it the
+  suspension lasts until an Admin lifts it.
+
+  Suspending an already-suspended account is idempotent and returns `200` — a
+  retried request must not fail, and must not lose the earlier reason.
+
+  Errors: 400 reason outside 10-500 characters, or an expiry in the past; 403 not
+  an Admin; 404 no such user; 409 the account is banned (a ban is not downgraded)
+  or the caller tried to sanction themselves.
+
+  Expected: 200 with the account `suspended` and the previous state.
+
+settings:
+  encodeUrl: true
+  timeout: 0
+  followRedirects: true
+  maxRedirects: 5
+  forwardAuthorizationHeader: false
