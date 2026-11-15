@@ -39,29 +39,6 @@ export interface LoginResponse {
   tokens: TokenPair;
 }
 
-/** The envelope every endpoint answers with, success or failure. */
-export interface ApiEnvelope<T> {
-  success: true;
-  message: string;
-  data: T;
-}
-
-/**
- * A refusal, in the backend's error envelope (API-STANDARD §2).
- *
- * `code` is the only field a screen may decide from — including which language
- * to show. `message` is English prose for a developer or a log; a screen that
- * renders it directly shows English to an Indonesian user.
- */
-export interface ApiErrorEnvelope {
-  error: {
-    code: string;
-    message: string;
-    /** Per-field problems, keyed by field name. */
-    details: Record<string, string[]>;
-  };
-}
-
 export type QuestStatus =
   | "open"
   | "applied"
