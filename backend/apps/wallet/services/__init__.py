@@ -1,10 +1,15 @@
-"""Wallet use cases."""
+"""Wallet use cases: the writes.
+
+Reads live in `apps.wallet.selectors`, per AGENTS.md's split. `read_wallet` and
+`read_statement` stay here because they are a computation over the ledger balance
+and escrow's held funds rather than a query, and moving them would make the
+selectors import the services that read through them.
+"""
 
 from apps.wallet.enums import SUPPORTED_BANKS
 
 from .bank_accounts import add as add_bank_account
 from .bank_accounts import delete as delete_bank_account
-from .bank_accounts import list_for_user as list_bank_accounts
 from .escrow import (
     COMMISSION_ACCOUNT_CODE,
     Release,
@@ -35,8 +40,6 @@ from .topup import (
     create_top_up,
     expire,
     find_for_callback,
-    read_top_up,
-    recent_top_ups,
     settle,
     simulate_payment,
 )
@@ -50,8 +53,6 @@ from .withdrawals import (
     find_for_callback as find_withdrawal_for_callback,
 )
 from .withdrawals import (
-    read_withdrawal,
-    recent_withdrawals,
     request_withdrawal,
     simulate_payout,
 )
@@ -86,14 +87,9 @@ __all__ = [
     "global_sum",
     "held_balance",
     "hold_for_quest",
-    "list_bank_accounts",
     "post",
     "read_statement",
-    "read_top_up",
     "read_wallet",
-    "read_withdrawal",
-    "recent_top_ups",
-    "recent_withdrawals",
     "refund_escrow",
     "release_escrow",
     "request_withdrawal",

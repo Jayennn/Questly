@@ -30,6 +30,7 @@ from django.utils import timezone
 from apps.users.models import User
 from apps.wallet.enums import TopUpStatus
 from apps.wallet.models import TopUp
+from apps.wallet.selectors.topup import get_top_up
 from apps.wallet.services import xendit
 from apps.wallet.services.ledger import ZERO, credit
 from config.errors import ServiceError
@@ -291,22 +292,6 @@ def apply_callback(payload: Mapping[str, Any]) -> TopUp:
     return top_up
 
 
-def read_top_up(user: User, top_up_id: uuid.UUID) -> TopUp:
-    """One top-up, scoped to its owner.
-
-    404 rather than 403 for someone else's row: whether an id exists is not
-    something a stranger needs to learn.
-    """
-    top_up = TopUp.objects.filter(pk=top_up_id, user=user).first()
-    if top_up is None:
-        raise ServiceError("Top-up not found", 404)
-    return top_up
-
-
-def recent_top_ups(user: User, limit: int = 10) -> list[TopUp]:
-    return list(TopUp.objects.filter(user=user)[:limit])
-
-
 def simulate_payment(user: User, top_up_id: uuid.UUID) -> TopUp:
     """Mark a top-up paid without money moving. Sandbox only.
 
@@ -318,7 +303,7 @@ def simulate_payment(user: User, top_up_id: uuid.UUID) -> TopUp:
     nothing: the mode must be `test`, the row must be the caller's, and it must
     still be pending.
     """
-    top_up = read_top_up(user, top_up_id)
+    top_up = get_top_up(user, top_up_id)
     if top_up.status != TopUpStatus.PENDING:
         raise ServiceError("That top-up is no longer payable", 409)
 

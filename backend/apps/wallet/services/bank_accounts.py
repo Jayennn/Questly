@@ -1,4 +1,4 @@
-"""Saved bank accounts: the destination a withdrawal points at.
+"""Saved bank accounts: the writes.
 
 The account is validated once, when it is saved, and the user picks one per
 withdrawal. Two consequences worth stating, because both are choices:
@@ -13,6 +13,9 @@ withdrawal. Two consequences worth stating, because both are choices:
 The name check happens here so that the expensive part of a withdrawal — the
 gateway call — never happens for a destination that could not have been accepted.
 `withdrawals.py` checks again at payout time; see `identity.py` for why both.
+
+The reads live in `apps.wallet.selectors.bank_account`, per AGENTS.md's split:
+services mutate, selectors read.
 """
 
 import uuid
@@ -25,6 +28,7 @@ from django.db import transaction as db_transaction
 from apps.users.models import User
 from apps.wallet.enums import SUPPORTED_BANKS, NameCheckedBy
 from apps.wallet.models import BankAccount
+from apps.wallet.selectors.bank_account import get_user_bank_account
 from apps.wallet.services.identity import names_match, verified_legal_name
 from config.errors import ServiceError
 
@@ -93,38 +97,6 @@ def add(user: User, data: Mapping[str, Any]) -> BankAccount:
         raise ServiceError("This bank account is already saved", 409) from exc
 
 
-def owned(user: User, account_id: Any) -> BankAccount:
-    """One saved account, scoped to its owner.
-
-    404 rather than 403 for someone else's row, for the same reason
-    `read_withdrawal` answers 404: whether an id exists is not something a
-    stranger needs to learn.
-    """
-    try:
-        parsed = uuid.UUID(str(account_id))
-    except (ValueError, AttributeError, TypeError) as exc:
-        raise ServiceError(
-            "The bank account is required",
-            400,
-            {"bank_account_id": ["must be the id of one of your saved accounts"]},
-        ) from exc
-
-    account = BankAccount.objects.filter(pk=parsed, user=user).first()
-    if account is None:
-        raise ServiceError("Bank account not found", 404)
-    return account
-
-
-def list_for_user(user: User) -> list[BankAccount]:
-    """Every saved account, newest first.
-
-    Unpaginated on purpose: a person saves a handful, and a picker that pages is
-    worse than a list that is slightly long. If it ever grows past a screen, the
-    fix is a limit here, not a page parameter a client must thread through.
-    """
-    return list(BankAccount.objects.filter(user=user))
-
-
 def delete(user: User, account_id: Any) -> uuid.UUID:
     """Remove a saved account, returning the id that was removed.
 
@@ -135,7 +107,7 @@ def delete(user: User, account_id: Any) -> uuid.UUID:
     Returns the id rather than the instance because Django clears the primary key
     on delete, and a caller handed the instance would read `account.id` as `None`.
     """
-    account = owned(user, account_id)
+    account = get_user_bank_account(user, account_id)
     deleted_id = account.id
     account.delete()
     return deleted_id
