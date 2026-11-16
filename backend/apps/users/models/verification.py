@@ -72,6 +72,10 @@ class VerificationSubmission(models.Model):
     )
     legal_name = models.CharField(max_length=150)
     id_number = models.CharField(max_length=32)
+    # The date of birth printed on the card. Nullable rather than defaulted: a
+    # submission made before this field existed has no answer, and inventing one
+    # would put a false fact in front of a reviewer.
+    birth_date = models.DateField(null=True, blank=True)
 
     # `ktp` is the only value this build accepts, and the field exists because the
     # contract's E-05 takes `document_type` and rejects anything else with its own

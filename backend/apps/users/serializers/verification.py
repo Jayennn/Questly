@@ -6,6 +6,8 @@ returns the identity number back — a reviewer reads it to compare against the
 document, and nothing else needs to echo a national ID.
 """
 
+from datetime import date
+
 from django.utils import timezone
 from rest_framework import serializers
 
@@ -42,6 +44,23 @@ class VerificationSubmitSerializer(serializers.Serializer):
         },
         help_text="16-digit national identity number (NIK).",
     )
+    birth_date = serializers.DateField(
+        required=False,
+        allow_null=True,
+        help_text="Date of birth as printed on the identity document (YYYY-MM-DD).",
+    )
+
+    def validate_birth_date(self, value: date | None) -> date | None:
+        # Refused in the future or before the format existed: a reviewer cannot
+        # compare either against a card, and accepting one would store a value
+        # that is wrong in a way nobody notices until a withdrawal is blocked.
+        if value is None:
+            return None
+        if value > timezone.localdate():
+            raise serializers.ValidationError("must be in the past")
+        if value < date(1900, 1, 1):
+            raise serializers.ValidationError("must be after 1900-01-01")
+        return value
 
     def validate_document_type(self, value: str) -> str:
         if value != "ktp":
@@ -69,6 +88,7 @@ class VerificationSubmissionSerializer(serializers.ModelSerializer):
             "id",
             "legal_name",
             "id_number",
+            "birth_date",
             "document_type",
             "document_state",
             "status",
@@ -111,6 +131,7 @@ class VerificationReviewSerializer(serializers.ModelSerializer):
             "current_verification_status",
             "legal_name",
             "id_number",
+            "birth_date",
             "document_type",
             "document_state",
             "status",

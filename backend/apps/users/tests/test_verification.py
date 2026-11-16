@@ -7,6 +7,7 @@ keeping access.
 """
 
 import json
+from datetime import date, timedelta
 from io import StringIO
 from itertools import count
 from typing import Any, cast
@@ -15,7 +16,8 @@ from django.contrib.auth.hashers import make_password
 from django.core.management import call_command
 from django.core.management.base import CommandError
 from django.http import HttpResponse
-from django.test import override_settings
+from django.test import TestCase, override_settings
+from django.utils import timezone
 from rest_framework.test import APIClient
 
 from apps.users.enums import (
@@ -25,6 +27,7 @@ from apps.users.enums import (
     VerificationStatus,
 )
 from apps.users.models import User, VerificationSubmission
+from apps.users.serializers.verification import VerificationSubmitSerializer
 from config.errors import ErrorCode
 from config.testing import ThrottleIsolatedTestCase
 from config.testing_storage import TEST_BUCKET, TEST_REGION, private_bucket
@@ -250,6 +253,145 @@ class SubmissionTests(VerificationApiMixin):
             self.submit()
 
         self.assertEqual(self.get("/api/v1/users/me/verification/").status_code, 200)
+
+
+class BirthDateTests(VerificationApiMixin):
+    """The date of birth printed on the e-KTP.
+
+    It is stored because a reviewer compares the typed details against the card,
+    and the withdrawal rule later needs a legal identity to match. It is refused
+    when it cannot be a real date: a value nobody can check against a card is
+    worse than an absent one, because the absence is visible and the wrong value
+    is not.
+
+    These go through the endpoint rather than the serializer, because the two
+    things that can break independently are the multipart parsing and the
+    service's passthrough — the serializer alone passing proves neither.
+    """
+
+    def test_a_birth_date_is_stored_and_returned(self) -> None:
+        response = self.submit(birth_date="1990-02-28")
+
+        self.assertEqual(response.status_code, 201)
+        submission = VerificationSubmission.objects.get(user=self.user)
+        self.assertEqual(submission.birth_date, date(1990, 2, 28))
+
+        # And the owner reads back what they sent, as a plain ISO date.
+        data = self.body(self.get("/api/v1/users/me/verification/"))["data"]
+        self.assertEqual(data["birth_date"], "1990-02-28")
+
+    def test_a_leap_day_is_accepted(self) -> None:
+        response = self.submit(birth_date="1992-02-29")
+
+        self.assertEqual(response.status_code, 201)
+        self.assertEqual(
+            VerificationSubmission.objects.get(user=self.user).birth_date,
+            date(1992, 2, 29),
+        )
+
+    def test_a_leap_day_that_does_not_exist_is_refused(self) -> None:
+        """1991 was not a leap year, so there is no 29 February to print."""
+        response = self.submit(birth_date="1991-02-29")
+
+        self.assertEqual(response.status_code, 400)
+        self.assertEqual(
+            self.body(response)["error"]["code"],
+            ErrorCode.VERIFICATION_SUBMISSION_INVALID,
+        )
+        self.assertEqual(VerificationSubmission.objects.count(), 0)
+
+    def test_a_future_birth_date_is_refused(self) -> None:
+        tomorrow = (timezone.localdate() + timedelta(days=1)).isoformat()
+
+        response = self.submit(birth_date=tomorrow)
+
+        self.assertEqual(response.status_code, 400)
+        self.assertEqual(
+            self.body(response)["error"]["code"],
+            ErrorCode.VERIFICATION_SUBMISSION_INVALID,
+        )
+        self.assertEqual(VerificationSubmission.objects.count(), 0)
+
+    def test_a_birth_date_before_nineteen_hundred_is_refused(self) -> None:
+        """No e-KTP holder predates 1900; such a value is a typo, not a person."""
+        response = self.submit(birth_date="1899-12-31")
+
+        self.assertEqual(response.status_code, 400)
+        self.assertEqual(
+            self.body(response)["error"]["code"],
+            ErrorCode.VERIFICATION_SUBMISSION_INVALID,
+        )
+
+        # The boundary itself is accepted, so the rule is "before 1900" and not
+        # "1900 or earlier" — an off-by-one here would refuse a 126-year-old.
+        self.assertEqual(self.submit(birth_date="1900-01-01").status_code, 201)
+
+    def test_a_malformed_birth_date_is_refused(self) -> None:
+        for bad in ("28-02-1990", "1990/02/28", "not-a-date"):
+            with self.subTest(birth_date=bad):
+                response = self.submit(birth_date=bad)
+                self.assertEqual(response.status_code, 400)
+                self.assertEqual(
+                    self.body(response)["error"]["code"],
+                    ErrorCode.VERIFICATION_SUBMISSION_INVALID,
+                )
+
+        self.assertEqual(VerificationSubmission.objects.count(), 0)
+
+    def test_the_birth_date_is_optional(self) -> None:
+        """A client that does not collect it still submits successfully.
+
+        This is what keeps the field backward compatible: the mobile form always
+        sends one, but an older client that never heard of it must not start
+        failing, and a submission made before the column existed has no answer to
+        invent.
+        """
+        response = self.submit()
+
+        self.assertEqual(response.status_code, 201)
+        stored = VerificationSubmission.objects.get(user=self.user)
+        self.assertIsNone(stored.birth_date)
+        data = self.body(self.get("/api/v1/users/me/verification/"))["data"]
+        self.assertIsNone(data["birth_date"])
+
+
+class BirthDateSerializerTests(TestCase):
+    """The one case multipart cannot express: an explicit `null`.
+
+    Django's multipart encoder raises on a `None` value, and a JSON body cannot
+    carry the document, so no request this endpoint accepts can send
+    `birth_date: null`. The serializer still has to allow it, because
+    `allow_null` is what makes "no answer" a legal state rather than a validation
+    error — and a future client that posts JSON without a file would hit exactly
+    that path.
+    """
+
+    def submit_data(self, **overrides: Any) -> dict[str, Any]:
+        data: dict[str, Any] = {
+            "document_type": "ktp",
+            "legal_name": "Budi Santoso",
+            "id_number": "3201234567890123",
+        }
+        data.update(overrides)
+        return data
+
+    def test_an_explicit_null_is_accepted(self) -> None:
+        serializer = VerificationSubmitSerializer(
+            data=self.submit_data(birth_date=None)
+        )
+
+        self.assertTrue(serializer.is_valid(), serializer.errors)
+        # `validated_data` is `dict | empty` to django-stubs; the service casts it
+        # the same way, so the test does too rather than asserting through Any.
+        validated = cast(dict[str, Any], serializer.validated_data)
+        self.assertIsNone(validated["birth_date"])
+
+    def test_an_omitted_field_is_accepted(self) -> None:
+        serializer = VerificationSubmitSerializer(data=self.submit_data())
+
+        self.assertTrue(serializer.is_valid(), serializer.errors)
+        validated = cast(dict[str, Any], serializer.validated_data)
+        self.assertNotIn("birth_date", validated)
 
 
 class QueueTests(VerificationApiMixin):

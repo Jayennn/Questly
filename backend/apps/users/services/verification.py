@@ -98,6 +98,7 @@ def submit(user: User, data: Mapping[str, Any]) -> VerificationSubmission:
                 user=user,
                 legal_name=cleaned["legal_name"],
                 id_number=cleaned["id_number"],
+                birth_date=cleaned.get("birth_date"),
                 document_type=cleaned["document_type"],
                 object_key=key,
             )
@@ -400,6 +401,15 @@ def retention_policy() -> dict[str, Any]:
     `retention_until`, because UU 27/2022 Pasal 21 requires the retention period
     to be stated and Pasal 43 requires deletion once the data is no longer needed
     — "keep it forever" satisfies neither.
+
+    `metadata_retained` is the contract's list of **lifecycle fields** — what
+    happened to the submission — not an inventory of every column that survives
+    `purge_expired_documents`. The identifying values (`legal_name`, `id_number`,
+    `birth_date`) are absent by design: the row keeps them after the image is
+    deleted, but naming one of the three here while the other two stay unnamed
+    would describe the retained data less accurately than the shorter list does.
+    Disclosing them is a contract decision for E-06 and E-08, not something to
+    bolt on when a column is added.
     """
     return {
         "decision_status": "locked",

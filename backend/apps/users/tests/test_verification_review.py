@@ -293,6 +293,23 @@ class RetentionPolicyTests(StorageBackedTestCase):
             ],
         )
 
+    def test_identifying_fields_are_not_listed_as_retained_metadata(self) -> None:
+        """The list names the decision record, not the identity data.
+
+        `metadata_retained` is the contract's list of lifecycle fields a client
+        may describe as kept. It excludes the identifying values — the legal
+        name, the national ID number, and the date of birth added with the
+        submission form — even though the row keeps all three after the image is
+        purged. Adding one of them alone would name a single identity field while
+        hiding the two more sensitive ones, which describes the retained data
+        worse than the shorter list does.
+        """
+        retained = retention_policy()["metadata_retained"]
+
+        for identifying in ("legal_name", "id_number", "birth_date"):
+            with self.subTest(field=identifying):
+                self.assertNotIn(identifying, retained)
+
 
 class StaleSubmissionTests(StorageBackedTestCase):
     def setUp(self) -> None:
@@ -426,6 +443,24 @@ class ClaimEndpointTests(VerificationApiMixin):
         self.assertIn("X-Amz-Signature", data["document_url"])
         self.assertIsNotNone(data["document_url_expires_at"])
         self.assertIsNone(data["document_url_note"])
+
+    def test_the_reviewer_sees_the_date_of_birth(self) -> None:
+        """The reviewer is the one who compares the typed date to the card.
+
+        A field stored but never shown to the reviewer would be data collected
+        for no purpose — and this is the read where it has to appear.
+        """
+        applicant = make_user()
+        self.authenticate(applicant)
+        submission_id = self.body(self.submit(birth_date="1990-02-28"))["data"]["id"]
+
+        self.authenticate(self.admin)
+        self.post(f"/api/v1/admin/verifications/{submission_id}/claim/")
+        data = self.body(self.get(f"/api/v1/admin/verifications/{submission_id}/"))[
+            "data"
+        ]
+
+        self.assertEqual(data["birth_date"], "1990-02-28")
 
     def test_issuing_a_document_url_is_audited(self) -> None:
         # The fact is recorded, the URL never is: a signed URL is a bearer token
