@@ -14,7 +14,11 @@ import { SafeAreaView } from "react-native-safe-area-context";
 import { Button } from "@/components/ui/button";
 import { colors, Fonts } from "@/constants/theme";
 import { describeError } from "@/lib/api";
-import { ACCOUNT_LABELS, VERIFICATION_LABELS } from "@/lib/format";
+import {
+  ACCOUNT_LABELS,
+  VERIFICATION_LABELS,
+  formatDate,
+} from "@/lib/format";
 import { useGamification, useMe } from "@/lib/queries";
 import { useSession } from "@/lib/session-provider";
 
@@ -269,19 +273,6 @@ function Fact({ label, value }: { label: string; value: string }) {
       </Text>
     </View>
   );
-}
-
-/** The API sends ISO 8601 with a Z; show a plain date, not a timestamp. */
-function formatDate(iso: string): string {
-  const date = new Date(iso);
-  if (Number.isNaN(date.getTime())) {
-    return iso;
-  }
-  return date.toLocaleDateString(undefined, {
-    year: "numeric",
-    month: "short",
-    day: "numeric",
-  });
 }
 
 const styles = StyleSheet.create({
