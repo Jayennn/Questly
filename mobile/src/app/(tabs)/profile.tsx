@@ -1,29 +1,64 @@
 import { Ionicons } from "@expo/vector-icons";
-import { ActivityIndicator, Pressable, ScrollView, StyleSheet, Text, View } from "react-native";
+import { router } from "expo-router";
+import {
+  ActivityIndicator,
+  Pressable,
+  RefreshControl,
+  ScrollView,
+  StyleSheet,
+  Text,
+  View,
+} from "react-native";
 import { SafeAreaView } from "react-native-safe-area-context";
 
 import { Button } from "@/components/ui/button";
-import { colors, Fonts, radius } from "@/constants/theme";
+import { colors, Fonts } from "@/constants/theme";
 import { describeError } from "@/lib/api";
 import { ACCOUNT_LABELS, VERIFICATION_LABELS } from "@/lib/format";
-import { useMe } from "@/lib/queries";
+import { useGamification, useMe } from "@/lib/queries";
 import { useSession } from "@/lib/session-provider";
-import type { User } from "@/lib/types";
 
 /**
- * The caller's own profile, read from the API.
+ * The caller's own profile.
  *
- * Every field shown here comes from `GET /api/v1/users/me/`; nothing is a
- * placeholder. That is deliberate — this screen is the proof that the session,
- * the token refresh, and the error envelope all work end to end.
+ * Two sources on purpose: `users/me` owns identity (name, phone, standing), while
+ * `gamification/me` owns XP, level and badges, recomputed from the caller's
+ * quests on every read. Rendering a level from the user row beside a badge from
+ * the other would let one screen show two versions of the same fact.
+ *
+ * The design draws a role line under the name ("Quest Giver"). The API has no
+ * such field — an account is never only one of the two, and `role` is the
+ * administrative `user`/`admin` — so the line shows the Trust Score instead: the
+ * one standing the platform actually computes about a person.
  */
 export default function ProfileScreen() {
   const { signOut } = useSession();
-  const { data: user, isPending, error, refetch, isRefetching } = useMe();
+  const me = useMe();
+  const standing = useGamification();
+
+  const user = me.data;
+  const isPending = me.isPending || standing.isPending;
+  const error = me.error ?? standing.error;
+  const isRefreshing = me.isRefetching || standing.isRefetching;
+
+  const refresh = () => {
+    void me.refetch();
+    void standing.refetch();
+  };
 
   return (
     <SafeAreaView style={styles.container} edges={["top"]}>
-      <ScrollView contentContainerStyle={styles.content}>
+      <ScrollView
+        contentContainerStyle={styles.content}
+        showsVerticalScrollIndicator={false}
+        refreshControl={
+          <RefreshControl
+            refreshing={isRefreshing}
+            onRefresh={refresh}
+            tintColor={colors.primary}
+          />
+        }
+      >
         <Text style={styles.title}>Profile</Text>
 
         {isPending ? <ActivityIndicator color={colors.primary} /> : null}
@@ -31,47 +66,130 @@ export default function ProfileScreen() {
         {error ? (
           <View style={styles.errorCard}>
             <Text style={styles.errorText}>{describeError(error)}</Text>
-            <Button text="Try again" variant="outline" onPress={() => void refetch()} />
+            <Button text="Try again" variant="outline" onPress={refresh} />
           </View>
         ) : null}
 
         {user ? (
           <>
-            <View style={styles.card}>
-              <View style={styles.identity}>
+            <View style={styles.hero}>
+              <View style={styles.avatarContainer}>
                 <View style={styles.avatar}>
                   <Text style={styles.avatarText}>
                     {user.username.slice(0, 1).toUpperCase()}
                   </Text>
                 </View>
-                <View style={styles.identityText}>
-                  <Text style={styles.name} numberOfLines={1}>
-                    {user.username}
-                  </Text>
-                  <Text style={styles.email} numberOfLines={1}>
-                    {user.email}
+                <View style={styles.levelBadge}>
+                  <Text style={styles.levelBadgeText}>
+                    Lv.{standing.data?.level ?? user.level}
                   </Text>
                 </View>
               </View>
 
-              <View style={styles.badges}>
-                <StatusBadge
-                  label={VERIFICATION_LABELS[user.verification_status]}
-                  tone={user.verification_status === "verified" ? "good" : "muted"}
-                />
-                <StatusBadge
-                  label={ACCOUNT_LABELS[user.account_status]}
-                  tone={user.account_status === "active" ? "good" : "bad"}
-                />
+              <View style={styles.identity}>
+                <Text style={styles.name} numberOfLines={1}>
+                  {user.username}
+                </Text>
+                <Text style={styles.email} numberOfLines={1}>
+                  {user.email}
+                </Text>
+                {/*
+                  The Trust Score is the platform's own verdict on an account,
+                  which is what the design's role line is doing — naming who
+                  somebody is to other users. It is a decimal string, so it is
+                  printed as one rather than parsed into a float.
+                */}
+                <View style={styles.standingRow}>
+                  <Ionicons name="star-outline" size={14} color={colors.primary} />
+                  <Text style={styles.standingText}>
+                    Trust {user.trust_score}
+                  </Text>
+                </View>
               </View>
             </View>
 
-            <View style={styles.card}>
-              <Row label="Level" value={String(user.level)} />
-              <Row label="Experience" value={String(user.experience)} />
-              <Row label="Trust score" value={user.trust_score} />
-              <Row label="Phone" value={user.phone_number} />
-              <Row label="Member since" value={formatDate(user.created_at)} />
+            {/*
+              Hidden while the read is in flight or has failed. Rendering the
+              section empty in either case would state "no achievements" on the
+              strength of a response the screen never got — and an empty state
+              that is really a failed request is the one thing a user cannot tell
+              apart from a genuine one.
+            */}
+            {standing.isPending || standing.error ? null : (
+              <View style={styles.section}>
+                <Text style={styles.sectionTitle}>Achievements</Text>
+
+                {standing.data && standing.data.badges.length > 0 ? (
+                  <View style={styles.badgeGrid}>
+                    {standing.data.badges.map((badge) => (
+                      <View key={badge} style={[styles.badge, styles.badgeEarned]}>
+                        <Ionicons
+                          name="checkmark-circle-outline"
+                          size={14}
+                          color="#ffffff"
+                        />
+                        <Text style={[styles.badgeText, styles.badgeTextEarned]}>
+                          {badge}
+                        </Text>
+                      </View>
+                    ))}
+                  </View>
+                ) : (
+                  /*
+                    No badge catalogue exists yet — the API answers `badges: []`
+                    rather than inventing awards, so the section states what is
+                    actually true instead of drawing locked pills for criteria
+                    nobody has defined.
+                  */
+                  <Text style={styles.emptyNote}>
+                    No achievements yet. Complete your first quest to earn one.
+                  </Text>
+                )}
+              </View>
+            )}
+
+            <View style={styles.section}>
+              <Text style={styles.sectionTitle}>Account navigation</Text>
+
+              {/*
+                A real destination now, so the chevron is back: the row promises
+                the screen it opens.
+              */}
+              <NavRow
+                icon="id-card-outline"
+                title="Identity Verification"
+                subtitle={VERIFICATION_LABELS[user.verification_status]}
+                onPress={() => router.push("/verification")}
+              />
+              <NavRow
+                icon="receipt-outline"
+                title="Transaction History"
+                subtitle="Your transaction details"
+                onPress={() => router.push("/statement")}
+              />
+              <NavRow
+                icon="business-outline"
+                title="Withdrawal Bank Account"
+                subtitle="Your withdrawal bank account details"
+                onPress={() => router.push("/withdraw")}
+              />
+            </View>
+
+            <View style={styles.facts}>
+              <Fact label="Account" value={ACCOUNT_LABELS[user.account_status]} />
+              <Fact label="Phone" value={user.phone_number} />
+              {/*
+                An em dash, not a zero: a count the screen never received is
+                unknown, and "0 quests completed" is a claim about the account
+                that a failed read has no standing to make.
+              */}
+              <Fact
+                label="Quests completed"
+                value={
+                  standing.data ? String(standing.data.completed_quests) : "—"
+                }
+              />
+              <Fact label="Member since" value={formatDate(user.created_at)} />
             </View>
 
             {user.verification_status !== "verified" ? (
@@ -81,12 +199,12 @@ export default function ProfileScreen() {
               </Text>
             ) : null}
 
-            <Button
-              text={isRefetching ? "Refreshing…" : "Refresh"}
-              variant="outline"
-              onPress={() => void refetch()}
-            />
-            <Pressable style={styles.signOut} onPress={() => void signOut()}>
+            <Pressable
+              style={styles.signOut}
+              onPress={() => void signOut()}
+              accessibilityRole="button"
+              accessibilityLabel="Sign out"
+            >
               <Ionicons name="log-out-outline" size={18} color={colors.error} />
               <Text style={styles.signOutText}>Sign out</Text>
             </Pressable>
@@ -97,31 +215,58 @@ export default function ProfileScreen() {
   );
 }
 
-function Row({ label, value }: { label: string; value: string }) {
+function NavRow({
+  icon,
+  title,
+  subtitle,
+  onPress,
+}: {
+  icon: keyof typeof Ionicons.glyphMap;
+  title: string;
+  subtitle: string;
+  /** Omitted when the row is informational: no handler, no chevron. */
+  onPress?: () => void;
+}) {
+  const body = (
+    <>
+      <View style={styles.navIcon}>
+        <Ionicons name={icon} size={25} color={colors.primary} />
+      </View>
+      <View style={styles.navContent}>
+        <Text style={styles.navTitle}>{title}</Text>
+        <Text style={styles.navSubtitle} numberOfLines={1}>
+          {subtitle}
+        </Text>
+      </View>
+      {onPress ? (
+        <Ionicons name="chevron-forward" size={16} color={colors.primary} />
+      ) : null}
+    </>
+  );
+
+  if (!onPress) {
+    return <View style={styles.navRow}>{body}</View>;
+  }
+
   return (
-    <View style={styles.row}>
-      <Text style={styles.rowLabel}>{label}</Text>
-      <Text style={styles.rowValue}>{value}</Text>
-    </View>
+    <Pressable
+      style={styles.navRow}
+      onPress={onPress}
+      accessibilityRole="button"
+      accessibilityLabel={title}
+    >
+      {body}
+    </Pressable>
   );
 }
 
-function StatusBadge({
-  label,
-  tone,
-}: {
-  label: string;
-  tone: "good" | "bad" | "muted";
-}) {
-  const toneStyle =
-    tone === "good"
-      ? styles.badgeGood
-      : tone === "bad"
-        ? styles.badgeBad
-        : styles.badgeMuted;
+function Fact({ label, value }: { label: string; value: string }) {
   return (
-    <View style={[styles.badge, toneStyle]}>
-      <Text style={styles.badgeText}>{label.replace(/_/g, " ")}</Text>
+    <View style={styles.factRow}>
+      <Text style={styles.factLabel}>{label}</Text>
+      <Text style={styles.factValue} numberOfLines={1}>
+        {value}
+      </Text>
     </View>
   );
 }
@@ -141,74 +286,147 @@ function formatDate(iso: string): string {
 
 const styles = StyleSheet.create({
   container: { flex: 1, backgroundColor: colors.background },
-  content: { padding: 24, gap: 16 },
+  content: { paddingHorizontal: 16, paddingTop: 8, paddingBottom: 32, gap: 24 },
   title: {
-    fontSize: 28,
-    fontWeight: "700",
+    fontSize: 20,
+    fontWeight: "500",
     color: colors.textPrimary,
     fontFamily: Fonts?.sans,
-    letterSpacing: -0.6,
+    letterSpacing: -0.4,
   },
-  card: {
-    backgroundColor: colors.surface,
-    borderRadius: radius.md,
-    padding: 16,
-    gap: 12,
-  },
-  identity: { flexDirection: "row", alignItems: "center", gap: 12 },
+  hero: { alignItems: "center", gap: 16 },
+  avatarContainer: { width: 120, height: 120 },
   avatar: {
-    width: 52,
-    height: 52,
-    borderRadius: 26,
-    backgroundColor: colors.primary,
+    width: 120,
+    height: 120,
+    borderRadius: 60,
+    backgroundColor: colors.primaryLight,
+    borderWidth: 3,
+    borderColor: colors.primary,
     alignItems: "center",
     justifyContent: "center",
   },
   avatarText: {
-    color: "#ffffff",
-    fontSize: 22,
-    fontWeight: "700",
+    fontSize: 44,
+    fontWeight: "600",
+    color: colors.primary,
     fontFamily: Fonts?.sans,
   },
-  identityText: { flex: 1, gap: 2 },
+  // Sits on the avatar's lower edge, exactly as drawn: the badge overflows the
+  // 120px container rather than being pushed inside it.
+  levelBadge: {
+    position: "absolute",
+    bottom: -10,
+    alignSelf: "center",
+    width: 44,
+    height: 20,
+    borderRadius: 999,
+    backgroundColor: colors.primary,
+    borderWidth: 1.5,
+    borderColor: colors.primaryVariant,
+    alignItems: "center",
+    justifyContent: "center",
+  },
+  levelBadgeText: {
+    fontSize: 9,
+    fontWeight: "700",
+    color: "#ffffff",
+    fontFamily: Fonts?.sans,
+  },
+  identity: { alignItems: "center", gap: 4 },
   name: {
-    fontSize: 17,
-    fontWeight: "600",
+    fontSize: 22,
     color: colors.textPrimary,
     fontFamily: Fonts?.sans,
+    letterSpacing: -0.88,
+    textAlign: "center",
   },
   email: {
     fontSize: 13,
     color: colors.textSecondary,
     fontFamily: Fonts?.sans,
+    textAlign: "center",
   },
-  badges: { flexDirection: "row", gap: 8 },
-  badge: {
-    paddingVertical: 4,
-    paddingHorizontal: 10,
-    borderRadius: radius.pill,
+  standingRow: { flexDirection: "row", alignItems: "center", gap: 6 },
+  standingText: {
+    fontSize: 12,
+    color: colors.primary,
+    fontFamily: Fonts?.sans,
+    letterSpacing: -0.48,
   },
-  badgeGood: { backgroundColor: "#e3f8e9" },
-  badgeBad: { backgroundColor: "#ffe6e5" },
-  badgeMuted: { backgroundColor: colors.border },
-  badgeText: {
-    fontSize: 11,
-    fontWeight: "600",
+  section: { gap: 12 },
+  sectionTitle: {
+    fontSize: 16,
     color: colors.textPrimary,
     fontFamily: Fonts?.sans,
-    textTransform: "capitalize",
+    letterSpacing: -0.64,
   },
-  row: { flexDirection: "row", justifyContent: "space-between" },
-  rowLabel: {
-    fontSize: 14,
+  badgeGrid: { flexDirection: "row", flexWrap: "wrap", gap: 12 },
+  badge: {
+    flexDirection: "row",
+    alignItems: "center",
+    gap: 8,
+    paddingVertical: 10,
+    paddingHorizontal: 12,
+    borderRadius: 9999,
+  },
+  badgeEarned: { backgroundColor: colors.primary },
+  badgeText: {
+    fontSize: 11,
+    fontFamily: Fonts?.sans,
+    letterSpacing: -0.44,
+  },
+  badgeTextEarned: { color: "#ffffff" },
+  emptyNote: {
+    fontSize: 13,
+    lineHeight: 19,
+    color: colors.textTertiary,
+    fontFamily: Fonts?.sans,
+  },
+  navRow: {
+    flexDirection: "row",
+    alignItems: "center",
+    gap: 12,
+    paddingVertical: 10,
+    borderBottomWidth: 1,
+    borderBottomColor: "#e5e7ec",
+  },
+  navIcon: {
+    width: 40,
+    height: 40,
+    borderRadius: 12,
+    alignItems: "center",
+    justifyContent: "center",
+  },
+  navContent: { flex: 1, gap: 2, paddingHorizontal: 8 },
+  navTitle: {
+    fontSize: 12,
+    fontWeight: "500",
+    color: colors.textPrimary,
+    fontFamily: Fonts?.sans,
+    letterSpacing: -0.48,
+  },
+  navSubtitle: {
+    fontSize: 10,
+    lineHeight: 15,
+    color: colors.textTertiary,
+    fontFamily: Fonts?.sans,
+    letterSpacing: -0.4,
+  },
+  facts: { gap: 8 },
+  factRow: { flexDirection: "row", justifyContent: "space-between", gap: 16 },
+  factLabel: {
+    fontSize: 13,
     color: colors.textSecondary,
     fontFamily: Fonts?.sans,
   },
-  rowValue: {
-    fontSize: 14,
+  factValue: {
+    flexShrink: 1,
+    fontSize: 13,
     fontWeight: "600",
     color: colors.textPrimary,
     fontFamily: Fonts?.sans,
+    textAlign: "right",
   },
   note: {
     fontSize: 13,
@@ -219,7 +437,7 @@ const styles = StyleSheet.create({
   errorCard: {
     gap: 10,
     padding: 16,
-    borderRadius: radius.md,
+    borderRadius: 16,
     backgroundColor: "#ffe6e5",
   },
   errorText: {
