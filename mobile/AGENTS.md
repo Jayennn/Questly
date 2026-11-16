@@ -39,3 +39,431 @@ Docs: https://docs.expo.dev/eas/index.md
 - If `ios/` and `android/` directories do not exist, they are generated (Continuous Native Generation). Never create or edit them by hand — configure native behavior in `app.json` and config plugins.
 - Expo Go only includes its bundled native modules. After adding a library with native code, the app needs a development build: `npx expo run:ios|android` locally, or `eas build --profile development`.
 - Prefer recommended Expo modules over third-party libraries, and check your available skills before adding dependencies. Docs: https://docs.expo.dev/versions/latest/index.md
+
+# Mobile Architecture Guidelines
+
+## 1. Technology Stack
+
+The versions below are what `package.json` and `bun.lock` currently resolve. Treat the files as authoritative; this list is a summary, not a specification.
+
+| Concern | What is installed |
+| --- | --- |
+| Framework | Expo SDK 58 (`expo` ~58.0.23), React Native 0.88.1 |
+| Runtime | React 19.3.0 |
+| Language | TypeScript ~6.0.3, `strict: true` |
+| Routing | `expo-router` ~58.0.30, typed routes enabled |
+| Server state | `@tanstack/react-query` ^5.107 |
+| HTTP | `axios` ^1.21, wrapped once in `src/lib/api.ts` |
+| Native sheet | `@expo/ui` ~58.0.27 (`@expo/ui/community/bottom-sheet`) |
+| Forms | `react-hook-form` ^7.91 — used on `src/app/login.tsx` only |
+| Secure storage | `expo-secure-store` (tokens) |
+| Location | `expo-location` (Guild list) |
+| Media | `expo-image`, `expo-image-picker` (e-KTP capture) |
+
+Two things this project does **not** have, despite being common in Expo templates:
+
+- **No `zod`.** There is no schema-validation library. Validation is written by hand in the screen that owns the form (see `src/app/verification.tsx`), and the server re-validates everything.
+- **No test runner.** See §13.
+
+Do not introduce a library without a concrete reason, and install it with `bunx expo install` so the SDK-compatible version is chosen.
+
+---
+
+## 2. Folder Structure
+
+This is the tree as it exists today. Routes live under `src/app/`; everything else is imported through the `@/*` alias, which maps to `src/*` (`tsconfig.json`).
+
+```text
+mobile/
+├── src/
+│   ├── app/                        # Expo Router routes — every file here is a screen
+│   │   ├── _layout.tsx             # Root stack, QueryClientProvider, SessionProvider, AuthGate
+│   │   ├── (tabs)/
+│   │   │   ├── _layout.tsx         # Tab bar: Home, Explore, History, Profile
+│   │   │   ├── index.tsx           # Home: balance, running quest, nearby quests
+│   │   │   ├── explore.tsx         # Quest board
+│   │   │   ├── history.tsx         # Quest history (quests the caller published)
+│   │   │   └── profile.tsx         # Identity, standing, achievements, navigation
+│   │   ├── quest/[id].tsx          # Quest detail, presented as a transparent modal
+│   │   ├── welcome.tsx             # Signed-out landing
+│   │   ├── login.tsx               # Sign in (react-hook-form)
+│   │   ├── top-up.tsx              # QRIS top-up
+│   │   ├── withdraw.tsx            # Withdrawal, bank accounts
+│   │   ├── verification.tsx        # e-KTP verification wizard
+│   │   └── statement.tsx           # Wallet statement (ledger postings), pushed from Profile
+│   │
+│   ├── components/                 # Shared UI
+│   │   ├── ui/                     # button, input, collapsible
+│   │   ├── themed-text.tsx, themed-view.tsx
+│   │   ├── animated-icon.tsx, animated-icon.web.tsx, animated-icon.module.css
+│   │   ├── quest-card.tsx          # Domain components — see the note below
+│   │   ├── quest-detail-sheet.tsx
+│   │   ├── running-mission-card.tsx
+│   │   └── wallet-balance.tsx
+│   │
+│   ├── constants/
+│   │   └── theme.ts                # Colors, colors, radius, Fonts, Spacing; imports global.css
+│   │
+│   ├── hooks/
+│   │   ├── use-color-scheme.ts, use-color-scheme.web.ts
+│   │   └── use-theme.ts
+│   │
+│   ├── lib/                        # Infrastructure and the shared data layer
+│   │   ├── api.ts                  # The one axios instance, request(), ApiError
+│   │   ├── queries.ts              # Every TanStack Query hook, queryKeys, and mutation-body types
+│   │   ├── types.ts                # API payload shapes the server sends back
+│   │   ├── format.ts               # Label maps and display formatters
+│   │   ├── errorMessages.ts        # Backend error code -> Indonesian sentence
+│   │   ├── session.ts              # Token persistence (expo-secure-store)
+│   │   ├── session-provider.tsx    # SessionProvider / useSession
+│   │   └── location.ts             # Foreground position, with a fallback
+│   │
+│   └── global.css                  # Web font variables
+│
+├── assets/images/                  # Icons, splash, tab icons
+├── scripts/reset-project.js
+├── app.json                        # Expo config; native behaviour goes here, never in ios/ or android/
+├── eslint.config.js                # eslint-config-expo/flat
+├── tsconfig.json                   # extends expo/tsconfig.base, strict, @/* paths
+└── package.json
+```
+
+There is **no `src/features/`, `src/providers/`, `src/services/`, `src/types/`, `src/utils/` or `src/theme/`** today. Do not create them speculatively, and do not write code that imports from them.
+
+Two stale files sit in `src/app/`: `index.old` and `explore.old`. They are not routes (the extension is `.old`, not `.tsx`) and are kept only until someone confirms nothing references them.
+
+---
+
+## 3. Architectural Responsibilities
+
+### `src/app/` — Routing Layer
+
+- Contains Expo Router route files and layouts.
+- Route files should remain thin.
+- Delegate business logic and UI composition to components and hooks.
+- Do not implement HTTP calls inside route files: call a hook from `src/lib/queries.ts`.
+- Use route parameters for navigation state, not as a replacement for application state.
+- `src/app/_layout.tsx` also owns the auth gate. `AuthGate` redirects on `useSegments()` and `PUBLIC_ROUTES`; a new screen is signed-in-only unless it is added to that map.
+
+A thin route, as the quest detail route actually does it:
+
+```tsx
+import { QuestDetailSheet } from "@/components/quest-detail-sheet";
+import { router, useLocalSearchParams } from "expo-router";
+
+export default function QuestDetailRoute() {
+  const { id } = useLocalSearchParams<{ id: string }>();
+
+  const close = () => {
+    if (router.canGoBack()) {
+      router.back();
+    } else {
+      router.replace("/explore");
+    }
+  };
+
+  return <QuestDetailSheet questId={id} onClose={close} />;
+}
+```
+
+### `src/components/` — Shared Components
+
+Contains components reused across screens. `ui/` holds the primitives (`Button`, `Input`, `Collapsible`); the rest are shared presentational pieces such as `themed-text.tsx` and `animated-icon.tsx`.
+
+The domain components — `quest-card.tsx`, `quest-detail-sheet.tsx`, `running-mission-card.tsx`, `wallet-balance.tsx` — currently live here too, even though they belong to one feature each. That is a known deviation, not a pattern to copy: new domain components should sit next to the screen that uses them until a split is done deliberately.
+
+Unused files still present: `hint-row.tsx`, `app-tabs.tsx`, `app-tabs.web.tsx`, `web-badge.tsx`, `external-link.tsx`. They have no importers. Do not add importers to make them look used; delete them only with the owner's agreement.
+
+### `src/lib/` — Infrastructure and the shared data layer
+
+One module per concern, all imported through `@/lib/*`:
+
+| File | Responsibility |
+| --- | --- |
+| `api.ts` | The single axios instance, `request()`, `ApiError`, token refresh |
+| `queries.ts` | Every server-state hook, the `queryKeys` registry, and the request-body types a mutation needs |
+| `types.ts` | The payload shapes the API sends back |
+| `format.ts` | Display label maps and formatters |
+| `errorMessages.ts` | Backend error code → user-facing sentence |
+| `session.ts` | Token persistence |
+| `session-provider.tsx` | `SessionProvider` / `useSession` |
+| `location.ts` | Foreground position with a fallback |
+
+**Where a type goes.** There are two homes, and which one depends on the direction of the data:
+
+| Kind | Home | Examples |
+| --- | --- | --- |
+| A payload the server returns | `types.ts` | `Quest`, `QuestPage`, `TopUp`, `Withdrawal`, `Wallet`, `BankAccount`, `Gamification`, `VerificationSubmission`, `VerificationView`, `StatementRow`, `StatementPage`, `LedgerEventType` |
+| A body the client sends, used by one mutation | `queries.ts`, beside the hook | `ProfileUpdate`, `WithdrawalRequest`, `BankAccountRequest` |
+| A response that exists only as one mutation's return | `queries.ts`, beside the hook | `ApplyResult` (the `POST …/apply/` answer) |
+
+So `types.ts` is not "every type" — it is the payload half. A request body that only one hook sends stays with that hook, because moving it away separates the type from the endpoint that validates it and gives it a second place to drift.
+
+`session-provider.tsx` is a React provider sitting in `lib/`, which is the one place this directory holds something other than infrastructure. Do not copy that: a new provider belongs in `src/app/_layout.tsx`'s provider tree, or in its own module, and the reason for moving it should be recorded.
+
+### `src/hooks/` and `src/constants/`
+
+`hooks/` holds the theme hooks (`use-theme`, `use-color-scheme` and its `.web` variant). `constants/theme.ts` holds the colour palette, radii, fonts and spacing, and is the module that imports `global.css` — which is why it must keep being imported by anything that needs the web font variables.
+
+---
+
+## 4. Data Fetching and API Communication
+
+All HTTP communication goes through `request()` in `src/lib/api.ts`, which is built on one axios instance.
+
+**Rules:**
+
+1. Never create a second axios instance. `request()` already handles the base URL, the `/api/v1/` prefix, the auth header and the 401 refresh.
+2. Every server-state hook lives in `src/lib/queries.ts` today. Add new ones there, next to the ones for the same domain, until that file is split — see §14.
+3. Use TanStack Query for server state, and mutations for writes.
+4. Invalidate the right keys after a mutation. `queryKeys` is the registry; spell keys through it, never inline.
+5. Handle loading, error, empty, and success states explicitly.
+6. `request()` accepts an `AbortSignal` (`options.signal`), but no caller passes one yet. TanStack Query's cancellation is therefore not wired through; do not claim it is.
+7. Never treat client-side state as the authoritative source for financial or authorization decisions.
+
+The shape of a hook, as the file writes them:
+
+```ts
+export function useGamification() {
+  return useQuery({
+    queryKey: queryKeys.gamification,
+    queryFn: () => request<Gamification>("/gamification/me/"),
+    staleTime: 60_000,
+  });
+}
+```
+
+**Query keys and invalidation.** Invalidation matches by prefix, so key design matters:
+
+- `queryKeys.wallet` is `["wallet", "balance"]`, deliberately *not* `["wallet"]`. A bare `["wallet"]` would also invalidate every top-up and withdrawal query, and since each poll invalidates the balance when it sees a terminal state, that would make every poll trigger the next one, forever.
+- `queryKeys.statement` is `["wallet", "statement"]`, a separate read of the same ledger.
+- Anything that changes the ledger invalidates both, through `invalidateLedger()`. Invalidating only the balance leaves the statement showing postings the balance has already moved past.
+
+**Paths are version-relative.** Pass `"/users/me/"`, not `"/api/v1/users/me/"`. Query values go in `options.params` so axios encodes them.
+
+---
+
+## 5. State Management
+
+Separate state based on its responsibility.
+
+| State Type               | Recommended Approach       |
+| ------------------------ | -------------------------- |
+| Server state             | TanStack Query             |
+| Local component state    | `useState`, `useReducer`   |
+| Shared application state | Context API when necessary |
+| Form state               | React Hook Form (only `login.tsx` today) |
+| Navigation state         | Expo Router                |
+
+Rules:
+
+- Do not duplicate server state in Context API or component state without a specific reason.
+- Avoid creating a global state store for state that belongs to a single screen.
+- Keep derived state derived; do not store values that can be calculated from existing state.
+- Avoid prop drilling through many unrelated components; use composition or an appropriate shared provider.
+
+---
+
+## 6. TypeScript Conventions
+
+- `strict: true` is set in `tsconfig.json` and must stay on.
+- Avoid `any`. Use `unknown` when the type is genuinely unknown.
+- Types live in two places, split by direction: payloads the server returns are in `src/lib/types.ts`; a request body or single-mutation return is declared beside its hook in `src/lib/queries.ts` (`ProfileUpdate`, `WithdrawalRequest`, `BankAccountRequest`, `ApplyResult`). See §3 for the full rule.
+- Prefer discriminated unions for status-dependent data. `QuestLocation` is the model case:
+
+```ts
+export type QuestLocation =
+  | { precision: "precise"; point: Coordinate; label: string | null }
+  | { precision: "fuzzy"; center: Coordinate; radius_m: number; label: string | null };
+```
+
+  A screen that reads `location.point` without narrowing to `"precise"` is reading a field the fuzzy branch does not have.
+
+- Money is a **string** in every payload (`"25000.00"`), because the server uses `Decimal`. Never parse it into a `number` for arithmetic; format it for display and let the server do the sums.
+- Keep types aligned with the backend contract. When the backend changes a field, the type changes in the same commit.
+
+A real status union, copied from `src/lib/types.ts`:
+
+```ts
+export type QuestStatus =
+  | "open" | "applied" | "accepted" | "in_progress"
+  | "completed" | "paid" | "cancelled" | "expired";
+```
+
+`draft` is deliberately absent: it is a client-side form phase and is never persisted or returned.
+
+---
+
+## 7. Naming Conventions
+
+| Element | Convention | Example |
+| --- | --- | --- |
+| Files | kebab-case | `quest-detail-sheet.tsx`, `use-color-scheme.ts` |
+| Components (exported) | PascalCase | `export function QuestDetailSheet()` |
+| Hooks | `use` + camelCase, file kebab-case | `useQuest` in `queries.ts` |
+| Functions | camelCase | `formatRupiah()` |
+| Types | PascalCase | `VerificationView` |
+| Constants | UPPER_SNAKE_CASE | `SNAP_POINTS`, `STATEMENT_PAGE_SIZE` |
+| Route files | Expo Router conventions | `[id].tsx`, `(tabs)/index.tsx` |
+
+Prefer descriptive names over abbreviations. Boolean naming is mixed in the existing code (`settled`, `canSubmit`, `isPending`, `isRefetching`); follow whatever the surrounding module already uses rather than renaming across the codebase.
+
+---
+
+## 8. Component Guidelines
+
+- Keep components focused on a single responsibility.
+- Extract complex business logic into hooks or feature services.
+- Avoid excessively large screen components.
+- Do not create abstractions for one-off UI elements without a clear benefit.
+- Keep reusable UI components independent of business-specific API logic.
+- Use composition instead of components with excessive boolean props.
+
+A screen should primarily coordinate its UI, hooks, and navigation.
+
+---
+
+## 9. Error Handling
+
+The backend answers every refusal with this envelope (see `backend/config/responses.py`):
+
+```json
+{
+  "error": {
+    "code": "INSUFFICIENT_BALANCE",
+    "message": "Insufficient wallet balance.",
+    "details": {}
+  }
+}
+```
+
+`request()` throws an `ApiError` carrying `status`, `code` and `details`. Successes are unwrapped: `request()` returns the `data` field, not the envelope.
+
+Rules:
+
+- Branch on `code`, never on `message`. The message is prose and may be reworded.
+- `status === 0` means the request never reached a server (offline, wrong `EXPO_PUBLIC_API_URL`, dev server down). `ApiError.isUnreachable` names that case; handle it before the code map.
+- Screens render `describeError(error)`. It maps the code to a sentence from `src/lib/errorMessages.ts`; add a new code there rather than writing a message at the call site.
+- Do not silently swallow exceptions.
+- Never surface a stack trace, a raw JSON body, or a full NIK to the user.
+- Where the API contract requires `404`, the backend answers `404` rather than `403`, so the client must not treat 403 as "not found".
+
+---
+
+## 10. Security Guidelines
+
+Security-sensitive operations must be enforced by the backend.
+
+- Never store access tokens in insecure persistent storage.
+- Do not hardcode API secrets or credentials in the application.
+- Never trust client-provided wallet balances, prices, ownership, or authorization status.
+- Validate user input on both client and server.
+- Do not expose private verification documents through public URLs.
+- Handle file uploads using the backend-provided upload workflow.
+- Avoid logging access tokens, personal identification data, or sensitive financial information.
+- Treat client-side role checks as UI restrictions only, not authorization.
+
+---
+
+## 11. Financial Operations
+
+Wallet-related functionality requires additional care.
+
+For top-ups, withdrawals, and other financial operations:
+
+- The backend is the source of truth for balances and transaction status.
+- Never calculate authoritative balances on the client.
+- Prevent accidental duplicate submissions through appropriate mutation handling and backend idempotency.
+- Display transaction statuses based on backend responses.
+- Do not assume a successful payment initiation means the transaction is completed.
+- Refresh or invalidate relevant wallet queries after financial mutations.
+- Preserve transaction history and server-provided identifiers.
+
+---
+
+## 12. Performance Guidelines
+
+- Use `FlatList` or `SectionList` for potentially large collections.
+- Avoid unnecessary re-renders.
+- Use `React.memo`, `useMemo`, and `useCallback` only when profiling or clear rendering behavior justifies them.
+- Avoid fetching the same data independently across multiple components when a shared query can be reused.
+- Optimize image dimensions and caching where appropriate.
+- Keep screen transitions and interactions responsive.
+
+Do not prematurely optimize code without evidence of a performance problem.
+
+---
+
+## 13. Testing
+
+**There is no test runner in this project.** `package.json` has no `test` script, and neither `jest`, `jest-expo` nor `@testing-library/react-native` is installed. Do not write test files that nothing runs, and do not claim a change is covered by tests.
+
+What this means in practice:
+
+- Verification is `bunx tsc --noEmit`, `bunx expo lint`, and exercising the screen in a running app.
+- Pure helpers in `src/lib/format.ts` and the hand-written validation in the screens are the highest-value things to test once a runner exists, because they are where a wrong answer is silent.
+- If a runner is added, follow the versioned Expo guide rather than a remembered setup: SDK 58 requires Jest 30 and `@testing-library/react-native` v14+. Docs: https://docs.expo.dev/develop/unit-testing.md
+
+Never weaken or delete an existing check to make a change pass. There are no existing tests to weaken — which is exactly why the type checker and the linter are the gates that matter here.
+
+---
+
+## 14. Development Rules
+
+Before implementing a feature:
+
+1. Inspect the existing files and the related implementation.
+2. Read the backend view and serializer for the endpoint — the contract is there, not in a memory of it.
+3. Decide which module owns the logic: a screen, `src/lib/queries.ts`, or `src/lib/format.ts`.
+4. Reuse existing components and infrastructure.
+5. Define loading, error, empty, and success states.
+6. Consider navigation, permissions, and edge cases.
+
+When implementing changes:
+
+- Keep changes scoped to the requested task.
+- Do not refactor unrelated modules.
+- Do not introduce dependencies without justification.
+- Do not duplicate existing functionality.
+- Follow established conventions unless there is a clear reason to change them.
+
+After implementation, run the checks:
+
+```bash
+bunx tsc --noEmit
+bunx expo lint
+```
+
+Then exercise the affected screen in the app. A bundle that builds is not a screen that works.
+
+### Known outstanding issues
+
+These are true today. Fixing them is a deliberate task, not a side effect of something else.
+
+| Issue | Where |
+| --- | --- |
+| `expo lint` fails on a pre-existing error: `setState` inside an effect | `src/hooks/use-color-scheme.web.ts` |
+| Two unused-symbol lint warnings | `src/components/app-tabs.web.tsx`, `src/components/running-mission-card.tsx` |
+| Five components with no importers | `hint-row`, `app-tabs`, `app-tabs.web`, `web-badge`, `external-link` |
+| Three oversized screens (each several hundred lines) | `verification.tsx`, `withdraw.tsx`, `top-up.tsx` |
+| Every server-state hook in one file | `src/lib/queries.ts` |
+| A provider living in `lib/` | `src/lib/session-provider.tsx` |
+| Domain components in the shared folder | `quest-card`, `quest-detail-sheet`, `running-mission-card`, `wallet-balance` |
+| Quest history shows only the first page (20) of `scope=mine`, and only quests the caller published — `scope=assigned` is refused by the backend | `src/app/(tabs)/history.tsx` |
+| `quest-card.tsx` renders a fabricated default quest when given no `quest` prop | `src/components/quest-card.tsx` |
+| No test runner | — |
+| 13 packages a patch behind the SDK | `bunx expo install --check` |
+
+---
+
+## 15. General Principles
+
+1. Prefer simple, explicit implementations over unnecessary abstractions.
+2. Keep HTTP and business rules out of route files; routes compose hooks and components.
+3. Treat the backend as the source of truth for balances, permissions and state transitions.
+4. Maintain strict TypeScript discipline; a type that lies is worse than no type.
+5. Make errors explicit and predictable; branch on codes, not prose.
+6. Prioritize correctness and security over implementation speed.
+7. Avoid premature abstraction and premature optimization.
+8. Preserve existing behavior unless the task explicitly requires changing it.
+9. Do not create architectural complexity without a concrete requirement — and do not document structure that does not exist.
