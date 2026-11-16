@@ -1,7 +1,7 @@
 info:
   name: Read Withdrawal
   type: http
-  seq: 9
+  seq: 10
   tags:
     - withdrawal
 

@@ -24,12 +24,25 @@ runtime:
     - type: tests
       code: |-
         test("returns 201", function () {
+          // This call created the withdrawal. The retry branch — an identical
+          // request answered 200 with this same row — is exercised separately by
+          // `wallet/Retry Withdrawal`, because a fresh run always creates.
           expect(res.getStatus()).to.equal(201);
         });
         test("it is processing, not done", function () {
           // The bank has not answered yet; claiming success here would be a
           // number the user could spend and the ledger did not have.
           expect(res.getBody().data.status).to.equal("processing");
+        });
+        test("an unknown gateway outcome is marked, not hidden", function () {
+          // `GATEWAY_UNCONFIRMED` means the payout may exist at the gateway but
+          // we never learned its id. The row stays in flight and reconciliation
+          // resolves it by replaying the same idempotency key — so this is a
+          // 2xx with the funds reserved, not a failure.
+          const code = res.getBody().data.failure_code;
+          if (code !== null) {
+            expect(code).to.equal("GATEWAY_UNCONFIRMED");
+          }
         });
         test("the fee is charged on top and shown", function () {
           const data = res.getBody().data;
@@ -95,13 +108,31 @@ docs: |-
   on the response is provenance and becomes `null` if that account is deleted; the
   copied `bank_code`, `account_number` and `account_holder_name` are the record.
 
-  Expected: 201 with `id`, `amount`, `fee`, `total_debited`, `status`,
-  masked `account_number`.
+  **A retry does not mint a second payout.** The request is identified by
+  caller, amount and destination, and only one withdrawal with that identity may
+  be in flight at a time — enforced by a conditional unique constraint, not by a
+  read-then-insert that two concurrent requests could both pass. A repeat while
+  one is in flight answers **200** with the existing row; the first answers
+  **201**. Different amounts or destinations proceed independently.
+
+  **An unknown gateway outcome is not a failure.** If the gateway cannot be
+  reached, answers 5xx, or answers 409 `DUPLICATE_ERROR`, a payout may exist that
+  we never learned the id of. Reversing then would credit the user *and* pay the
+  bank, so the reserve is kept, the row stays `processing`, and `failure_code` is
+  `GATEWAY_UNCONFIRMED`. It is returned as a 2xx and resolved by
+  `reconcile_withdrawals`, which replays the same `reference_id` as the provider
+  idempotency key — the gateway answers with the original payout instead of
+  sending a second one. Only a definite 4xx refusal (other than a duplicate key)
+  reverses the reserve.
+
+  Expected: 201 created, or 200 when an identical withdrawal is already in
+  flight; body carries `id`, `amount`, `fee`, `total_debited`, `status`,
+  masked `account_number`, and `failure_code` (`null`, or `GATEWAY_UNCONFIRMED`).
   Errors: 400 a missing or malformed `bank_account_id`, or a bad amount; 402 the
   balance does not cover amount plus fee; 403 unverified, or the saved name no
   longer matches the identity; 404 no such saved account for this caller; 409
-  verified with no approved identity on file; 502 the gateway refused, and nothing
-  was deducted.
+  verified with no approved identity on file; 502 the gateway refused outright,
+  and nothing was deducted.
 
 settings:
   encodeUrl: true

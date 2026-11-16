@@ -20,7 +20,7 @@ file:
 bunx @usebruno/cli@latest run -r --env questly --env-var baseUrl=http://127.0.0.1:8012
 ```
 
-All 69 requests and 233 assertions pass against a clean database.
+All 76 requests and 257 tests pass against a clean database.
 
 | Request | Endpoint | Auth | Success |
 |---|---|---|---|
@@ -90,7 +90,8 @@ All 69 requests and 233 assertions pass against a clean database.
 | `wallet/Create Bank Account` | `POST /api/v1/wallet/bank-accounts/` | bearer, verified | 201 saved account |
 | `wallet/List Bank Accounts` | `GET /api/v1/wallet/bank-accounts/` | bearer | 200 saved accounts |
 | `wallet/Save Bank Account Again` | `POST /api/v1/wallet/bank-accounts/` | bearer, verified | 409 already saved |
-| `wallet/Create Withdrawal` | `POST /api/v1/wallet/withdrawals/` | bearer, verified | 201 processing withdrawal |
+| `wallet/Create Withdrawal` | `POST /api/v1/wallet/withdrawals/` | bearer, verified | 201 created |
+| `wallet/Retry Withdrawal` | `POST /api/v1/wallet/withdrawals/` | bearer, verified | 200 same row, nothing new |
 | `wallet/Read Withdrawal` | `GET /api/v1/wallet/withdrawals/{id}/` | bearer | 200 withdrawal |
 | `wallet/Simulate Withdrawal` | `POST /api/v1/wallet/withdrawals/{id}/simulate/` | bearer | 200 succeeded |
 | `wallet/Delete Bank Account` | `DELETE /api/v1/wallet/bank-accounts/{id}/` | bearer | 200 removed |
@@ -886,3 +887,41 @@ where the sandbox has no domestic payout channel, so
 `POST /api/v1/wallet/withdrawals/{id}/simulate/` (body `{"outcome": "succeed"}` or
 `"fail"`) completes the row through the same settle and reversal a callback
 uses.
+
+### A retry does not create a second payout
+
+The request is identified by caller, amount and destination, and only one
+withdrawal with that identity may be in flight at a time. A repeat answers
+**200** with the existing row; the first answers **201**. Different amounts or
+destinations proceed independently, so a solvent account may legitimately have
+two in flight.
+
+This is enforced by a conditional unique constraint
+(`withdrawal_one_in_flight_per_request`, `WHERE status = 'processing'`), not by a
+read-then-insert — that pattern races, and two concurrent retries would both see
+nothing and both insert. The gateway mints a payout per call and our idempotency
+key is the withdrawal's own id, so two rows for the same money are two real
+payouts. `wallet/Retry Withdrawal` exercises this end to end.
+
+### An unknown gateway outcome is not a failure
+
+If the gateway cannot be reached, answers 5xx, or answers 409 `DUPLICATE_ERROR`,
+a payout may exist that we never learned the id of. Reversing then would credit
+the user *and* pay the bank — unrecoverable — so instead:
+
+- the reserve is **kept** and the row stays `processing`;
+- `failure_code` is `GATEWAY_UNCONFIRMED`, and `provider_ref` still holds the
+  reference id, standing in for the payout id we never received;
+- the call answers 2xx, and the client polls the same endpoint it would poll
+  after a confirmed success.
+
+`reconcile_withdrawals` then replays the original request under the same
+`reference_id`, which is also the provider idempotency key — the gateway answers
+with the payout it already made instead of sending a second one. A dry run never
+replays, because on an unconfirmed row the replay *is* the request that would
+create the payout.
+
+Only a definite 4xx refusal (other than a duplicate key) reverses the reserve and
+answers **502** with nothing deducted. `409` is classified by its body, not its
+status: payouts use it for `DUPLICATE_ERROR`, while payment requests also use it
+for `ACCOUNT_ALREADY_LINKED`, which is not a duplicate at all.

@@ -1,0 +1,74 @@
+info:
+  name: Retry Withdrawal
+  type: http
+  seq: 9
+  tags:
+    - withdrawal
+
+http:
+  method: POST
+  url: "{{baseUrl}}/api/v1/wallet/withdrawals/"
+  auth:
+    type: bearer
+    token: "{{verifiedAccessToken}}"
+  body:
+    type: json
+    data: |-
+      {
+        "amount": 50000,
+        "bank_account_id": "{{bankAccountId}}"
+      }
+
+runtime:
+  scripts:
+    - type: tests
+      code: |-
+        test("an identical retry answers 200, not 201", function () {
+          // The first request created the withdrawal; this one repeats it
+          // byte for byte while that row is still in flight. 200 means the
+          // existing row was returned — the request was not executed twice.
+          expect(res.getStatus()).to.equal(200);
+        });
+        test("it is the same withdrawal, not a second one", function () {
+          // The id is the whole point. A second row would mean a second payout,
+          // and in this build a second reserve out of the same balance.
+          expect(res.getBody().data.id).to.equal(bru.getVar("withdrawalId"));
+        });
+        test("the balance was not debited twice", function () {
+          // One reserve for one withdrawal: the retry must not have posted
+          // another. The first request's figures are the only ones.
+          const data = res.getBody().data;
+          expect(data.amount).to.equal("50000.00");
+          expect(data.fee).to.equal("2500.00");
+          expect(Number(data.total_debited)).to.equal(52500);
+        });
+        test("it is still processing", function () {
+          expect(res.getBody().data.status).to.equal("processing");
+        });
+
+docs: |-
+  The same request as `wallet/Create Withdrawal`, sent again while that
+  withdrawal is still in flight (`POST /api/v1/wallet/withdrawals/`).
+
+  This request exists to exercise the **retry** branch end to end, which a single
+  `POST` cannot: a fresh run of `Create Withdrawal` always answers **201**, so an
+  assertion that merely allowed 200 would pass without ever taking that path.
+
+  **Why the second call must not create anything.** The gateway mints a payout per
+  call, and our idempotency key is the withdrawal's own id — so two rows for the
+  same money are two real payouts. A client that lost the first response and
+  retried is exactly this case. The request is therefore identified by caller,
+  amount and destination, and only one withdrawal with that identity may be in
+  flight; the database enforces it with a conditional unique constraint, so two
+  concurrent retries cannot both insert.
+
+  Expected: **200** with the same `id` as `Create Withdrawal`, `status`
+  `processing`, and unchanged `amount` / `fee` / `total_debited`. A **201** here
+  means the guard failed and a second withdrawal was created.
+
+settings:
+  encodeUrl: true
+  timeout: 0
+  followRedirects: true
+  maxRedirects: 5
+  forwardAuthorizationHeader: false

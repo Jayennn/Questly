@@ -1,7 +1,7 @@
 info:
   name: Withdrawal Inline Destination Refused
   type: http
-  seq: 13
+  seq: 14
   tags:
     - withdrawal
 
