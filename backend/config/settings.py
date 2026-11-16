@@ -251,8 +251,11 @@ REST_FRAMEWORK = {
     # blanket limit punishes the cheap reads that make the app feel responsive,
     # while the endpoints that cost money or reach an external service are the
     # ones that need a ceiling.
+    # `MethodScopedThrottle` extends DRF's scoped throttle with one rule: a limit
+    # may name the methods it applies to. A path can carry a cheap read and an
+    # expensive write, and only the write should spend the allowance.
     "DEFAULT_THROTTLE_CLASSES": [
-        "rest_framework.throttling.ScopedRateThrottle",
+        "config.throttling.MethodScopedThrottle",
     ],
     # The numbers are product decisions, not gateway limits. Each is read from
     # the environment with the product default below, because the right ceiling

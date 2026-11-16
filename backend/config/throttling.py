@@ -11,26 +11,67 @@ limited") and cannot be defeated by the order of the decorators beneath it.
 
 A view without a scope is not limited: `ScopedRateThrottle` allows everything when
 `throttle_scope` is absent, so the global default costs the cheap reads nothing.
+
+## Why a limit can name its methods
+
+One path can carry two operations with different costs. `GET /users/me/verification/`
+reads a status row; `POST` on the same path uploads a document and queues an
+identity review for a person. The limit exists for the second: it is 3 per day,
+and a read has no business spending it. When the limit covered both, opening the
+verification screen three times locked the account out of *reading* its own
+status for 24 hours — the screen could not even say why it was refusing.
+
+`throttled(..., methods=("POST",))` scopes the limit to the operations that cost
+something. A view whose limit names no methods is limited on all of them, which
+is the safe default: forgetting the argument over-limits a cheap read rather than
+leaving an expensive write open.
 """
 
-from collections.abc import Callable
+from collections.abc import Callable, Sequence
 from typing import Any
 
+from rest_framework.request import Request
 from rest_framework.throttling import ScopedRateThrottle
 
+
+class MethodScopedThrottle(ScopedRateThrottle):
+    """A scoped throttle that ignores the methods it was not applied to.
+
+    The method list rides on the view class beside `throttle_scope`, because that
+    is the only thing `@api_view` carries through to the throttle's `view`
+    argument.
+    """
+
+    def allow_request(self, request: Request, view: Any) -> bool:
+        methods = getattr(view, "throttle_methods", None)
+        if methods and request.method.upper() not in methods:
+            # Not an operation this limit covers: spend nothing, count nothing.
+            return True
+        return super().allow_request(request, view)
+
+
 # Exported so a view module can name the class without importing DRF directly.
-THROTTLE_CLASS = ScopedRateThrottle
+THROTTLE_CLASS = MethodScopedThrottle
 
 
-def throttled(scope: str) -> Callable[[Any], Any]:
+def throttled(
+    scope: str,
+    *,
+    methods: Sequence[str] | None = None,
+) -> Callable[[Any], Any]:
     """Apply the named rate limit to a view.
 
     Must be applied above `@api_view`, so the generated class already exists.
+
+    `methods` narrows the limit to those HTTP methods. Omit it to limit every
+    method the view serves.
     """
 
     def decorator(view: Any) -> Any:
         target = getattr(view, "cls", view)
         target.throttle_scope = scope
+        if methods is not None:
+            target.throttle_methods = {method.upper() for method in methods}
         return view
 
     return decorator

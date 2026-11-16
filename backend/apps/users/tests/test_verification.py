@@ -219,6 +219,38 @@ class SubmissionTests(VerificationApiMixin):
 
         self.assertEqual(self.submit().status_code, 401)
 
+    def test_reading_the_status_does_not_spend_the_submission_allowance(
+        self,
+    ) -> None:
+        """The ceiling is on submissions, not on looking.
+
+        Both operations share one path, and the limit used to cover the whole
+        view. Three reads — which is what a profile screen does on a few visits —
+        then locked the account out of *reading* its own verification status for
+        the rest of the day, so the screen could not even show why it refused.
+        """
+        # More reads than the 3/day ceiling, all of which must succeed.
+        for attempt in range(6):
+            with self.subTest(attempt=attempt):
+                self.assertEqual(
+                    self.get("/api/v1/users/me/verification/").status_code, 200
+                )
+
+    def test_submissions_still_hit_the_daily_ceiling(self) -> None:
+        """The other half: the limit must still bound the expensive operation."""
+        statuses = [self.submit().status_code for _ in range(4)]
+
+        # The first three are processed (and refused as duplicates); the fourth
+        # is refused by the throttle before reaching the view.
+        self.assertEqual(statuses[:3], [201, 409, 409])
+        self.assertEqual(statuses[3], 429)
+
+    def test_reading_still_works_once_the_submission_ceiling_is_spent(self) -> None:
+        for _ in range(4):
+            self.submit()
+
+        self.assertEqual(self.get("/api/v1/users/me/verification/").status_code, 200)
+
 
 class QueueTests(VerificationApiMixin):
     def test_an_ordinary_account_cannot_read_the_queue(self) -> None:

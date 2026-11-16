@@ -19,7 +19,10 @@ from config.responses import serviceErrorResponse, successResponse
 from config.throttling import throttled
 
 
-@throttled("verification")
+# Submissions only. Each one queues an identity review for a person, which is
+# what the 3/day ceiling protects; reading your own status costs nothing and must
+# stay possible while the ceiling is spent.
+@throttled("verification", methods=("POST",))
 @api_view(["GET", "POST"])
 # Multipart because the submission carries a document. DRF's default parser set
 # already includes it, but naming it here says why the endpoint accepts one form
