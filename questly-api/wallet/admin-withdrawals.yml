@@ -1,0 +1,95 @@
+info:
+  name: Admin Withdrawals
+  type: http
+  seq: 17
+  tags:
+    - withdrawal
+    - admin
+
+http:
+  method: GET
+  url: "{{baseUrl}}/api/v1/admin/withdrawals/?status="
+  auth:
+    type: bearer
+    token: "{{adminAccessToken}}"
+
+runtime:
+  scripts:
+    - type: tests
+      code: |-
+        test("returns 200", function () {
+          expect(res.getStatus()).to.equal(200);
+        });
+        test("the withdrawal from this run is in the queue", function () {
+          // `?status=` is every status, so this holds whether the payout was
+          // simulated, settled, or is still in flight.
+          const ids = res.getBody().data.results.map((row) => row.id);
+          expect(ids).to.include(bru.getVar("withdrawalId"));
+        });
+        test("the row carries the reconciliation fields", function () {
+          const row = res.getBody().data.results.find(
+            (entry) => entry.id === bru.getVar("withdrawalId"),
+          );
+          expect(row).to.have.property("age_minutes");
+          expect(row).to.have.property("ledger_transaction_id");
+          expect(row.owner).to.have.all.keys("id", "username");
+        });
+        test("no account number is returned in full", function () {
+          res.getBody().data.results.forEach((row) => {
+            expect(row.account_number).to.match(/^\*+\d{4}$/);
+          });
+        });
+        test("no provider material is returned", function () {
+          // The queue says what the gateway decided; it never carries the
+          // credential or payload that decided it.
+          res.getBody().data.results.forEach((row) => {
+            ["api_key", "secret", "signature", "callback_token", "raw"].forEach(
+              (field) => expect(row).to.not.have.property(field),
+            );
+            expect(row).to.not.have.property("state_history");
+            expect(row).to.not.have.property("reconciliation");
+          });
+        });
+
+docs: |-
+  The reconciliation queue (`GET /api/v1/admin/withdrawals/`). **Admin only.**
+
+  | Param | Default | Values |
+  |---|---|---|
+  | `status` | `processing` | any status, comma-separated; **empty** means every status |
+  | `bank_code` | — | one supported bank code |
+  | `requested_from`, `requested_to` | — | inclusive ISO 8601 bounds on `created_at` |
+  | `sort` | `requested_at` | `requested_at` (oldest first) or `-requested_at`; `id` ascending tie-break |
+  | `page`, `page_size` | 1, 20 | page-number, capped at 100 |
+
+  This request asks for `?status=` — every status — because the row it asserts on
+  may already have been simulated. `Admin Withdrawals (processing)` is the queue
+  as an operator normally opens it.
+
+  Each row: `id`, `amount`, `status`, `provider_ref`, `external_id`, `bank_code`,
+  `account_number` (masked), `account_holder_name`, `failure_code`, `created_at`,
+  `settled_at`, `age_minutes`, `ledger_transaction_id`, `owner { id, username }`.
+
+  **`processing` is not the contract's `unknown`.** It covers reserved,
+  submitted, and outcome-never-learned, and the schema does not record which.
+  `failure_code: "GATEWAY_UNCONFIRMED"` is the local signal that no payout id was
+  learned — and `external_id == provider_ref` is the same fact, since the row
+  keeps its own reference as the sentinel. That matters before a replay: on such
+  a row the replay *creates* the payout rather than asking about it.
+
+  Not implemented, and not to be expected: `state_history`, and the
+  `reconciliation` block with `attempts` / `next_attempt_at` /
+  `window_expires_at`. Nothing stores them; `reconcile_withdrawals` is stateless.
+
+  `owner.full_name` is `owner.username`: there is no display-name column, and the
+  legal name lives on the verification submission rather than on the account.
+
+  Expected: 200. Errors: 401; 403 not an admin; 400 an unknown status, bank code,
+  sort value or date.
+
+settings:
+  encodeUrl: true
+  timeout: 0
+  followRedirects: true
+  maxRedirects: 5
+  forwardAuthorizationHeader: false

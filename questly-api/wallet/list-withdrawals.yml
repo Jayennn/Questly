@@ -1,0 +1,82 @@
+info:
+  name: List Withdrawals
+  type: http
+  seq: 15
+  tags:
+    - withdrawal
+
+http:
+  method: GET
+  url: "{{baseUrl}}/api/v1/wallet/withdrawals/"
+  auth:
+    type: bearer
+    token: "{{verifiedAccessToken}}"
+
+runtime:
+  scripts:
+    - type: tests
+      code: |-
+        test("returns 200", function () {
+          expect(res.getStatus()).to.equal(200);
+        });
+        test("the page envelope is the one every listing uses", function () {
+          expect(res.getBody().data).to.have.all.keys(
+            "count",
+            "page",
+            "page_size",
+            "total_pages",
+            "results",
+          );
+        });
+        test("the withdrawal from this run is in it", function () {
+          const ids = res.getBody().data.results.map((row) => row.id);
+          expect(ids).to.include(bru.getVar("withdrawalId"));
+        });
+        test("no account number is returned in full", function () {
+          // Same masking as the detail read: a listing that carried whole
+          // account numbers would be a scrape target in one request.
+          res.getBody().data.results.forEach((row) => {
+            expect(row.account_number).to.match(/^\*+\d{4}$/);
+          });
+        });
+        test("no state history and no reconciliation block", function () {
+          // Neither is stored, so neither is reported. A client that saw the
+          // keys would be entitled to read them.
+          res.getBody().data.results.forEach((row) => {
+            expect(row).to.not.have.property("state_history");
+            expect(row).to.not.have.property("reconciliation");
+          });
+        });
+
+docs: |-
+  The caller's withdrawals (`GET /api/v1/wallet/withdrawals/`). Authenticated.
+
+  | Param | Values |
+  |---|---|
+  | `status` | `processing` \| `succeeded` \| `failed` \| `reversed`, comma-separated; absent means all |
+  | `page` | 1-based, default 1 |
+  | `page_size` | default 20, capped at 100 |
+
+  Newest first, ordered by `created_at` descending with `id` as the tie-break, so
+  paging cannot show a row twice or skip one.
+
+  Scoped to the caller **in the queryset**, not in the serializer: `count` counts
+  only their rows. Someone else's withdrawal is not in the collection at all.
+
+  Rows are the shape `Read Withdrawal` returns. No `state_history` and no
+  `reconciliation` metadata — this build records neither, and a synthesised
+  history would claim to know when the gateway answered.
+
+  Reading is **not** rate limited; requesting a payout is (10/hour). A client that
+  polls this list would otherwise spend the payout budget and be locked out of
+  seeing its own money.
+
+  Expected: 200. Errors: 401; 400 an unknown status; 404 `PAGE_OUT_OF_RANGE` for
+  a page past the end.
+
+settings:
+  encodeUrl: true
+  timeout: 0
+  followRedirects: true
+  maxRedirects: 5
+  forwardAuthorizationHeader: false

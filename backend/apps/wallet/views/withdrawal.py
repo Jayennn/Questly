@@ -14,7 +14,7 @@ from rest_framework.permissions import AllowAny, IsAuthenticated
 from rest_framework.request import Request
 from rest_framework.response import Response
 
-from apps.wallet import services
+from apps.wallet import selectors, services
 from apps.wallet.selectors import get_withdrawal
 from apps.wallet.serializers import withdrawal_payload
 from apps.wallet.services import xendit
@@ -23,14 +23,15 @@ from config.responses import errorResponse, serviceErrorResponse, successRespons
 from config.throttling import throttled
 
 
-@throttled("withdrawal")
-@api_view(["POST"])
+@throttled("withdrawal", methods=("POST",))
+@api_view(["GET", "POST"])
 @permission_classes([IsAuthenticated])
-def create_withdrawal(request: Request) -> Response:
-    """Send money to a saved bank account.
+def withdrawals(request: Request) -> Response:
+    """The caller's withdrawals: list them, or request one.
 
-    Reserves the funds and asks the gateway, in that order: a payout requested
-    before the money was committed would let the same rupiah be spent twice.
+    `POST` sends money to a saved bank account. It reserves the funds and asks
+    the gateway, in that order: a payout requested before the money was committed
+    would let the same rupiah be spent twice.
 
     The body is `amount` plus `bank_account_id` — never an inline destination. A
     destination the user saved, and had checked once, cannot be mistyped in a
@@ -41,7 +42,36 @@ def create_withdrawal(request: Request) -> Response:
     already in flight and is being returned instead. The second case is a retry:
     the client never learned whether its first request worked, and answering with
     the row it already has is what stops a second payout being requested.
+
+    `GET` is the same collection, newest first, scoped to the caller in the
+    queryset. It carries no `state_history` and no reconciliation metadata: this
+    build records neither, and a synthesised history would be a claim about when
+    the gateway answered that nothing stored can support.
+
+    The rate limit covers `POST` only. Requesting a payout calls the gateway and
+    costs money; reading the list is a query a client makes every time the screen
+    opens, and spending a 10-per-hour budget on it would lock a user out of
+    seeing their own money.
     """
+    if request.method == "GET":
+        try:
+            page = selectors.list_withdrawals(
+                request.user, cast(dict[str, Any], request.query_params)
+            )
+        except ServiceError as exc:
+            return serviceErrorResponse(exc)
+
+        return successResponse(
+            message="Withdrawals retrieved successfully",
+            data={
+                "count": page.count,
+                "page": page.page,
+                "page_size": page.page_size,
+                "total_pages": page.total_pages,
+                "results": [withdrawal_payload(row) for row in page.results],
+            },
+        )
+
     try:
         withdrawal, created = services.request_withdrawal(
             request.user, cast(dict[str, Any], request.data)

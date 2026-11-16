@@ -1,0 +1,55 @@
+info:
+  name: Admin Withdrawals (processing)
+  type: http
+  seq: 18
+  tags:
+    - withdrawal
+    - admin
+
+http:
+  method: GET
+  url: "{{baseUrl}}/api/v1/admin/withdrawals/"
+  auth:
+    type: bearer
+    token: "{{adminAccessToken}}"
+
+runtime:
+  scripts:
+    - type: tests
+      code: |-
+        test("returns 200", function () {
+          expect(res.getStatus()).to.equal(200);
+        });
+        test("the queue defaults to unresolved rows", function () {
+          // Terminal rows are history; the queue is the work list.
+          res.getBody().data.results.forEach((row) => {
+            expect(row.status).to.equal("processing");
+          });
+        });
+        test("it is ordered oldest first", function () {
+          const created = res.getBody().data.results.map((row) =>
+            Date.parse(row.created_at),
+          );
+          const sorted = [...created].sort((a, b) => a - b);
+          expect(created).to.deep.equal(sorted);
+        });
+
+docs: |-
+  The queue as an operator normally opens it (`GET /api/v1/admin/withdrawals/`),
+  with no `status` parameter. **Admin only.**
+
+  Defaults to `processing`, the only non-terminal status this build has. Ordered
+  **oldest first** — a queue sorted newest-first is one where a steady stream of
+  new payouts means the stuck one is never reached.
+
+  This is a superset of the contract's `unknown`, not a synonym for it. See
+  `Admin Withdrawals` for the field list and for what is deliberately absent.
+
+  Expected: 200. Errors: 401; 403 not an admin.
+
+settings:
+  encodeUrl: true
+  timeout: 0
+  followRedirects: true
+  maxRedirects: 5
+  forwardAuthorizationHeader: false

@@ -21,13 +21,24 @@ and is a primitive the services share, not a client-facing read.
 
 from .bank_account import get_user_bank_account, get_user_bank_accounts
 from .topup import get_recent_top_ups, get_top_up
-from .withdrawal import get_recent_withdrawals, get_withdrawal
+from .withdrawal import (
+    AdminWithdrawalPage,
+    AdminWithdrawalRow,
+    WithdrawalPage,
+    get_withdrawal,
+    list_withdrawals,
+    list_withdrawals_for_admin,
+)
 
 __all__ = [
+    "AdminWithdrawalPage",
+    "AdminWithdrawalRow",
+    "WithdrawalPage",
     "get_recent_top_ups",
-    "get_recent_withdrawals",
     "get_top_up",
     "get_user_bank_account",
     "get_user_bank_accounts",
     "get_withdrawal",
+    "list_withdrawals",
+    "list_withdrawals_for_admin",
 ]

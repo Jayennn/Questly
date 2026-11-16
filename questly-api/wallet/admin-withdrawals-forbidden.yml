@@ -1,0 +1,44 @@
+info:
+  name: Admin Withdrawals (forbidden)
+  type: http
+  seq: 19
+  tags:
+    - withdrawal
+    - admin
+
+http:
+  method: GET
+  url: "{{baseUrl}}/api/v1/admin/withdrawals/"
+  auth:
+    type: bearer
+    token: "{{verifiedAccessToken}}"
+
+runtime:
+  scripts:
+    - type: tests
+      code: |-
+        test("an ordinary account is refused", function () {
+          // The queue names who was paid and how much. It is not merely
+          // undocumented; it is closed.
+          expect(res.getStatus()).to.equal(403);
+        });
+        test("the refusal is the standard envelope", function () {
+          expect(res.getBody().error.code).to.equal("PERMISSION_DENIED");
+        });
+
+docs: |-
+  The queue, refused (`GET /api/v1/admin/withdrawals/`).
+
+  Run as the verified, non-admin account. **403 is the expected answer.**
+
+  The code is `PERMISSION_DENIED` rather than the design contract's
+  `FORBIDDEN_ROLE`: this build's catalogue is closed and has one code for "this
+  principal may not do this", which keeps a client from branching on two names
+  for one condition.
+
+settings:
+  encodeUrl: true
+  timeout: 0
+  followRedirects: true
+  maxRedirects: 5
+  forwardAuthorizationHeader: false

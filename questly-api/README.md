@@ -710,14 +710,19 @@ what this build actually does, so the differences are listed rather than hidden:
 | `GET /quests/{id}/ratings` on an unpaid quest | Not specified | `200` with an empty `results` and a `null` window; nothing can have been rated, and the endpoint's documented errors are only 401, 403 and 404 |
 | Ban side effects | Also revokes every session (`sessions_revoked`) | `sessions_revoked: 0`, because there is no session table: authentication refuses a non-active account on every request, so a live token stops working immediately |
 | Sanctioning yourself | Not specified | `409`; the self-lift guard exists because imposing and lifting are separate decisions, and one Admin must not be able to lock out the others |
+| Withdrawal status | `requested`/`reserved`/`submitted`/`settled`/`failed`/`unknown` | `processing`/`succeeded`/`failed`/`reversed`. `processing` conflates reserved, submitted and unknown; `unknown` is not a value any row holds |
+| Withdrawal read fields | `provider_reference`, `failure_reason`, `requested_at`, `state_history`, `reconciliation` | `provider_ref`, `failure_code`, `created_at`; no `state_history` and no `reconciliation`, because neither is stored |
+| Withdrawal listing pagination | Cursor (`cursor`, `limit`), `400 INVALID_CURSOR` | Page numbers (`page`, `page_size`); a page past the end is `404 PAGE_OUT_OF_RANGE` |
+| Admin refusal | `403 FORBIDDEN_ROLE` | `403 PERMISSION_DENIED`, from the closed catalogue |
+| Admin withdrawal detail | `E-66` is `POST …/{id}/reconcile` | No admin withdrawal detail and no reconcile route; `manage.py reconcile_withdrawals` is the only path that resolves a payout |
 
 ## Coverage
 
 **Present:** identity verification (`E-05`, `E-06`, and the review queue and
-decisions behind them), wallet and ledger (`E-14`…`E-19`), top-up and payout
-gateways with reconciliation, quests and applications (`E-22`…`E-29`), start,
-complete and confirm (`E-31`, `E-36`), ratings (`E-37`, `E-38`), and the
-gamification reads (`E-52`, `E-53`).
+decisions behind them), wallet and ledger (`E-14`…`E-19`), the withdrawal queue
+(`E-65`), top-up and payout gateways with reconciliation, quests and applications
+(`E-22`…`E-29`), start, complete and confirm (`E-31`, `E-36`), ratings (`E-37`,
+`E-38`), and the gamification reads (`E-52`, `E-53`).
 
 Adventurer cancel after approval (`E-30`) and the assignment timeout (T13) are
 also present, with `manage.py expire_assignments` driving the timeout.
@@ -736,8 +741,8 @@ claim. `manage.py purge_orphan_objects` cleans the residue.
 `E-35` — the storage exists now, but quest evidence also needs image moderation,
 which does not), location updates (`E-32`, `E-33`), chat and message deletion
 (`E-39`, `E-40`, `E-46`, `E-67`), notifications (`E-47`…`E-51`), escrow read
-(`E-21`), withdrawal list (`E-19`), and withdrawal reconciliation reads (`E-65`,
-`E-66`).
+(`E-21`), and withdrawal reconciliation (`E-66` — a `POST` that moves money, not a
+read).
 
 Rate limiting **is** implemented, per scope, and overridable through
 `DJANGO_THROTTLE_*`; the earlier entry here said otherwise.
@@ -925,3 +930,95 @@ Only a definite 4xx refusal (other than a duplicate key) reverses the reserve an
 answers **502** with nothing deducted. `409` is classified by its body, not its
 status: payouts use it for `DUPLICATE_ERROR`, while payment requests also use it
 for `ACCOUNT_ALREADY_LINKED`, which is not a duplicate at all.
+
+### Reading them: E-19 and E-65
+
+Two read endpoints, both read-only. Neither calls the gateway, posts to the
+ledger, or touches a balance.
+
+| Endpoint | Contract | Who |
+|---|---|---|
+| `GET /api/v1/wallet/withdrawals/` | `E-19` | the owner |
+| `GET /api/v1/admin/withdrawals/` | `E-65` | Admin |
+
+**`E-66` is not implemented.** The contract makes it
+`POST /api/admin/withdrawals/{id}/reconcile` — a money movement that requires
+provider evidence and posts `withdrawal_settle` or `withdrawal_reversal`. The only
+path that resolves a payout today is `manage.py reconcile_withdrawals`, which
+reads the gateway rather than a human's decision. There is also no
+`GET /api/v1/admin/withdrawals/{id}/`: the contract defines no such endpoint, so
+none was invented.
+
+#### E-19 — the caller's own
+
+| Param | Values |
+|---|---|
+| `status` | `processing` \| `succeeded` \| `failed` \| `reversed`, comma-separated; absent means all |
+| `page` | 1-based, default 1 |
+| `page_size` | default 20, capped at 100 |
+
+Rows are the shape `GET /api/v1/wallet/withdrawals/{id}/` returns. Newest first,
+ordered by `created_at` descending with `id` as the tie-break, so paging cannot
+repeat or skip a row.
+
+The ownership filter is on the **queryset**, not in the serializer. That is not
+cosmetic: a page built from every row and filtered afterwards would still have
+counted the others, and `count` would disclose how many payouts other people have.
+Removing the filter makes the isolation test fail with `2 != 1`.
+
+Reading is **not** rate limited. The `withdrawal` scope (10/hour) covers `POST`
+only — a client polling this list would otherwise spend the payout budget and be
+locked out of seeing its own money.
+
+#### E-65 — the reconciliation queue
+
+| Param | Default | Values |
+|---|---|---|
+| `status` | `processing` | any model status, comma-separated; **empty** (`?status=`) means every status |
+| `bank_code` | — | one of the supported bank codes |
+| `requested_from`, `requested_to` | — | inclusive ISO 8601 bounds on `created_at` |
+| `sort` | `requested_at` | `requested_at` (oldest first) or `-requested_at`; `id` ascending tie-break |
+| `page`, `page_size` | 1, 20 | page-number, capped at 100 |
+
+Each row: `id`, `amount`, `status`, `provider_ref`, `external_id`, `bank_code`,
+`account_number` (masked to the last four), `account_holder_name`,
+`failure_code`, `created_at`, `settled_at`, `age_minutes`,
+`ledger_transaction_id`, `owner { id, username }`. The allowlist is asserted by a
+test, so a field added later has to be a decision.
+
+**`processing` is not the contract's `unknown`.** It covers reserved, submitted,
+and outcome-never-learned, and this schema does not record which of the three a
+row is in. Defaulting to it puts the unresolved rows first, which is the queue's
+purpose, without claiming the three are one state.
+
+**`external_id == provider_ref` means no payout id was ever learned** — the create
+call timed out or answered ambiguously, so the row keeps its own reference as the
+sentinel. That is the fact an operator needs before replaying: on such a row the
+replay is the request that would *create* the payout. `failure_code:
+"GATEWAY_UNCONFIRMED"` says the same thing, and `reconcile_withdrawals --dry-run`
+refuses to replay either.
+
+Deliberately absent: the full account number, any raw gateway payload, signature
+or credential. The queue says what the gateway decided; it never carries the
+material that decided it. `fee` and `total_debited` are also absent — the bank
+paid `amount`, and the fee is the platform's own commission.
+
+#### What the contract asks for, and what this build can answer
+
+| Field | State |
+|---|---|
+| `id`, `amount`, `status`, `account_number` (masked), `settled_at` | **implemented** |
+| `provider_ref` (contract: `provider_reference`) | **implemented**, under this build's name |
+| `created_at` (contract: `requested_at`) | **implemented**, under this build's name |
+| `failure_code` (contract: `failure_reason`) | **implemented** as a free string, not the contract's closed enum |
+| `age_minutes` (E-65) | **implemented**, derived from `created_at`, clamped at 0 |
+| `ledger_transaction_id` (E-65) | **implemented**, resolved in one query through `withdrawal_reserve:<id>` |
+| `owner.id` (E-65) | **implemented** |
+| `owner.full_name` (E-65) | **derivable, not implemented** — there is no display-name column; the legal name lives on the verification submission, not on the account |
+| `state_history` | **cannot be represented** — no transition table. The audit log carries reserved/settled/failed but no `submitted`, and its actor is a `User`, not the contract's `user`/`gateway`/`admin`/`system` |
+| `reconciliation.{attempts, next_attempt_at, open_since}` | **cannot be represented** — no columns; `reconcile_withdrawals` is stateless |
+| `reconciliation.window_expires_at` | **cannot be represented** — no `RECONCILIATION_MAX_AGE_HOURS` setting |
+| cursor pagination (`cursor`, `limit`, `INVALID_CURSOR`) | **not implemented** — page numbers, as every listing here; a page past the end is `404 PAGE_OUT_OF_RANGE` |
+
+A synthesised `state_history` would be worse than its absence: it would claim to
+know when the gateway answered, and nothing stored can support that claim.

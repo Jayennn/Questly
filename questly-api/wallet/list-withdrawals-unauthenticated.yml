@@ -1,0 +1,37 @@
+info:
+  name: List Withdrawals (unauthenticated)
+  type: http
+  seq: 16
+  tags:
+    - withdrawal
+
+http:
+  method: GET
+  url: "{{baseUrl}}/api/v1/wallet/withdrawals/"
+  auth:
+    type: none
+
+runtime:
+  scripts:
+    - type: tests
+      code: |-
+        test("an anonymous caller is refused", function () {
+          expect(res.getStatus()).to.equal(401);
+        });
+        test("the refusal is the standard envelope", function () {
+          expect(res.getBody().error.code).to.equal("AUTHENTICATION_REQUIRED");
+        });
+
+docs: |-
+  The same collection, with no credentials (`GET /api/v1/wallet/withdrawals/`).
+
+  **401 is the expected answer.** The listing is a financial record of one
+  person's payouts; there is no public view of it and no filter that makes it
+  public.
+
+settings:
+  encodeUrl: true
+  timeout: 0
+  followRedirects: true
+  maxRedirects: 5
+  forwardAuthorizationHeader: false

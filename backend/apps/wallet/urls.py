@@ -32,11 +32,13 @@ urlpatterns = [
         views.bank_account_detail,
         name="wallet-bank-account-detail",
     ),
-    # Withdrawals
+    # Withdrawals. One path for the collection: `GET` lists the caller's, `POST`
+    # requests a payout. The retry a client makes after losing the first response
+    # has to land on the same address as the list it polls afterwards.
     path(
         "wallet/withdrawals/",
-        views.create_withdrawal,
-        name="wallet-withdrawal-create",
+        views.withdrawals,
+        name="wallet-withdrawals",
     ),
     path(
         "wallet/withdrawals/webhook/",
@@ -52,5 +54,14 @@ urlpatterns = [
         "wallet/withdrawals/<uuid:withdrawal_id>/simulate/",
         views.simulate_withdrawal,
         name="wallet-withdrawal-simulate",
+    ),
+    # Admin reads. Mounted beside the other admin surfaces, which live in their
+    # own apps; the path is what keeps them unambiguous. Read-only: resolving an
+    # unknown payout is a money movement with an evidence requirement, and no
+    # route here performs one.
+    path(
+        "admin/withdrawals/",
+        views.admin_withdrawals,
+        name="admin-withdrawals",
     ),
 ]
