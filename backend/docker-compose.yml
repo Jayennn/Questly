@@ -22,12 +22,27 @@ services:
   # Private object storage for identity documents. S3-compatible, so the backend
   # talks to it through the same client a deployment uses against real S3 — the
   # only difference is the endpoint.
+  #
+  # **Why not `minio/minio`.** That image is no longer published on Docker Hub,
+  # and `quay.io/minio/minio` answers 401 for anonymous pulls, so the obvious
+  # reference fails at `docker compose up` with "pull access denied". Chainguard's
+  # build of the same binary is the one that pulls, and it is the same server: the
+  # `--version` output is MinIO's own.
+  #
+  # The tag is `latest` because that is the only channel Chainguard's free tier
+  # publishes. Pinning a digest here would pin the platform as well (the manifest
+  # is per-architecture), which breaks the moment someone runs this on arm64.
   minio:
-    image: minio/minio:latest
+    image: chainguard/minio:latest
     container_name: questly-minio
     restart: unless-stopped
     command: server /data --console-address ":9001"
     environment:
+      # Local development only. These defaults are published in .env.example and
+      # in this file, so they are not secrets — they exist so `docker compose up`
+      # works with no setup. The container publishes 9000/9001 on the host, so
+      # this stack is not something to run on a shared machine; a deployment uses
+      # real S3 with a scoped IAM principal and never starts this service.
       MINIO_ROOT_USER: ${MINIO_ROOT_USER:-questly}
       MINIO_ROOT_PASSWORD: ${MINIO_ROOT_PASSWORD:-questly-secret}
     ports:
@@ -36,28 +51,56 @@ services:
     volumes:
       - miniodata:/data
     healthcheck:
+      # The image carries no `mc`, `curl`, `wget` or even `grep`, so `mc ready
+      # local` cannot run here and neither can the obvious `| grep 200`. This asks
+      # MinIO's own liveness endpoint over a bash TCP socket and matches the
+      # status line with `case`, which — like `read` — is a shell builtin and
+      # therefore present in any image.
+      #
+      # HTTP/1.1 with a Host header, because MinIO answers a bare HTTP/1.0 request
+      # with 400, which would read as "unhealthy" forever.
       test:
         - CMD-SHELL
-        - mc ready local || exit 1
+        - >-
+          exec 3<>/dev/tcp/127.0.0.1/9000 &&
+          printf 'GET /minio/health/live HTTP/1.1\r\nHost: localhost\r\nConnection: close\r\n\r\n' >&3 &&
+          read -r status <&3 &&
+          case "$$status" in *200*) exit 0;; *) exit 1;; esac
       interval: 5s
       timeout: 5s
       retries: 12
 
   # Creates the bucket once, then exits. A bucket that does not exist makes every
-  # upload answer 503, and "run this curl by hand" is a setup step that gets
-  # forgotten.
+  # upload answer 503, and "run this by hand" is a setup step that gets forgotten.
+  #
+  # `aws` rather than `mc` because `minio/mc` is unpublished too, and the AWS CLI
+  # is the client the deployment would use against real S3 anyway.
   minio-init:
-    image: minio/mc:latest
+    image: amazon/aws-cli:latest
     depends_on:
       minio:
         condition: service_healthy
-    entrypoint: >
-      /bin/sh -c "
-      mc alias set local http://minio:9000 ${MINIO_ROOT_USER:-questly} ${MINIO_ROOT_PASSWORD:-questly-secret} &&
-      mc mb --ignore-existing local/${KTP_BUCKET_NAME:-questly-ktp} &&
-      mc anonymous set none local/${KTP_BUCKET_NAME:-questly-ktp}
-      "
+    environment:
+      AWS_ACCESS_KEY_ID: ${MINIO_ROOT_USER:-questly}
+      AWS_SECRET_ACCESS_KEY: ${MINIO_ROOT_PASSWORD:-questly-secret}
+      AWS_DEFAULT_REGION: ${AWS_S3_REGION_NAME:-us-east-1}
+      BUCKET: ${KTP_BUCKET_NAME:-questly-ktp}
+      ENDPOINT: http://minio:9000
+    entrypoint: /bin/sh
+    command:
+      - -c
+      - |
+        # Idempotent: `create-bucket` answers BucketAlreadyOwnedByYou on a second
+        # run, so the head check decides. No policy is attached, and MinIO
+        # creates buckets private — an identity document must never be reachable
+        # without a signature.
+        aws --endpoint-url "$$ENDPOINT" s3api head-bucket --bucket "$$BUCKET" 2>/dev/null ||
+          aws --endpoint-url "$$ENDPOINT" s3api create-bucket --bucket "$$BUCKET"
+        aws --endpoint-url "$$ENDPOINT" s3api head-bucket --bucket "$$BUCKET"
 
 volumes:
   pgdata:
+  # Pinned rather than project-prefixed: MinIO has been started by hand on some
+  # machines, and a rename here would silently point the API at an empty bucket.
   miniodata:
+    name: questly-miniodata
