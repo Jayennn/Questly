@@ -1,12 +1,24 @@
-import { useMutation, useQuery, useQueryClient } from "@tanstack/react-query";
+import {
+  useInfiniteQuery,
+  useMutation,
+  useQuery,
+  useQueryClient,
+  type QueryClient,
+} from "@tanstack/react-query";
 
 import { request } from "./api";
 import type {
   BankAccount,
   BankAccountList,
+  Gamification,
+  Quest,
   QuestPage,
+  StatementPage,
   TopUp,
   User,
+  VerificationSubmission,
+  VerificationSubmit,
+  VerificationView,
   Wallet,
   Withdrawal,
 } from "./types";
@@ -25,12 +37,19 @@ export const queryKeys = {
   // since each poll invalidates the balance when it sees a terminal state, that
   // would make every poll trigger the next one, forever.
   wallet: ["wallet", "balance"] as const,
+  // Its own key rather than a bare `["wallet"]` for the reason above: the
+  // statement is a separate read that must not be pulled by the balance's
+  // invalidations unless the ledger actually changed.
+  statement: ["wallet", "statement"] as const,
   topUp: (id: string) => ["wallet", "top-ups", id] as const,
   bankAccounts: ["wallet", "bank-accounts"] as const,
   withdrawal: (id: string) => ["wallet", "withdrawals", id] as const,
   myQuests: ["quests", "mine"] as const,
+  quest: (id: string) => ["quests", "detail", id] as const,
   guild: (latitude: number, longitude: number) =>
     ["quests", "guild", latitude, longitude] as const,
+  gamification: ["gamification", "me"] as const,
+  verification: ["users", "me", "verification"] as const,
 };
 
 export function useMe() {
@@ -76,6 +95,136 @@ export function useGuild(position: { latitude: number; longitude: number } | nul
   });
 }
 
+/**
+ * One quest as this viewer may see it.
+ *
+ * A separate query from the Guild because the detail endpoint is the only one
+ * that carries the caller's own application, and because it needs no position —
+ * so a screen opened from a link still has something to show.
+ */
+export function useQuest(id: string | undefined) {
+  return useQuery({
+    queryKey: queryKeys.quest(id ?? ""),
+    queryFn: () => request<Quest>(`/quests/${id}/`),
+    enabled: Boolean(id),
+    // Short, because the row moves through its lifecycle while the screen is
+    // open and a stale status would offer an action the server has retired.
+    staleTime: 15_000,
+  });
+}
+
+/** What `POST /quests/<id>/apply/` answers: the application, plus the quest it changed. */
+export interface ApplyResult {
+  application: { id: string; status: string; applied_at: string };
+  quest: {
+    id: string;
+    status: string;
+    my_role: string;
+    application_count: number;
+  };
+}
+
+/**
+ * Apply to a quest.
+ *
+ * No optimistic update: whether this caller may apply at all — level, own quest,
+ * verification, an application already live — is decided by the server, and an
+ * "Applied" badge that a rejection then contradicts is worse than the latency.
+ */
+export function useApplyToQuest() {
+  const queryClient = useQueryClient();
+
+  return useMutation({
+    mutationFn: ({ id, message }: { id: string; message?: string }) =>
+      request<ApplyResult>(`/quests/${id}/apply/`, {
+        method: "POST",
+        body: { message: message ?? "" },
+      }),
+    onSuccess: (_result, { id }) => {
+      // Every quest list carries this quest's status and the viewer's role in
+      // it, so the prefix is invalidated rather than one key.
+      void queryClient.invalidateQueries({ queryKey: queryKeys.quest(id) });
+      void queryClient.invalidateQueries({ queryKey: ["quests"] });
+    },
+  });
+}
+
+/**
+ * XP, level, Trust Score and badges, recomputed by the server on every read.
+ *
+ * Separate from `useMe()` because the user row's `level` is a cached column
+ * while this is arithmetic over the caller's quests; showing the cached one next
+ * to a badge derived from this would let the two disagree.
+ */
+export function useGamification() {
+  return useQuery({
+    queryKey: queryKeys.gamification,
+    queryFn: () => request<Gamification>("/gamification/me/"),
+    staleTime: 60_000,
+  });
+}
+
+/**
+ * The caller's latest verification request, or `null` when they never sent one.
+ *
+ * `null` is a real answer here, not an empty object: the endpoint returns it for
+ * an account with no submission, and the screen's "Not started" state is exactly
+ * that absence.
+ */
+export function useVerification() {
+  return useQuery({
+    queryKey: queryKeys.verification,
+    queryFn: () => request<VerificationView | null>("/users/me/verification/"),
+    // A decision is made by an administrator in another process, so a fresh read
+    // on focus is what tells the user their standing changed.
+    staleTime: 15_000,
+  });
+}
+
+/**
+ * Send an identity document for review.
+ *
+ * Multipart because the document is bytes: base64 in a JSON body would inflate
+ * it by a third and hold the whole image in memory as a string. The server
+ * re-encodes the image, so the declared content type is a hint rather than the
+ * thing it trusts.
+ */
+export function useSubmitVerification() {
+  const queryClient = useQueryClient();
+
+  return useMutation({
+    mutationFn: ({ legal_name, id_number, birth_date, document }: VerificationSubmit) => {
+      const form = new FormData();
+      form.append("document_type", "ktp");
+      form.append("legal_name", legal_name);
+      form.append("id_number", id_number);
+      form.append("birth_date", birth_date);
+      // Web hands over a real `File`; a device has only a URI, which React
+      // Native's FormData understands and the browser's does not.
+      if (document.file) {
+        form.append("file", document.file);
+      } else {
+        form.append("file", {
+          uri: document.uri,
+          name: document.name,
+          type: document.type,
+        } as unknown as Blob);
+      }
+
+      return request<VerificationSubmission>("/users/me/verification/", {
+        method: "POST",
+        body: form,
+      });
+    },
+    onSuccess: () => {
+      // The account's standing moved to `pending_review`, so both the submission
+      // and the user row are stale.
+      void queryClient.invalidateQueries({ queryKey: queryKeys.verification });
+      void queryClient.invalidateQueries({ queryKey: queryKeys.me });
+    },
+  });
+}
+
 export interface ProfileUpdate {
   username?: string;
   phone_number?: string;
@@ -105,6 +254,47 @@ export function useWallet() {
   return useQuery({
     queryKey: queryKeys.wallet,
     queryFn: () => request<Wallet>("/wallet/"),
+    staleTime: 15_000,
+  });
+}
+
+/** How many postings one page of the statement holds. */
+const STATEMENT_PAGE_SIZE = 20;
+
+/**
+ * Mark the balance and the statement stale together.
+ *
+ * They are two readings of one ledger. Invalidating only the balance leaves the
+ * statement showing postings the balance has already moved past, which reads as
+ * a bug to anyone reconciling the two on screen.
+ */
+function invalidateLedger(queryClient: QueryClient): void {
+  void queryClient.invalidateQueries({ queryKey: queryKeys.wallet });
+  void queryClient.invalidateQueries({ queryKey: queryKeys.statement });
+}
+
+/**
+ * The ledger behind the balance, newest first, a page at a time.
+ *
+ * Paged rather than fetched whole because an active account accumulates one row
+ * per posting and never deletes them. `balance_after` on each row is computed by
+ * replaying the ledger server-side, so the newest row's figure is the same number
+ * `useWallet()` reports — which is what lets a reader reconcile the list by eye.
+ */
+export function useStatement() {
+  return useInfiniteQuery({
+    queryKey: queryKeys.statement,
+    queryFn: ({ pageParam }) =>
+      request<StatementPage>("/wallet/transactions/", {
+        params: { page: pageParam, page_size: STATEMENT_PAGE_SIZE },
+      }),
+    initialPageParam: 1,
+    // The server answers 404 for a page past the end, so the guard is the count
+    // it already returned rather than an optimistic "try one more".
+    getNextPageParam: (last) => {
+      const seen = last.page * last.page_size;
+      return seen < last.count ? last.page + 1 : undefined;
+    },
     staleTime: 15_000,
   });
 }
@@ -143,7 +333,7 @@ export function useTopUpStatus(id: string | null) {
       const topUp = await request<TopUp>(`/wallet/top-ups/${id}/`);
       if (topUp.status === "paid") {
         // The balance changed on the server; the cached one is now wrong.
-        void queryClient.invalidateQueries({ queryKey: queryKeys.wallet });
+        invalidateLedger(queryClient);
       }
       return topUp;
     },
@@ -164,11 +354,22 @@ export function useTopUpStatus(id: string | null) {
  * without this the demo loop never reaches `paid`. The backend refuses this
  * outside test mode, and answers 404 rather than 403 so the route is not
  * discoverable by probing.
+ *
+ * The ledger is invalidated here rather than left to `useTopUpStatus`: the
+ * simulation settles inside the request (the backend polls the gateway and posts
+ * the credit before answering), and the screen holds the returned `paid` row, so
+ * the poll is disabled the moment this resolves. Relying on it would leave the
+ * balance and the statement showing the pre-top-up ledger.
  */
 export function useSimulateTopUp() {
+  const queryClient = useQueryClient();
+
   return useMutation({
     mutationFn: (id: string) =>
       request<TopUp>(`/wallet/top-ups/${id}/simulate/`, { method: "POST" }),
+    onSuccess: () => {
+      invalidateLedger(queryClient);
+    },
   });
 }
 
@@ -266,7 +467,9 @@ export function useCreateWithdrawal() {
         body,
       }),
     onSuccess: () => {
-      void queryClient.invalidateQueries({ queryKey: queryKeys.wallet });
+      // The reserve posting is already in the ledger, so the statement is stale
+      // for the same reason the balance is.
+      invalidateLedger(queryClient);
     },
   });
 }
@@ -289,7 +492,7 @@ export function useWithdrawalStatus(id: string | null) {
       );
       if (withdrawal.status !== "processing") {
         // The reversal or settle posting changed the balance.
-        void queryClient.invalidateQueries({ queryKey: queryKeys.wallet });
+        invalidateLedger(queryClient);
       }
       return withdrawal;
     },
@@ -328,7 +531,7 @@ export function useSimulateWithdrawal() {
       // row it holds is terminal — so the balance refresh has to happen here
       // rather than in the poll.
       queryClient.setQueryData(queryKeys.withdrawal(withdrawal.id), withdrawal);
-      void queryClient.invalidateQueries({ queryKey: queryKeys.wallet });
+      invalidateLedger(queryClient);
     },
   });
 }

@@ -34,7 +34,15 @@
         }
       ],
       "expo-image",
-      "expo-secure-store"
+      "expo-secure-store",
+      [
+        "expo-image-picker",
+        {
+          "photosPermission": "Questly perlu akses galeri untuk memilih foto e-KTP kamu.",
+          "cameraPermission": "Questly perlu akses kamera untuk memotret e-KTP kamu.",
+          "microphonePermission": false
+        }
+      ]
     ],
     "experiments": {
       "typedRoutes": true,

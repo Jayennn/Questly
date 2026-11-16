@@ -243,3 +243,128 @@ export interface BankAccount {
 export interface BankAccountList {
   results: BankAccount[];
 }
+
+/**
+ * The caller's own standing, from `GET /gamification/me/`.
+ *
+ * Recomputed server-side on every read, so these numbers can never disagree with
+ * the quests and ratings they are derived from — which is why the screen reads
+ * this rather than caching a level from the login response.
+ */
+export interface Gamification {
+  xp: number;
+  level: number;
+  /** Two decimals, as a string, like every other score the API prints. */
+  trust_score: string;
+  /** Quests that reached `paid`: the only thing that awards XP. */
+  completed_quests: number;
+  /**
+   * Awards earned. Empty until a badge catalogue exists — the backend says so
+   * explicitly rather than returning a placeholder, so an empty list here is the
+   * truth and not a loading failure.
+   */
+  badges: string[];
+}
+
+/** Fate of one verification attempt. Distinct from the account's standing. */
+export type VerificationDecision = "pending" | "approved" | "rejected" | "expired";
+
+/**
+ * The caller's latest verification request, from `users/me/verification/`.
+ *
+ * This is the row itself, which is exactly what `POST users/me/verification/`
+ * answers. The GET branch returns it wrapped in `VerificationView` with the two
+ * facts a screen needs to explain the state — those are added by the read, not
+ * by the write, so a caller that needs them re-reads.
+ *
+ * `id_number` is masked by the server to the last four digits: the owner needs to
+ * recognise which number they submitted, and a full NIK in a response is a value
+ * that ends up in a screenshot.
+ */
+export interface VerificationSubmission {
+  id: string;
+  legal_name: string;
+  /** Masked, e.g. `************1234`. */
+  id_number: string;
+  /** `YYYY-MM-DD`, or null on a submission made before the field existed. */
+  birth_date: string | null;
+  document_type: string;
+  document_state: string;
+  status: VerificationDecision;
+  rejection_reason: string | null;
+  name_matches_document: boolean | null;
+  retention_until: string | null;
+  submitted_at: string;
+  reviewed_at: string | null;
+  reviewed_by: string | null;
+}
+
+/**
+ * A submission plus the two facts a client needs to explain the state.
+ *
+ * `retention` is the policy the identity image is kept under. It is rendered
+ * because UU 27/2022 requires the retention period to be stated to the person
+ * whose document is held.
+ */
+export interface VerificationView extends VerificationSubmission {
+  verification_status: VerificationStatus;
+  account_status: AccountStatus;
+  retention: {
+    decision_status: string;
+    policy: string;
+    retention_years: number;
+    pending_max_age_hours: number;
+    presigned_url_ttl_seconds: number;
+    metadata_retained: string[];
+  };
+}
+
+/** What `POST users/me/verification/` accepts, as multipart form data. */
+export interface VerificationSubmit {
+  legal_name: string;
+  /** Exactly 16 digits, as printed on the e-KTP. */
+  id_number: string;
+  /** `YYYY-MM-DD`, as printed on the e-KTP. */
+  birth_date: string;
+  /** A local file URI, or a `File` on web. */
+  document: { uri: string; name: string; type: string; file?: File };
+}
+
+/**
+ * One posting in the caller's ledger, from `GET /wallet/transactions/`.
+ *
+ * Amounts are strings because they are `Decimal` on the server and a `float` here
+ * would round money. `signed_amount` already carries the direction, so a screen
+ * must not apply the sign a second time.
+ */
+export interface StatementRow {
+  /** Monotonic per account; the statement's tie-breaker and its range. */
+  seq: number;
+  transaction_id: string;
+  event_type: LedgerEventType;
+  direction: "debit" | "credit";
+  amount: string;
+  signed_amount: string;
+  /** The balance once this posting was applied, so a reader can reconcile by eye. */
+  balance_after: string;
+  created_at: string;
+}
+
+/** One business event per ledger transaction. */
+export type LedgerEventType =
+  | "top_up"
+  | "escrow_hold"
+  | "escrow_release"
+  | "commission"
+  | "escrow_refund"
+  | "withdrawal_reserve"
+  | "withdrawal_settle"
+  | "withdrawal_reversal";
+
+/** One page of the statement, newest first. */
+export interface StatementPage {
+  count: number;
+  page: number;
+  page_size: number;
+  results: StatementRow[];
+}

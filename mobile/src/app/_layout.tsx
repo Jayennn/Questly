@@ -55,6 +55,22 @@ export default function RootLayout() {
           <Stack.Screen name="login" />
           <Stack.Screen name="top-up" />
           <Stack.Screen name="withdraw" />
+          <Stack.Screen name="verification" />
+          {/*
+            The wallet statement. A pushed screen rather than a tab: the tab bar
+            is the quest board, and money that moved is reached from the profile's
+            Transaction History row.
+          */}
+          <Stack.Screen name="statement" />
+          {/*
+            The quest sheet is a transparent modal: the screen that opened it
+            stays visible behind the scrim, which is what makes it read as a
+            drawer over the map rather than a page of its own.
+          */}
+          <Stack.Screen
+            name="quest/[id]"
+            options={{ presentation: "transparentModal", animation: "fade" }}
+          />
         </Stack>
       </SessionProvider>
     </QueryClientProvider>

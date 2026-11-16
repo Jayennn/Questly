@@ -1,6 +1,8 @@
 import type {
   AccountStatus,
+  LedgerEventType,
   QuestCategory,
+  QuestLocation,
   QuestStatus,
   VerificationStatus,
 } from "./types";
@@ -60,6 +62,72 @@ export const ACCOUNT_LABELS: Record<AccountStatus, string> = {
   suspended: "Suspended",
   banned: "Banned",
 };
+
+/**
+ * A ledger posting, as a person reads a bank statement.
+ *
+ * One label per `EventType`. The hold and the release are separate postings
+ * because they are separate movements: naming both "Escrow" would make a
+ * statement that shows the same money twice look like a duplicate.
+ */
+export const EVENT_TYPE_LABELS: Record<LedgerEventType, string> = {
+  top_up: "Top up",
+  escrow_hold: "Held for a quest",
+  escrow_release: "Escrow released",
+  commission: "Platform commission",
+  escrow_refund: "Escrow refunded",
+  withdrawal_reserve: "Withdrawal requested",
+  withdrawal_settle: "Withdrawal paid",
+  withdrawal_reversal: "Withdrawal returned",
+};
+
+/** A ledger amount with its sign, already in rupiah: "-25000.00" -> "-Rp 25.000". */
+export function formatSignedRupiah(amount: string): string {
+  const value = Number(amount);
+  if (Number.isNaN(value)) {
+    return amount;
+  }
+  const magnitude = Math.abs(value).toLocaleString("id-ID");
+  return value < 0 ? `-Rp ${magnitude}` : `+Rp ${magnitude}`;
+}
+
+/**
+ * Where a quest is, as far as the viewer is allowed to know.
+ *
+ * `label` is always null in this build: the payload sets it to null in both the
+ * precise and the fuzzy branch, and nothing writes a neighbourhood name. A
+ * fallback word like "Nearby" would therefore name a place the response never
+ * gave — and would do it for the Quest Giver, whose payload carries the exact
+ * point. What is printed instead is what actually arrived: the coordinates when
+ * the server sent them, or the coarsened area and its radius when it did not. A
+ * `label`, if one is ever added, wins over both.
+ */
+export function formatLocation(location: QuestLocation): string {
+  if (location.label) {
+    return location.label;
+  }
+  if (location.precision === "precise") {
+    // Five decimals is about a metre: enough to find the door, short enough to
+    // read. The API sends strings, so they are parsed only to round them.
+    const latitude = Number(location.point.latitude).toFixed(5);
+    const longitude = Number(location.point.longitude).toFixed(5);
+    return `${latitude}, ${longitude}`;
+  }
+  return `Approximate area, within ${location.radius_m} m`;
+}
+
+/** A calendar day, as a history list reads it: "21 Oct 2026". */
+export function formatDate(iso: string): string {
+  const date = new Date(iso);
+  if (Number.isNaN(date.getTime())) {
+    return iso;
+  }
+  return date.toLocaleDateString(undefined, {
+    day: "numeric",
+    month: "short",
+    year: "numeric",
+  });
+}
 
 /** Whole rupiah with Indonesian separators: 50000 -> "Rp 50.000". */
 export function formatRupiah(amount: number): string {
