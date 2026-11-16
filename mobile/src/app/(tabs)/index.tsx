@@ -166,6 +166,7 @@ export default function HomeScreen() {
           {nearby.map((quest) => (
             <QuestCard
               key={quest.id}
+              onPress={() => router.push(`/quest/${quest.id}`)}
               quest={{
                 id: quest.id,
                 title: quest.title,
