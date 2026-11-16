@@ -63,13 +63,27 @@ CALLBACK_TOKEN_HEADER = "x-callback-token"
 # everyone. Stored per row, so adding a channel later is additive.
 CHANNEL_QRIS = "QRIS"
 
-# Payout statuses, as the gateway spells them.
+# Payout statuses, as the gateway spells them. The full set from the v3 payout
+# webhook contract: ACCEPTED, PENDING_COMPLIANCE_ASSESSMENT, REJECTED, ROUTING,
+# REQUESTED, READY, LOCKED, EXPIRED, FAILED, SUCCEEDED, CANCELLED, REVERSED.
+# Only the terminal ones are named here; the in-flight ones need no constant
+# because the correct action for all of them is the same — do nothing and let the
+# next callback or the sweep decide.
 PAYOUT_ACCEPTED = "ACCEPTED"
 PAYOUT_SUCCEEDED = "SUCCEEDED"
 PAYOUT_FAILED = "FAILED"
 PAYOUT_REVERSED = "REVERSED"
 PAYOUT_REJECTED = "REJECTED"
-PAYOUT_PENDING_COMPLIANCE = "PENDING_COMPLIANCE"
+PAYOUT_CANCELLED = "CANCELLED"
+PAYOUT_EXPIRED = "EXPIRED"
+PAYOUT_PENDING_COMPLIANCE = "PENDING_COMPLIANCE_ASSESSMENT"
+
+# The payout statuses after which no money will ever move again, and the funds
+# must therefore go back to the user. `REVERSED` is handled separately because it
+# is terminal in the opposite direction: the money left and then came back.
+PAYOUT_TERMINAL_FAILURES = frozenset(
+    {PAYOUT_FAILED, PAYOUT_REJECTED, PAYOUT_CANCELLED, PAYOUT_EXPIRED}
+)
 
 # Payment request statuses, as the gateway spells them.
 REQUIRES_ACTION = "REQUIRES_ACTION"
@@ -139,8 +153,15 @@ def _request(
             "The payment gateway refused the request",
             502,
             code=ErrorCode.PAYMENT_GATEWAY_REJECTED,
+            # Carried through because a caller cannot otherwise tell a request
+            # the gateway refused outright from one it may have accepted before
+            # the answer was lost. See `outcome_is_unknown`.
+            provider_status=exc.code,
+            provider_error_code=_error_code_from(detail),
         ) from exc
     except urllib.error.URLError as exc:
+        # No response at all: a timeout, a reset, or DNS. The request may still
+        # have been processed, so this is the ambiguous case by construction.
         logger.error("Xendit unreachable at %s: %s", url, exc.reason)
         raise ServiceError(
             "The payment gateway is unreachable",
@@ -154,6 +175,69 @@ def _request(
             502,
             code=ErrorCode.PAYMENT_GATEWAY_INVALID_RESPONSE,
         ) from exc
+
+
+def _error_code_from(detail: str) -> str:
+    """The provider's machine-readable error code from a refusal body.
+
+    Xendit answers `{"error_code": "DUPLICATE_ERROR", "message": "..."}`. The
+    status alone is not enough to classify a refusal: a 409 on a payout means
+    "this idempotency key already exists", but a 409 on a payment request may
+    mean `ACCOUNT_ALREADY_LINKED`, which is not a duplicate at all. The body is
+    the only place that distinction lives.
+
+    Returns "" when the body is not the shape we expect, which callers must treat
+    as "unknown" rather than "no code".
+    """
+    try:
+        parsed = json.loads(detail)
+    except (json.JSONDecodeError, TypeError):
+        return ""
+    if not isinstance(parsed, Mapping):
+        return ""
+    code = parsed.get("error_code") or parsed.get("errorCode") or ""
+    return str(code)
+
+
+# The provider error code that means "we already have a payout for this
+# idempotency key". Re-sending with the same key and body returns the original
+# payout; re-sending with a different body is a bug on our side.
+DUPLICATE_ERROR = "DUPLICATE_ERROR"
+
+
+def outcome_is_unknown(exc: ServiceError) -> bool:
+    """Whether a failed provider call might nevertheless have taken effect.
+
+    The distinction decides whether money may be given back. A `400` is the
+    gateway saying it never accepted the request, so reversing is safe and
+    correct. A timeout, a `5xx`, or a `409 DUPLICATE_ERROR` all mean a payout may
+    exist at the provider while we hold no id for it — reversing then credits the
+    user *and* pays the bank, which is unrecoverable.
+
+    Anything unrecognised is treated as unknown. The cost of guessing "refused"
+    wrongly is a double spend; the cost of guessing "unknown" wrongly is a
+    withdrawal that stays in flight until reconciliation settles it, which is
+    recoverable by design.
+    """
+    status = exc.provider_status
+
+    if status is None:
+        # No HTTP response at all: timeout, reset, DNS. The request may have
+        # been sent and processed.
+        return True
+
+    if status == 409 and exc.provider_error_code == DUPLICATE_ERROR:
+        # A payout already exists under this idempotency key.
+        return True
+
+    if status >= 500:
+        # The gateway failed while handling it; it may have done the work first.
+        return True
+
+    # 4xx: the gateway rejected the request before acting on it. A 409 with any
+    # other error code is a real conflict (for example `ACCOUNT_ALREADY_LINKED`),
+    # not evidence that our payout exists.
+    return not (400 <= status < 500)
 
 
 def qr_string_from(request: Mapping[str, Any]) -> str:

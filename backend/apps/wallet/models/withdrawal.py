@@ -88,6 +88,25 @@ class Withdrawal(models.Model):
                 condition=Q(fee__gte=0),
                 name="withdrawal_fee_not_negative",
             ),
+            # One in-flight withdrawal per identical request.
+            #
+            # The gateway mints a payout per call and our idempotency key is the
+            # withdrawal's own id, so two rows for the same money are two real
+            # payouts. A retry that arrives after a slow first request would
+            # otherwise create exactly that.
+            #
+            # Scoped by amount *and* destination, not by user alone: a user with
+            # a sufficient balance may legitimately have two different
+            # withdrawals in flight, and only an identical one is a retry.
+            #
+            # Enforced here rather than by a check-then-insert in the service,
+            # because that pattern races: two concurrent requests both read "no
+            # in-flight row" and both insert.
+            models.UniqueConstraint(
+                fields=["user", "amount", "bank_code", "account_number"],
+                condition=Q(status=WithdrawalStatus.PROCESSING),
+                name="withdrawal_one_in_flight_per_request",
+            ),
         ]
 
     def __str__(self) -> str:

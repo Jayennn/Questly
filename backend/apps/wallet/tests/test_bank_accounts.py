@@ -226,7 +226,7 @@ class DeleteTests(ThrottleIsolatedTestCase):
         """
         account = make_bank_account(self.user)
         with patch.object(xendit, "create_payout", return_value=PAYOUT):
-            withdrawal = withdrawal_service.request_withdrawal(
+            withdrawal, _created = withdrawal_service.request_withdrawal(
                 self.user, {"amount": 100000, "bank_account_id": str(account.id)}
             )
 
@@ -241,7 +241,7 @@ class DeleteTests(ThrottleIsolatedTestCase):
     def test_editing_the_saved_account_cannot_change_a_past_payout(self) -> None:
         account = make_bank_account(self.user)
         with patch.object(xendit, "create_payout", return_value=PAYOUT):
-            withdrawal = withdrawal_service.request_withdrawal(
+            withdrawal, _created = withdrawal_service.request_withdrawal(
                 self.user, {"amount": 100000, "bank_account_id": str(account.id)}
             )
 

@@ -36,18 +36,23 @@ def create_withdrawal(request: Request) -> Response:
     destination the user saved, and had checked once, cannot be mistyped in a
     hurry, and the id makes it obvious which of their accounts the money leaves
     from.
+
+    `201` for a withdrawal this call created, `200` when an identical one is
+    already in flight and is being returned instead. The second case is a retry:
+    the client never learned whether its first request worked, and answering with
+    the row it already has is what stops a second payout being requested.
     """
     try:
-        withdrawal = services.request_withdrawal(
+        withdrawal, created = services.request_withdrawal(
             request.user, cast(dict[str, Any], request.data)
         )
     except ServiceError as exc:
         return serviceErrorResponse(exc)
 
     return successResponse(
-        message="Withdrawal requested",
+        message="Withdrawal requested" if created else "Withdrawal already in flight",
         data=withdrawal_payload(withdrawal),
-        status_code=status.HTTP_201_CREATED,
+        status_code=(status.HTTP_201_CREATED if created else status.HTTP_200_OK),
     )
 
 

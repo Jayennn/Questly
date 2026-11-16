@@ -261,6 +261,15 @@ class ServiceError(Exception):
     `code` is required. A refusal without one is a condition a client cannot
     branch on, and the alternative — defaulting it — would let a new endpoint
     ship a refusal that only a human reading English can act on.
+
+    `provider_status` and `provider_error_code` are the *upstream* provider's
+    HTTP status and machine-readable error code, when the refusal came from one.
+    They are deliberately separate from `status_code` and `code`: ours describe
+    what we answer the client, theirs describe what the provider said to us, and
+    only the caller that knows the provider can decide what a given upstream
+    status means for its own state. A caller that ignores them gets today's
+    behaviour; a caller that reads them can tell "definitely refused" from "may
+    have been accepted and we never heard back".
     """
 
     def __init__(
@@ -270,9 +279,13 @@ class ServiceError(Exception):
         details: Mapping[str, Any] | None = None,
         *,
         code: ErrorCode,
+        provider_status: int | None = None,
+        provider_error_code: str = "",
     ) -> None:
         super().__init__(message)
         self.message = message
         self.status_code = status_code
         self.details = details
         self.code = code
+        self.provider_status = provider_status
+        self.provider_error_code = provider_error_code

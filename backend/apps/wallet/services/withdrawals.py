@@ -35,6 +35,7 @@ from decimal import Decimal, InvalidOperation
 from typing import Any
 
 from django.conf import settings
+from django.db import IntegrityError
 from django.db import transaction as db_transaction
 from django.utils import timezone
 
@@ -206,13 +207,36 @@ def _reverse(withdrawal: Withdrawal, *, settled: bool) -> None:
     )
 
 
-def request_withdrawal(user: User, data: Mapping[str, Any]) -> Withdrawal:
+def request_withdrawal(user: User, data: Mapping[str, Any]) -> tuple[Withdrawal, bool]:
     """Reserve the funds, then ask the gateway to send them.
+
+    Returns `(withdrawal, created)`. `created` is False when this call found an
+    identical withdrawal already in flight and returned it rather than starting a
+    second one, so the view can answer 201 or 200 accordingly.
 
     The order is deliberate and the two halves are separate transactions. The
     reserve commits the money first, so a gateway call that hangs or crashes
-    cannot leave a payout in flight for funds the user still holds. If the call
-    fails, the reserve is reversed and the row is marked failed.
+    cannot leave a payout in flight for funds the user still holds.
+
+    Three outcomes once the reserve is committed, and they are not the same:
+
+    - **Confirmed success.** The gateway answered with a payout id, which is
+      stored on the row. The row stays `processing` until a callback or the sweep
+      reports the payout's fate.
+
+    - **Definite refusal.** The gateway answered 4xx (other than a duplicate
+      key): it rejected the request before acting on it, so no payout exists. The
+      reserve is reversed, the fee goes back with it, and the row is `failed`.
+
+    - **Ambiguous.** No answer, a 5xx, or a 409 for a key it already has. A
+      payout may exist at the gateway while we hold no id for it. Reversing here
+      would credit the user *and* pay the bank, which no later reconciliation can
+      undo — so the reserve is **kept**, the row stays `processing` with
+      `provider_ref` still holding the reference id, and it is returned as a
+      success. The caller polls the same endpoint it would poll after a confirmed
+      success. `reconcile_withdrawals` resolves the row by replaying the request
+      under the same idempotency key, which the gateway answers with the original
+      payout instead of sending a second one.
 
     The destination comes from a saved account, chosen by id, and is **copied**
     onto the withdrawal. The copy is what makes the record true later: the user
@@ -238,6 +262,13 @@ def request_withdrawal(user: User, data: Mapping[str, Any]) -> Withdrawal:
             code=ErrorCode.BANK_ACCOUNT_HOLDER_MISMATCH,
         )
 
+    # An identical withdrawal already in flight is this request, retried — the
+    # client never learned whether the first one worked. Returning it is what
+    # keeps a retry from minting a second payout.
+    existing = _identical_in_flight(user, amount, bank_code, account_number)
+    if existing is not None:
+        return existing, False
+
     # Quantized like the amount: `Decimal("2500")` prints as `2500`, and a fee
     # that renders differently from the balance it is subtracted from reads as a
     # different number to anyone comparing them.
@@ -255,24 +286,63 @@ def request_withdrawal(user: User, data: Mapping[str, Any]) -> Withdrawal:
 
     external_id = f"withdrawal_{uuid.uuid4().hex}"
 
-    with db_transaction.atomic():
-        withdrawal = Withdrawal.objects.create(
-            user=user,
-            bank_account=account,
-            amount=amount,
-            fee=fee,
-            total_debited=total,
-            bank_code=bank_code,
-            account_number=account_number,
-            account_holder_name=holder,
-            status=WithdrawalStatus.PROCESSING,
-            provider="xendit",
-            # Placeholder until the gateway answers; both columns are unique and
-            # the external id already is, so this cannot collide.
-            provider_ref=external_id,
-            external_id=external_id,
-        )
-        _reserve(withdrawal)
+    try:
+        with db_transaction.atomic():
+            # Serialize this user's withdrawals on their available account row
+            # and re-check the balance under the lock.
+            #
+            # The check above read the balance outside any transaction, so it
+            # cannot be the one that decides: two concurrent requests would both
+            # see enough, and `post` neither locks the account nor asserts that
+            # it stays non-negative. Locking the account row makes the second
+            # request wait for the first to commit and then see the reduced
+            # balance, which is what turns "sufficient funds" from a check into
+            # an invariant.
+            locked = (
+                LedgerAccount.objects.select_for_update()
+                .filter(pk=account_for(user).pk)
+                .first()
+            )
+            available = balance_for(locked).available if locked else ZERO
+            if available < total:
+                raise ServiceError(
+                    f"Your available balance is {available}, which does not cover "
+                    f"{amount} plus a {fee} fee",
+                    402,
+                    code=ErrorCode.INSUFFICIENT_BALANCE,
+                )
+
+            withdrawal = Withdrawal.objects.create(
+                user=user,
+                bank_account=account,
+                amount=amount,
+                fee=fee,
+                total_debited=total,
+                bank_code=bank_code,
+                account_number=account_number,
+                account_holder_name=holder,
+                status=WithdrawalStatus.PROCESSING,
+                provider="xendit",
+                # The reference id doubles as the provider_ref until the gateway
+                # answers. Both columns are unique, so this cannot collide, and
+                # leaving it set is what lets a replay or a callback find the row
+                # when the payout id was never learned.
+                provider_ref=external_id,
+                external_id=external_id,
+            )
+            _reserve(withdrawal)
+    except IntegrityError:
+        # The check above races: two concurrent retries both see no in-flight row
+        # and both insert. The conditional unique constraint refuses the second,
+        # and the loser returns the winner's row. The read happens *after* the
+        # atomic block has exited, because a failed statement marks the
+        # transaction broken and any further query inside it would fail too.
+        existing = _identical_in_flight(user, amount, bank_code, account_number)
+        if existing is None:
+            # The constraint fired but the row is not there: the duplicate was
+            # not an in-flight withdrawal, so something else went wrong.
+            raise
+        return existing, False
 
     if settings.XENDIT_MODE != "live":
         # Test mode stops after the reserve. The sandbox account has no domestic
@@ -285,7 +355,7 @@ def request_withdrawal(user: User, data: Mapping[str, Any]) -> Withdrawal:
         # The consequence is honest and worth naming: test mode does not exercise
         # `create_payout`. That adapter is covered by unit tests and by going
         # live, the same way the QRIS placeholder is.
-        return withdrawal
+        return withdrawal, True
 
     try:
         payout = xendit.create_payout(
@@ -297,15 +367,28 @@ def request_withdrawal(user: User, data: Mapping[str, Any]) -> Withdrawal:
             description=f"Questly withdrawal {external_id}",
         )
     except ServiceError as exc:
-        # The reserve is undone rather than left sitting in clearing: a payout
-        # that was never requested must not look like one that might still
-        # arrive, and the user's money must be spendable again.
+        if xendit.outcome_is_unknown(exc):
+            # A payout may exist under this reference. Keep the reserve and the
+            # row in flight; reconciliation replays the request to find out.
+            logger.error(
+                "Withdrawal %s has an unknown provider outcome (status=%s code=%s): %s",
+                external_id,
+                exc.provider_status,
+                exc.provider_error_code or "-",
+                exc,
+            )
+            withdrawal.failure_code = "GATEWAY_UNCONFIRMED"
+            withdrawal.save(update_fields=["failure_code", "updated_at"])
+            return withdrawal, True
+
+        # The gateway refused it before acting, so no payout exists and the money
+        # must be spendable again.
         with db_transaction.atomic():
             _reverse(withdrawal, settled=False)
             withdrawal.status = WithdrawalStatus.FAILED
             withdrawal.failure_code = "GATEWAY_UNAVAILABLE"
             withdrawal.save(update_fields=["status", "failure_code", "updated_at"])
-        logger.error("Withdrawal %s could not be requested: %s", external_id, exc)
+        logger.error("Withdrawal %s was refused: %s", external_id, exc)
         raise ServiceError(
             "The payout could not be requested; nothing was deducted",
             502,
@@ -314,7 +397,27 @@ def request_withdrawal(user: User, data: Mapping[str, Any]) -> Withdrawal:
 
     withdrawal.provider_ref = str(payout.get("payout_id") or payout["id"])
     withdrawal.save(update_fields=["provider_ref", "updated_at"])
-    return withdrawal
+    return withdrawal, True
+
+
+def _identical_in_flight(
+    user: User,
+    amount: Decimal,
+    bank_code: str,
+    account_number: str,
+) -> Withdrawal | None:
+    """The caller's in-flight withdrawal for exactly this request, if any.
+
+    Matches on the four fields the conditional unique constraint covers, so this
+    and the database agree on what "identical" means.
+    """
+    return Withdrawal.objects.filter(
+        user=user,
+        amount=amount,
+        bank_code=bank_code,
+        account_number=account_number,
+        status=WithdrawalStatus.PROCESSING,
+    ).first()
 
 
 def _locked(withdrawal_id: uuid.UUID) -> Withdrawal:
@@ -384,7 +487,14 @@ def settle(withdrawal_id: uuid.UUID) -> Withdrawal:
 
         withdrawal.status = WithdrawalStatus.SUCCEEDED
         withdrawal.settled_at = timezone.now()
-        withdrawal.save(update_fields=["status", "settled_at", "updated_at"])
+        # A row that was in flight with an unknown provider outcome carries
+        # `GATEWAY_UNCONFIRMED`, and a failed-then-settled row carries whatever
+        # the refusal was. Once the money has left, neither describes the row any
+        # more, and the serializer would report it on a succeeded withdrawal.
+        withdrawal.failure_code = ""
+        withdrawal.save(
+            update_fields=["status", "settled_at", "failure_code", "updated_at"]
+        )
         return withdrawal
 
 
@@ -488,12 +598,17 @@ def apply_callback(payload: Mapping[str, Any]) -> Withdrawal:
             code=str(data.get("failure_code", "")),
             reversed_after_settlement=True,
         )
-    if status in (xendit.PAYOUT_FAILED, xendit.PAYOUT_REJECTED):
-        return fail(withdrawal.id, code=str(data.get("failure_code", "")))
+    if status in xendit.PAYOUT_TERMINAL_FAILURES:
+        # FAILED, REJECTED, CANCELLED and EXPIRED all mean the same thing to us:
+        # no money will ever leave, so the reserve goes back. `CANCELLED` and
+        # `EXPIRED` used to fall through to "still moving", which left the funds
+        # in clearing forever — the sweep only re-reads PROCESSING rows, so it
+        # kept asking and kept being told the same terminal answer.
+        return fail(withdrawal.id, code=str(data.get("failure_code", "")) or status)
 
-    # ACCEPTED and PENDING_COMPLIANCE both mean "still moving". Neither is
-    # terminal, so the row stays `processing` and the sweep will catch it if the
-    # next callback never arrives.
+    # ACCEPTED, PENDING_COMPLIANCE_ASSESSMENT, ROUTING, REQUESTED, READY and
+    # LOCKED all mean "still moving". None is terminal, so the row stays
+    # `processing` and the sweep catches it if the next callback never arrives.
     return withdrawal
 
 
