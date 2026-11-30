@@ -110,8 +110,18 @@ mobile/
 │   │
 │   ├── lib/                        # Infrastructure and the shared data layer
 │   │   ├── api.ts                  # The one axios instance, request(), ApiError
-│   │   ├── queries.ts              # Every TanStack Query hook, queryKeys, and mutation-body types
+│   │   ├── queries/                # Server-state hooks, one module per domain
+│   │   │   ├── index.ts            # The barrel every screen imports
+│   │   │   ├── keys.ts             # The one queryKeys registry
+│   │   │   ├── account.ts          # useMe, useUpdateProfile
+│   │   │   ├── quests.ts           # the Guild, the caller's own, one quest, apply
+│   │   │   ├── ledger.ts           # balance, statement, invalidateLedger
+│   │   │   ├── topups.ts           # create, poll, simulate
+│   │   │   ├── withdrawals.ts      # destinations, request, poll, simulate
+│   │   │   ├── verification.ts     # the caller's own submission
+│   │   │   └── gamification.ts     # XP, level, Trust Score
 │   │   ├── types.ts                # API payload shapes the server sends back
+│   │   ├── verification.ts         # NIK/birth-date helpers the wizard shares
 │   │   ├── format.ts               # Label maps and display formatters
 │   │   ├── errorMessages.ts        # Backend error code -> Indonesian sentence
 │   │   ├── session.ts              # Token persistence (expo-secure-store)
@@ -122,15 +132,22 @@ mobile/
 │
 ├── assets/images/                  # Icons, splash, tab icons
 ├── scripts/reset-project.js
+├── types/
+│   └── globals.d.ts                # Tracked `/// <reference types="expo/types" />` — see below
 ├── app.json                        # Expo config; native behaviour goes here, never in ios/ or android/
 ├── eslint.config.js                # eslint-config-expo/flat
 ├── tsconfig.json                   # extends expo/tsconfig.base, strict, @/* paths
 └── package.json
 ```
 
-There is **no `src/features/`, `src/providers/`, `src/services/`, `src/types/`, `src/utils/` or `src/theme/`** today. Do not create them speculatively, and do not write code that imports from them.
+`types/globals.d.ts` exists because `expo-env.d.ts` — the file `expo start` generates and
+`.gitignore` excludes — is the only other thing that pulls `expo/types` into the program. A
+clean checkout, which is what CI is, therefore has no declaration for the `*.css` and
+`*.module.css` imports, and `tsc --noEmit` fails with TS2307 on `src/constants/theme.ts` and
+`src/components/animated-icon.web.tsx`. The tracked reference makes the type check
+reproducible without `expo start`; do not delete it as stray.
 
-Two stale files sit in `src/app/`: `index.old` and `explore.old`. They are not routes (the extension is `.old`, not `.tsx`) and are kept only until someone confirms nothing references them.
+There is **no `src/features/`, `src/providers/`, `src/services/`, `src/types/`, `src/utils/` or `src/theme/`** today. Do not create them speculatively, and do not write code that imports from them.
 
 ---
 
@@ -141,7 +158,7 @@ Two stale files sit in `src/app/`: `index.old` and `explore.old`. They are not r
 - Contains Expo Router route files and layouts.
 - Route files should remain thin.
 - Delegate business logic and UI composition to components and hooks.
-- Do not implement HTTP calls inside route files: call a hook from `src/lib/queries.ts`.
+- Do not implement HTTP calls inside route files: call a hook from `src/lib/queries/`.
 - Use route parameters for navigation state, not as a replacement for application state.
 - `src/app/_layout.tsx` also owns the auth gate. `AuthGate` redirects on `useSegments()` and `PUBLIC_ROUTES`; a new screen is signed-in-only unless it is added to that map.
 
@@ -172,7 +189,15 @@ Contains components reused across screens. `ui/` holds the primitives (`Button`,
 
 The domain components — `quest-card.tsx`, `quest-detail-sheet.tsx`, `running-mission-card.tsx`, `wallet-balance.tsx` — currently live here too, even though they belong to one feature each. That is a known deviation, not a pattern to copy: new domain components should sit next to the screen that uses them until a split is done deliberately.
 
-Unused files still present: `hint-row.tsx`, `app-tabs.tsx`, `app-tabs.web.tsx`, `web-badge.tsx`, `external-link.tsx`. They have no importers. Do not add importers to make them look used; delete them only with the owner's agreement.
+Three screens are now coordinated rather than drawn inline, so each has a folder of its own parts beside `ui/`:
+
+| Folder | Parts |
+| --- | --- |
+| `verification/` | `styles.ts`, `intro-view.tsx`, `details-step.tsx`, `wizard-footer.tsx`, `settled-view.tsx`, `decided-view.tsx` |
+| `withdraw/` | `styles.tsx` (the sheet and `SummaryRow`), `amount-panel.tsx`, `account-picker.tsx`, `withdrawal-status.tsx` |
+| `top-up/` | `styles.ts`, `amount-panel.tsx`, `payment-view.tsx` |
+
+A part belongs in one of these folders only while a single screen uses it. The moment a second screen wants it, it moves up to `components/` — not before.
 
 ### `src/lib/` — Infrastructure and the shared data layer
 
@@ -181,21 +206,22 @@ One module per concern, all imported through `@/lib/*`:
 | File | Responsibility |
 | --- | --- |
 | `api.ts` | The single axios instance, `request()`, `ApiError`, token refresh |
-| `queries.ts` | Every server-state hook, the `queryKeys` registry, and the request-body types a mutation needs |
+| `queries/` | Server-state hooks by domain; `keys.ts` holds the one `queryKeys` registry, and `index.ts` is the barrel screens import |
 | `types.ts` | The payload shapes the API sends back |
 | `format.ts` | Display label maps and formatters |
 | `errorMessages.ts` | Backend error code → user-facing sentence |
 | `session.ts` | Token persistence |
 | `session-provider.tsx` | `SessionProvider` / `useSession` |
 | `location.ts` | Foreground position with a fallback |
+| `verification.ts` | NIK/birth-date masking and parsing, and the status label the wizard renders |
 
 **Where a type goes.** There are two homes, and which one depends on the direction of the data:
 
 | Kind | Home | Examples |
 | --- | --- | --- |
 | A payload the server returns | `types.ts` | `Quest`, `QuestPage`, `TopUp`, `Withdrawal`, `Wallet`, `BankAccount`, `Gamification`, `VerificationSubmission`, `VerificationView`, `StatementRow`, `StatementPage`, `LedgerEventType` |
-| A body the client sends, used by one mutation | `queries.ts`, beside the hook | `ProfileUpdate`, `WithdrawalRequest`, `BankAccountRequest` |
-| A response that exists only as one mutation's return | `queries.ts`, beside the hook | `ApplyResult` (the `POST …/apply/` answer) |
+| A body the client sends, used by one mutation | the domain module in `queries/`, beside the hook | `ProfileUpdate` (`account.ts`), `WithdrawalRequest` and `BankAccountRequest` (`withdrawals.ts`) |
+| A response that exists only as one mutation's return | the domain module in `queries/`, beside the hook | `ApplyResult` (the `POST …/apply/` answer, in `quests.ts`) |
 
 So `types.ts` is not "every type" — it is the payload half. A request body that only one hook sends stays with that hook, because moving it away separates the type from the endpoint that validates it and gives it a second place to drift.
 
@@ -214,7 +240,7 @@ All HTTP communication goes through `request()` in `src/lib/api.ts`, which is bu
 **Rules:**
 
 1. Never create a second axios instance. `request()` already handles the base URL, the `/api/v1/` prefix, the auth header and the 401 refresh.
-2. Every server-state hook lives in `src/lib/queries.ts` today. Add new ones there, next to the ones for the same domain, until that file is split — see §14.
+2. Every server-state hook lives in the `src/lib/queries/` module for its domain. Add a new one there, beside the ones for the same resource, and re-export it from `index.ts` so screens keep importing `@/lib/queries`. A hook that moves between modules then changes no call site.
 3. Use TanStack Query for server state, and mutations for writes.
 4. Invalidate the right keys after a mutation. `queryKeys` is the registry; spell keys through it, never inline.
 5. Handle loading, error, empty, and success states explicitly.
@@ -268,7 +294,7 @@ Rules:
 
 - `strict: true` is set in `tsconfig.json` and must stay on.
 - Avoid `any`. Use `unknown` when the type is genuinely unknown.
-- Types live in two places, split by direction: payloads the server returns are in `src/lib/types.ts`; a request body or single-mutation return is declared beside its hook in `src/lib/queries.ts` (`ProfileUpdate`, `WithdrawalRequest`, `BankAccountRequest`, `ApplyResult`). See §3 for the full rule.
+- Types live in two places, split by direction: payloads the server returns are in `src/lib/types.ts`; a request body or single-mutation return is declared beside its hook in the `src/lib/queries/` module for that domain (`ProfileUpdate`, `WithdrawalRequest`, `BankAccountRequest`, `ApplyResult`). See §3 for the full rule.
 - Prefer discriminated unions for status-dependent data. `QuestLocation` is the model case:
 
 ```ts
@@ -300,7 +326,7 @@ export type QuestStatus =
 | --- | --- | --- |
 | Files | kebab-case | `quest-detail-sheet.tsx`, `use-color-scheme.ts` |
 | Components (exported) | PascalCase | `export function QuestDetailSheet()` |
-| Hooks | `use` + camelCase, file kebab-case | `useQuest` in `queries.ts` |
+| Hooks | `use` + camelCase, file kebab-case | `useQuest` in `queries/quests.ts` |
 | Functions | camelCase | `formatRupiah()` |
 | Types | PascalCase | `VerificationView` |
 | Constants | UPPER_SNAKE_CASE | `SNAP_POINTS`, `STATEMENT_PAGE_SIZE` |
@@ -414,7 +440,7 @@ Before implementing a feature:
 
 1. Inspect the existing files and the related implementation.
 2. Read the backend view and serializer for the endpoint — the contract is there, not in a memory of it.
-3. Decide which module owns the logic: a screen, `src/lib/queries.ts`, or `src/lib/format.ts`.
+3. Decide which module owns the logic: a screen, the `src/lib/queries/` module for its domain, or `src/lib/format.ts`.
 4. Reuse existing components and infrastructure.
 5. Define loading, error, empty, and success states.
 6. Consider navigation, permissions, and edge cases.
@@ -442,14 +468,9 @@ These are true today. Fixing them is a deliberate task, not a side effect of som
 
 | Issue | Where |
 | --- | --- |
-| `expo lint` fails on a pre-existing error: `setState` inside an effect | `src/hooks/use-color-scheme.web.ts` |
-| Two unused-symbol lint warnings | `src/components/app-tabs.web.tsx`, `src/components/running-mission-card.tsx` |
-| Five components with no importers | `hint-row`, `app-tabs`, `app-tabs.web`, `web-badge`, `external-link` |
-| Three oversized screens (each several hundred lines) | `verification.tsx`, `withdraw.tsx`, `top-up.tsx` |
-| Every server-state hook in one file | `src/lib/queries.ts` |
+| Quest history shows only the first page (20) of `scope=mine`, and only quests the caller published — the backend now serves `scope=assigned`, but no screen reads it yet | `src/app/(tabs)/history.tsx` |
 | A provider living in `lib/` | `src/lib/session-provider.tsx` |
 | Domain components in the shared folder | `quest-card`, `quest-detail-sheet`, `running-mission-card`, `wallet-balance` |
-| Quest history shows only the first page (20) of `scope=mine`, and only quests the caller published — `scope=assigned` is refused by the backend | `src/app/(tabs)/history.tsx` |
 | `quest-card.tsx` renders a fabricated default quest when given no `quest` prop | `src/components/quest-card.tsx` |
 | No test runner | — |
 | 13 packages a patch behind the SDK | `bunx expo install --check` |

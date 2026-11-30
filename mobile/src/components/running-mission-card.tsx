@@ -1,5 +1,4 @@
 import { Fonts } from "@/constants/theme";
-import { Ionicons } from "@expo/vector-icons";
 import { Pressable, StyleSheet, Text, View } from "react-native";
 
 export interface RunningMission {
@@ -40,7 +39,6 @@ export function RunningMissionCard({
 
         <View style={styles.timerContainer}>
           <View style={styles.timerHeader}>
-            {/*<Ionicons name="time-outline" size={13} color="#ffffff" />*/}
             <Text style={styles.timerLabel}>Remaining Time</Text>
           </View>
           <Text style={styles.timerValue}>{mission.remainingTime}</Text>

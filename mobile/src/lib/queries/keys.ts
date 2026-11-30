@@ -1,0 +1,30 @@
+/**
+ * Every query key the app uses, in one registry.
+ *
+ * Invalidation matches by prefix, so a key spelled inline at a call site is a
+ * cache entry that silently stops refreshing. That is why these live here rather
+ * than beside the hooks that use them: the hooks are split by domain, the keys are
+ * not.
+ */
+
+export const queryKeys = {
+  me: ["users", "me"] as const,
+  // Deliberately not `["wallet"]`: invalidation matches by prefix, so a bare
+  // `["wallet"]` would also invalidate every top-up and withdrawal query — and
+  // since each poll invalidates the balance when it sees a terminal state, that
+  // would make every poll trigger the next one, forever.
+  wallet: ["wallet", "balance"] as const,
+  // Its own key rather than a bare `["wallet"]` for the reason above: the
+  // statement is a separate read that must not be pulled by the balance's
+  // invalidations unless the ledger actually changed.
+  statement: ["wallet", "statement"] as const,
+  topUp: (id: string) => ["wallet", "top-ups", id] as const,
+  bankAccounts: ["wallet", "bank-accounts"] as const,
+  withdrawal: (id: string) => ["wallet", "withdrawals", id] as const,
+  myQuests: ["quests", "mine"] as const,
+  quest: (id: string) => ["quests", "detail", id] as const,
+  guild: (latitude: number, longitude: number) =>
+    ["quests", "guild", latitude, longitude] as const,
+  gamification: ["gamification", "me"] as const,
+  verification: ["users", "me", "verification"] as const,
+};
