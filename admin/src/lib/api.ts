@@ -47,6 +47,20 @@ export function getAccessToken(): string | null {
 }
 
 /**
+ * Called when the API refuses a request with `401`.
+ *
+ * Registered by the auth provider, so a session that has expired — or was
+ * revoked elsewhere — ends in one place instead of leaving a console that renders
+ * empty queues beside a stale name. A module-level callback rather than an import
+ * because `api.ts` must not know about React.
+ */
+let unauthorizedHandler: (() => void) | null = null;
+
+export function setUnauthorizedHandler(handler: (() => void) | null): void {
+  unauthorizedHandler = handler;
+}
+
+/**
  * One field's problems, as DRF reports them.
  *
  * A leaf field is a list of sentences. A nested serializer is an object keyed by
@@ -210,7 +224,11 @@ http.interceptors.response.use(
       return Promise.reject(error);
     }
     if (axios.isAxiosError(error)) {
-      return Promise.reject(toApiError(error));
+      const refusal = toApiError(error);
+      if (refusal.status === 401) {
+        unauthorizedHandler?.();
+      }
+      return Promise.reject(refusal);
     }
     return Promise.reject(new ApiError("The request could not be sent.", 0));
   },

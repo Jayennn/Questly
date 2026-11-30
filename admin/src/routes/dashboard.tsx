@@ -1,5 +1,7 @@
-import { useQuery } from "@tanstack/react-query";
+import { Link } from "react-router";
 
+import { PageHeader } from "@/components/page";
+import { Badge } from "@/components/ui/badge";
 import {
   Card,
   CardContent,
@@ -7,32 +9,29 @@ import {
   CardHeader,
   CardTitle,
 } from "@/components/ui/card";
-import { Badge } from "@/components/ui/badge";
-import { ApiError, request } from "@/lib/api";
+import { useAuth } from "@/lib/auth";
+import { describeError } from "@/lib/errors";
+import { useHealth } from "@/lib/queries";
 
 /**
  * Dashboard.
  *
- * Currently a single live read, and that is deliberate: it is the cheapest
- * thing that proves the whole client stack end to end — the router renders it,
- * Tailwind styles it, TanStack Query fetches through the dev proxy, and the
- * backend's response reaches the screen. The real console replaces the body of
- * this file; nothing else has to change.
+ * A health probe and the three queues, because that is what an operator needs on
+ * arrival: whether the API is answering, and the shortest path to the work. The
+ * counts are not fetched here — each queue's own screen loads its first page, and
+ * a dashboard that fired four listings would be four queries to render three
+ * numbers nobody acts on.
  */
 export function DashboardRoute() {
-  const health = useQuery({
-    queryKey: ["health"],
-    queryFn: () => request<{ status: string }>("/health/"),
-  });
+  const health = useHealth();
+  const { user } = useAuth();
 
   return (
     <div className="flex flex-col gap-6">
-      <div>
-        <h1 className="text-2xl font-semibold tracking-tight">Dashboard</h1>
-        <p className="text-sm text-muted-foreground">
-          Questly operations console.
-        </p>
-      </div>
+      <PageHeader
+        title="Dashboard"
+        description={`Signed in as ${user?.username ?? "—"}. Decisions taken here are audited.`}
+      />
 
       <Card className="max-w-md">
         <CardHeader>
@@ -43,16 +42,12 @@ export function DashboardRoute() {
           </CardDescription>
         </CardHeader>
         <CardContent className="flex items-center gap-2 text-sm">
-          {health.isPending && (
-            <Badge variant="outline">Checking…</Badge>
-          )}
+          {health.isPending && <Badge variant="outline">Checking…</Badge>}
 
           {health.isSuccess && (
             <>
               <Badge variant="secondary">Reachable</Badge>
-              <span className="text-muted-foreground">
-                {health.data.status}
-              </span>
+              <span className="text-muted-foreground">{health.data.status}</span>
             </>
           )}
 
@@ -66,23 +61,45 @@ export function DashboardRoute() {
           )}
         </CardContent>
       </Card>
+
+      <div className="grid gap-4 sm:grid-cols-3">
+        <QueueCard
+          to="/verifications"
+          title="Verification queue"
+          description="Claim a submission, compare the legal name against the identity document, then approve or reject."
+        />
+        <QueueCard
+          to="/moderation"
+          title="Moderation"
+          description="Triage reports, then delete a violating quest or sanction an account."
+        />
+        <QueueCard
+          to="/withdrawals"
+          title="Withdrawals"
+          description="Payouts the gateway has not resolved, with the age and ledger transaction of each."
+        />
+      </div>
     </div>
   );
 }
 
-/**
- * One sentence for the operator.
- *
- * Every failure reaching a screen is an `ApiError` — the client normalises
- * `AxiosError`, timeouts and cancellations in one interceptor — so there is no
- * second shape to handle here. `message` is shown as the API wrote it: this
- * console is English, and so is the API's prose. Screens that *decide*
- * something branch on `code` instead, because a branch on prose breaks silently
- * when the wording changes.
- */
-function describeError(error: unknown): string {
-  if (error instanceof ApiError) {
-    return error.message;
-  }
-  return "Something went wrong. Try again.";
+function QueueCard({
+  to,
+  title,
+  description,
+}: {
+  to: string;
+  title: string;
+  description: string;
+}) {
+  return (
+    <Link to={to} className="block">
+      <Card className="h-full transition-colors hover:bg-muted/40">
+        <CardHeader>
+          <CardTitle>{title}</CardTitle>
+          <CardDescription>{description}</CardDescription>
+        </CardHeader>
+      </Card>
+    </Link>
+  );
 }
