@@ -64,6 +64,7 @@ All 76 requests and 257 tests pass against a clean database.
 | `quests/Login Applicant Two` | `POST /api/v1/auth/login/` | none | 200 applicant token |
 | `quests/Publish Quest` | `POST /api/v1/quests/` | bearer, verified | 201 quest |
 | `quests/Read My Quests` | `GET /api/v1/quests/?scope=mine` | bearer | 200 own quests |
+| `quests/Read Assigned Quests` | `GET /api/v1/quests/?scope=assigned` | bearer | 200 quests accepted for |
 | `quests/Read One Quest` | `GET /api/v1/quests/{id}/` | bearer | 200 quest |
 | `quests/Browse Guild` | `GET /api/v1/quests/` | bearer | 200 nearby quests |
 | `quests/Apply to Quest` | `POST /api/v1/quests/{id}/apply/` | bearer, verified | 201 application |

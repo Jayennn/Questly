@@ -1,4 +1,5 @@
-"""The quest listings: the Guild, the caller's own, and one quest.
+"""The quest listings: the Guild, the caller's own, those assigned to them, and
+one quest.
 
 Both entry points return domain objects; turning them into a response body is
 the view's job. Keeping the payload out of here is what lets the same query feed
@@ -37,12 +38,28 @@ class QuestPage:
 
 
 def browse_quests(user: User, params: Mapping[str, Any]) -> QuestPage:
-    """List quests for the Guild, or the caller's own."""
+    """List quests for the Guild, the caller's own, or those assigned to them."""
     filters = parse_quest_filters(params)
     queryset: QuerySet[Quest] = Quest.objects.select_related("quest_giver")
 
     if filters.scope == "mine":
         queryset = queryset.filter(quest_giver=user)
+        if filters.statuses:
+            queryset = queryset.filter(status__in=filters.statuses)
+    elif filters.scope == "assigned":
+        # The Adventurer's half of the history: the quests whose accepted
+        # application is the caller's. `accepted` is the only application status
+        # a live or finished assignment keeps — it survives `in_progress`,
+        # `completed` and `paid` — while a withdrawal or a timeout ends the
+        # assignment and hands the quest back, so those quests are not this
+        # caller's any more.
+        #
+        # No `distinct()`: one accepted application per quest is a database
+        # constraint, so joining on it cannot repeat a row.
+        queryset = queryset.filter(
+            applications__adventurer=user,
+            applications__status=ApplicationStatus.ACCEPTED,
+        )
         if filters.statuses:
             queryset = queryset.filter(status__in=filters.statuses)
     else:
@@ -86,7 +103,8 @@ def browse_quests(user: User, params: Mapping[str, Any]) -> QuestPage:
         page_size=filters.page_size,
         filters=filters,
         # Empty when the caller gave no position, which is the normal case for
-        # `scope=mine`: there is no radius to measure from.
+        # `scope=mine` and `scope=assigned`: neither has a radius to measure
+        # from.
         distances={
             quest.id: distances[quest.id] for quest in window if quest.id in distances
         },

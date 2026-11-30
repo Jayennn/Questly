@@ -17,7 +17,10 @@ GUILD_RADIUS_KM = 2.0
 DEFAULT_PAGE_SIZE = 20
 MAX_PAGE_SIZE = 100
 
-SCOPES = ("guild", "mine")
+# `guild` is what can still be applied for, `mine` is what the caller published,
+# and `assigned` is what they were accepted to do. The last two are one history
+# read from each side of the same quest.
+SCOPES = ("guild", "mine", "assigned")
 
 SORT_KEYS = {
     "payment_amount",
@@ -113,11 +116,7 @@ def parse_quest_filters(params: Mapping[str, Any]) -> QuestFilters:
     errors: dict[str, list[str]] = {}
 
     scope = params.get("scope") or "guild"
-    if scope == "assigned":
-        # Deliberately absent rather than silently empty: an empty inbox and an
-        # unimplemented feature must not look the same to a client.
-        errors["scope"] = ["assigned is not available until assignments exist"]
-    elif scope not in SCOPES:
+    if scope not in SCOPES:
         errors["scope"] = [f"must be one of {', '.join(SCOPES)}"]
 
     latitude = _float(

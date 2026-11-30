@@ -4,8 +4,9 @@ from decimal import Decimal
 from django.utils import timezone
 from rest_framework.test import APIClient
 
-from apps.quests.enums import QuestCategory, QuestStatus
-from apps.quests.models import Quest
+from apps.quests.enums import ApplicationStatus, QuestCategory, QuestStatus
+from apps.quests.models import Quest, QuestApplication
+from apps.users.models import User
 from config.errors import ErrorCode
 
 from .helpers import (
@@ -405,8 +406,90 @@ class BrowseQuestTests(QuestApiMixin):
         self.assertEqual(len(results), 1)
         self.assertEqual(results[0]["title"], "Mine applied")
 
-    def test_scope_assigned_is_not_available_yet(self) -> None:
+    def assign(
+        self,
+        quest: Quest,
+        adventurer: User,
+        *,
+        status: str = ApplicationStatus.ACCEPTED,
+    ) -> QuestApplication:
+        return QuestApplication.objects.create(
+            quest=quest,
+            adventurer=adventurer,
+            status=status,
+        )
+
+    def test_scope_assigned_lists_quests_the_caller_was_accepted_for(self) -> None:
+        live = make_quest(self.giver, title="Live", status=QuestStatus.IN_PROGRESS)
+        self.assign(live, self.viewer)
+        make_quest(self.giver, title="Unassigned")
+
         response = self.get("/api/v1/quests/?scope=assigned")
+
+        self.assertEqual(response.status_code, 200)
+        data = self.body(response)["data"]
+        self.assertEqual(data["count"], 1)
+        self.assertEqual(data["results"][0]["title"], "Live")
+        # The caller is the accepted Adventurer, so the payload says so rather
+        # than describing them as an applicant or a stranger.
+        self.assertEqual(data["results"][0]["my_role"], "accepted_adventurer")
+
+    def test_scope_assigned_keeps_finished_quests(self) -> None:
+        # `accepted` survives completion and payment, so the history is not just
+        # the quests still being worked on.
+        for status in (QuestStatus.COMPLETED, QuestStatus.PAID):
+            self.assign(make_quest(self.giver, status=status), self.viewer)
+
+        response = self.get("/api/v1/quests/?scope=assigned")
+
+        self.assertEqual(self.body(response)["data"]["count"], 2)
+
+    def test_scope_assigned_excludes_another_adventurers_assignment(self) -> None:
+        quest = make_quest(self.giver, status=QuestStatus.IN_PROGRESS)
+        self.assign(quest, make_user())
+
+        response = self.get("/api/v1/quests/?scope=assigned")
+
+        self.assertEqual(self.body(response)["data"]["count"], 0)
+
+    def test_scope_assigned_excludes_applications_that_were_not_accepted(self) -> None:
+        # An application that was never accepted — or whose assignment ended —
+        # does not put the quest in this caller's assigned list.
+        for status in (
+            ApplicationStatus.APPLIED,
+            ApplicationStatus.REJECTED,
+            ApplicationStatus.WITHDRAWN,
+            ApplicationStatus.TIMED_OUT,
+        ):
+            self.assign(make_quest(self.giver), self.viewer, status=status)
+
+        response = self.get("/api/v1/quests/?scope=assigned")
+
+        self.assertEqual(self.body(response)["data"]["count"], 0)
+
+    def test_scope_assigned_can_filter_by_status(self) -> None:
+        self.assign(make_quest(self.giver, status=QuestStatus.IN_PROGRESS), self.viewer)
+        paid = make_quest(self.giver, status=QuestStatus.PAID)
+        self.assign(paid, self.viewer)
+
+        response = self.get("/api/v1/quests/?scope=assigned&status=paid")
+
+        results = self.body(response)["data"]["results"]
+        self.assertEqual(len(results), 1)
+        self.assertEqual(results[0]["id"], str(paid.id))
+
+    def test_scope_assigned_needs_no_coordinates(self) -> None:
+        # Unlike the Guild, the caller's own listings have no radius to measure
+        # from, so a request without a position is valid.
+        self.assign(make_quest(self.giver), self.viewer)
+
+        response = self.get("/api/v1/quests/?scope=assigned")
+
+        self.assertEqual(response.status_code, 200)
+        self.assertNotIn("distance_km", self.body(response)["data"]["results"][0])
+
+    def test_rejects_an_unknown_scope(self) -> None:
+        response = self.get("/api/v1/quests/?scope=everyone")
 
         self.assertEqual(response.status_code, 400)
         self.assertIn("scope", self.body(response)["error"]["details"])

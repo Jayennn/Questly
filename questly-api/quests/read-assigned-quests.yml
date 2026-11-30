@@ -1,0 +1,56 @@
+info:
+  name: Read Assigned Quests
+  type: http
+  seq: 25
+
+http:
+  method: GET
+  url: "{{baseUrl}}/api/v1/quests/?scope=assigned"
+  auth:
+    type: bearer
+    token: "{{applicantOneToken}}"
+
+runtime:
+  scripts:
+    - type: tests
+      code: |-
+        test("returns 200", function () {
+          expect(res.getStatus()).to.equal(200);
+        });
+        test("the quest this account was accepted for is here", function () {
+          const ids = res.getBody().data.results.map((row) => row.id);
+          expect(ids).to.include(bru.getVar("questId"));
+        });
+        test("the accepted application survives payment", function () {
+          const row = res
+            .getBody()
+            .data.results.find((r) => r.id === bru.getVar("questId"));
+          expect(row.my_application.status).to.equal("accepted");
+        });
+
+docs: |-
+  The Adventurer's side of the history: `GET /api/v1/quests/?scope=assigned`
+  lists the quests whose accepted application is the caller's. Authenticated.
+
+  `accepted` is the only application status a live or finished assignment keeps,
+  so this scope covers `accepted`, `in_progress`, `completed` and `paid`. A
+  withdrawal or a start-window timeout ends the assignment and the quest is no
+  longer the caller's, so it drops out.
+
+  Unlike the Guild, no coordinates are needed — there is no radius to measure
+  from — and `?status=` narrows the listing the same way it does for
+  `scope=mine`.
+
+  This request runs last, after `Confirm Completion` and the ratings, because by
+  then the quest has been paid: it is the proof that a finished quest stays in
+  the Adventurer's history rather than only the ones still being worked on.
+
+  Expected: 200 with `count`, `page`, `page_size`, `results`.
+  Errors: 400 for an unknown scope or status value; 401 unauthenticated.
+
+settings:
+  encodeUrl: true
+  timeout: 0
+  followRedirects: true
+  maxRedirects: 5
+  forwardAuthorizationHeader: false

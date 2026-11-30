@@ -40,11 +40,15 @@ class QuestCategory(models.TextChoices):
 class ApplicationStatus(models.TextChoices):
     """Lifecycle state of one Adventurer's application to one quest.
 
-    The full vocabulary is declared now for the same reason as `QuestStatus`:
-    clients branch on these strings. Only `applied`, `accepted` and `rejected`
-    are reachable in this build; `withdrawn`, `timed_out`, `expired`,
-    `cancelled_by_giver` and `cancelled_by_admin` arrive with cancellation and
-    the scheduled workers.
+    Every value is reachable: `applied` at submission, `accepted` and `rejected`
+    at the Quest Giver's decision, `withdrawn` when the Adventurer gives up an
+    assignment (E-30), `timed_out` when the start window closes (T13),
+    `expired` when the quest deadline passes with the application still live,
+    and the two `cancelled_by_*` values when a Quest Giver or an Admin ends it.
+
+    `accepted` is the only state that outlives the work: it is kept through
+    `in_progress`, `completed` and `paid`, which is what makes "the accepted
+    application" answerable for a finished quest.
     """
 
     APPLIED = "applied"
