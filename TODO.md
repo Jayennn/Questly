@@ -1,6 +1,8 @@
 # TODO
 
-Open decisions, not commitments. Nothing here is implemented.
+Open decisions and the state of the work around them. Sections marked done
+record what exists in the codebase today; anything under "still missing" is not
+implemented.
 
 ## Admin — sanctions and audit now exist
 
@@ -17,15 +19,16 @@ impose. Now:
 | `manage.py expire_sanctions` | restores a suspension whose period ran out |
 
 What that leaves below: the older paragraphs are kept because the reasoning still
-holds for the parts that are missing — the Admin client, and the three endpoints
-that need chat or the review claim.
+holds for the parts that are missing — the Admin client's operational screens,
+message deletion (needs chat), and withdrawal reconciliation (`E-66`).
 
-## Identity verification — stage A done, the document still missing
+## Identity verification — the document is stored; the bank inquiry is not
 
-The gap this names honestly: **there is no KTP document.** A reviewer approves a
-legal name and a 16-digit number that the account typed, with nothing to compare
-them against. Everything below makes the *review process* correct; it does not
-make the claim evidenced.
+An Admin reviews a legal name, a 16-digit number and the uploaded KTP, and the
+account becomes `verified` only when that Admin says the name matches the
+document. What the platform still cannot answer is whether the *bank* agrees that
+the account number belongs to that person: no account-inquiry call exists, so
+`name_checked_by` reports `identity` and never `provider`.
 
 Done:
 
@@ -78,8 +81,9 @@ unchanged, but no run here used the exact container it names.
 | `GET /api/v1/admin/users/reported/` | accounts with live reports, grouped |
 | `GET /api/v1/admin/users/{id}/moderation/` | one account, for judging a report |
 
-Still missing from the Admin surface: message deletion (`E-46`, needs chat), the
-review claim (`E-63`), and the withdrawal reconciliation reads (`E-65`, `E-66`).
+Still missing from the Admin surface: message deletion (`E-46`, needs chat) and
+the withdrawal reconcile action (`E-66`). The review claim (`E-63`) and the
+withdrawal queue (`E-65`) exist.
 
 ## Admin — the rest
 
@@ -93,22 +97,23 @@ The first admin comes from `manage.py seed_admin`; every later one from
 `manage.py set_role <email>`. There is no HTTP path to becoming an admin, and
 there should not be.
 
-Still missing below. Today the only way to change `account_status`
-or `verification_status` is the database or Django admin, and `/admin/` logs in
-against Django's own `auth.User`, not this project's `User` — so the accounts
-the API creates cannot reach it.
+Still missing below. The API can suspend, ban, lift a sanction, approve or reject
+a verification, moderate a report and delete a quest; what does not exist is an
+Admin client that uses those routes, and a Django admin wired to this project's
+`User` — `/admin/` logs in against Django's own `auth.User`, so the accounts the
+API creates cannot reach it.
 
 ### What blocks admin work
 
 | Fact | Where |
 |---|---|
 | ~~`User` has no `role` field~~ — `role` exists and gates `IsAdmin` | `apps/users/models.py` |
-| `AUTH_USER_MODEL` is unset, so `auth.User` is the only admin principal | `config/settings.py` |
-| `admin.site.register(User)` exposes the table, but `/admin/` login uses `auth.User` — still true, and now less consequential: moderation is an API surface | `apps/users/admin.py` |
+| `AUTH_USER_MODEL` is unset, so `auth.User` is the only Django admin principal | `config/settings.py` |
+| `admin.site.register(User)` exposes the table, but `/admin/` login uses `auth.User` — still true, and less consequential now that moderation is an API surface | `apps/users/admin.py` |
 | ~~`GET /api/v1/users/` returns email and phone to any authenticated account~~ — **fixed**: the list now serialises the public shape only | `apps/users/views.py` |
 | ~~`verification_status` exists with no submission, document, reviewer, or queue behind it~~ — done: submissions, a queue and approve/reject exist | `apps/users/enums.py` |
 | ~~`account_status` exists with no endpoint that sets it~~ — done | `apps/users/views.py` |
-| **No admin client in this repo** (only `backend/`, `mobile/`, `questly-api/`) — the whole Admin API exists and nothing consumes it | repository root |
+| **The Admin client is a scaffold** — `admin/` has the router, the layout, a health-check dashboard and an axios client; no login route and no operational screen | `admin/src/` |
 
 ### Decisions to settle first
 
@@ -129,27 +134,25 @@ the API creates cannot reach it.
    read from the row per request, not from the token, so a demotion cannot
    outlive its token.
 
-2. **How does an admin authenticate?** Same `POST /api/v1/auth/login/` with a role in
-   the token, or a separate path? The design contract uses the same endpoint and
-   a distinct response variant.
+2. ~~**How does an admin authenticate?**~~ Settled by the implementation: the same
+   `POST /api/v1/auth/login/`, with `role` read from the `User` row on every
+   request rather than carried in the token. A demotion therefore takes effect
+   immediately.
 
-3. **What is in scope for the first cut?** Candidates, cheapest first:
-   - list and search accounts (exists, ungated)
-   - set `account_status` to suspended/banned, and lift it
-   - review a verification submission: approve / reject
-   - delete a quest with refund
-   Verification review is the one the product needs first; suspension is a single
-   field write.
+3. ~~**What is in scope for the first cut?**~~ Done: list accounts, suspend/ban
+   and lift, review a verification submission, and delete a quest with refund.
 
 4. **Should `GET /api/v1/users/` become admin-only?** The PII leak is fixed — the
-   list returns only the public shape. What remains is that the `verification_status`
-   and `account_status` filters let a caller infer moderation state from which
-   accounts appear. Closing that needs an admin principal, not a serializer
-   change, so it stays open until decision 1 is settled.
+   list returns only the public shape — and the admin principal exists. What
+   remains is that the `verification_status` and `account_status` filters let any
+   authenticated caller infer moderation state from which accounts appear. That
+   is now a one-line permission change plus a client update, not a missing
+   capability.
 
-5. **Django admin or a separate SPA?** The design contract specifies a React +
-   Vite SPA for the demo. Django admin would cover the same operations in
-   minutes and is already enabled. Worth deciding before building either.
+5. ~~**Django admin or a separate SPA?**~~ A separate SPA: `admin/` is a React +
+   Vite console (the design contract's choice) and is scaffolded but not built
+   out. Django admin stays enabled but is disconnected from this project's
+   `User` while `AUTH_USER_MODEL` is unset.
 
 ### Not decided, recorded so they are not forgotten
 
@@ -228,7 +231,7 @@ What is missing is everything between the trigger and the money:
   confirming, through the same `_release_and_pay` the confirm endpoint uses.
   `AUTO_RELEASE_ENABLED=false` makes confirmation strictly manual and is
   reported to clients as `confirmation_deadline.auto_release_enabled: false`.
-  Still missing: nothing schedules it — wire the command to cron or a timer.
+  It is scheduled: `manage.py sweep` runs it, and `deploy/` carries the timers.
 
 ### Decisions to settle before building it
 

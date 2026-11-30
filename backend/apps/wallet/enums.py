@@ -4,10 +4,18 @@ from django.db import models
 class AccountType(models.TextChoices):
     """What a ledger account represents.
 
-    `user_available` is the only one reachable in this build. The others are
-    declared because the ledger is double-entry: a credit has to come from
-    somewhere, and naming the counter-account now means the escrow and
-    withdrawal work does not have to rename anything.
+    All five are in use, and the set is what makes the ledger double-entry: a
+    credit has to come from somewhere, so every movement names both sides.
+
+    - `user_available` — the money an account can spend. One per user.
+    - `user_escrow` — the hold a published quest places on its Quest Giver. One
+      per quest, keyed by quest id, so refunding one quest cannot touch another.
+    - `platform_commission` — the platform's cut of a completed quest.
+    - `withdrawal_clearing` — funds reserved for a payout, one per withdrawal,
+      between the reserve and the bank's answer.
+    - `external_gateway` — the contra account for money entering or leaving the
+      system. Negative by design, which is why the balance check in
+      `services.ledger.post` applies to `user_available` only.
     """
 
     USER_AVAILABLE = "user_available"
