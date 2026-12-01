@@ -1,0 +1,99 @@
+info:
+  name: Admin Reconcile Withdrawal
+  type: http
+  seq: 23
+  tags:
+    - withdrawal
+
+http:
+  method: POST
+  url: "{{baseUrl}}/api/v1/admin/withdrawals/{{reconcileWithdrawalId}}/reconcile/"
+  auth:
+    type: bearer
+    token: "{{adminAccessToken}}"
+  body:
+    type: json
+    data: |-
+      {
+        "outcome": "failed",
+        "provider_reference": "po-reconcile-dashboard-1",
+        "reason": "Gateway dashboard shows the payout was rejected by the beneficiary bank."
+      }
+
+runtime:
+  scripts:
+    - type: tests
+      code: |-
+        test("returns 200", function () {
+          expect(res.getStatus()).to.equal(200);
+        });
+        test("the payout is failed, not left in flight", function () {
+          expect(res.getBody().data.withdrawal.status).to.equal("failed");
+        });
+        test("the whole debit comes back, fee included", function () {
+          // A payout that did not happen costs nothing: the refund is the amount
+          // plus the platform's fee, which is what `refundable` states.
+          const refund = res.getBody().data.refunded;
+          expect(refund.amount).to.equal(bru.getVar("reconcileRefundable"));
+        });
+        test("the decision names the operator and the evidence", function () {
+          const reconciliation = res.getBody().data.withdrawal.reconciliation;
+          expect(reconciliation.reconciled_by).to.be.a("string");
+          expect(reconciliation.reconciled_at).to.be.a("string");
+          expect(reconciliation.provider_reference).to.equal(
+            "po-reconcile-dashboard-1"
+          );
+          expect(reconciliation.note).to.be.a("string");
+        });
+        test("the destination is still masked", function () {
+          // The queue never carries the full number, and the reconcile response
+          // is the same payload — a refund must not leak what the listing hides.
+          expect(JSON.stringify(res.getBody())).to.not.include("1234567890");
+        });
+
+docs: |-
+  E-66: resolve a payout from the operator's evidence
+  (`POST /api/v1/admin/withdrawals/{id}/reconcile/`). **Admin only.**
+
+  Three inputs, all required:
+
+  | Field | Meaning |
+  |---|---|
+  | `outcome` | `succeeded` (the bank paid) or `failed` (refund the wallet) |
+  | `provider_reference` | the id read off the gateway's dashboard |
+  | `reason` | 10–500 characters: why the operator concluded this |
+
+  **What each outcome does to the money.**
+
+  - `succeeded` posts `clearing -> external`. The user's balance does not move —
+    the reserve already debited them when the payout was requested.
+  - `failed` posts `clearing -> available` for the *whole* debit, fee included,
+    and marks the row `failed` with `failure_code: "RECONCILED_FAILED"`.
+
+  Both reuse the ledger idempotency keys the callback path uses
+  (`withdrawal_settle:{id}`, `withdrawal_reversal:{id}`), so a second posting of
+  the same event is refused by the ledger even if two paths raced.
+
+  **Only a `processing` row can be resolved.** Anything already terminal answers
+  `409 WITHDRAWAL_ALREADY_RESOLVED` — resolving it again is either a double
+  refund or a settlement of money already returned.
+
+  **A late callback cannot double-apply.** `settle()` and `fail()` ignore a
+  terminal row, so a retried webhook changes nothing. The one exception is a
+  `REVERSED` callback, which means the bank credited and then pulled the money
+  back — a real event that must reverse whichever path decided the row.
+
+  The audit entry is `withdrawal_reconciled`, naming the operator, the previous
+  and new status, the reference and the reason. Never the account number.
+
+  Errors: 400 missing/invalid `outcome`, `provider_reference` or `reason`; 401;
+  403 not an Admin; 404 no such withdrawal; 409 already resolved; 429 too many.
+
+  Expected: 200 with the resolved row and, for a refund, the amount returned.
+
+settings:
+  encodeUrl: true
+  timeout: 0
+  followRedirects: true
+  maxRedirects: 5
+  forwardAuthorizationHeader: false

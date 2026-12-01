@@ -51,16 +51,21 @@ runtime:
 docs: |-
   List every account (`GET /api/v1/users/`). Authenticated.
 
-  THIS ENDPOINT IS NOT ADMIN-GATED — this build has no admin principal, because
-  `User` carries no role or staff field. It therefore returns only the public
-  shape: `id`, `username`, `level`, `trust_score`, `created_at`. Email and phone
-  number are **not** in the response; serialising the full profile here made
-  every logged-in user able to harvest every other user's contact details by
-  paging through the list.
+  THIS ENDPOINT IS NOT ADMIN-GATED, and stays that way: it is reachable by any
+  authenticated account, so it returns only the public shape — `id`, `username`,
+  `level`, `trust_score`, `created_at`. Email and phone number are **not** in the
+  response; serialising the full profile here made every logged-in user able to
+  harvest every other user's contact details by paging through the list.
 
-  The filters still accept `verification_status` and `account_status`, so a
-  caller can infer moderation state from which accounts appear. Closing that
-  needs an admin principal, not a serializer change. See `TODO.md`.
+  The operator's version of this listing is `GET /api/v1/admin/users/`
+  (`users/Admin List Users`): same query, same filters, same pagination, an
+  `IsAdmin` gate and a shape that carries `account_status` and
+  `verification_status`. Widening this one instead is the regression it was
+  already fixed for.
+
+  The filters here still accept `verification_status` and `account_status`, so a
+  caller can infer moderation state from which accounts appear. Closing that is a
+  one-line permission change plus a client update — see `TODO.md`.
 
   | Param | Meaning |
   |---|---|

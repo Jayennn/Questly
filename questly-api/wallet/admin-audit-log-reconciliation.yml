@@ -1,0 +1,71 @@
+info:
+  name: Admin Audit Log (reconciliation)
+  type: http
+  seq: 24
+  tags:
+    - withdrawal
+
+http:
+  method: GET
+  url: "{{baseUrl}}/api/v1/admin/audit-logs/?action=withdrawal_reconciled"
+  auth:
+    type: bearer
+    token: "{{adminAccessToken}}"
+
+runtime:
+  scripts:
+    - type: tests
+      code: |-
+        test("returns 200", function () {
+          expect(res.getStatus()).to.equal(200);
+        });
+        test("the reconciliation from this run is in the log", function () {
+          const rows = res.getBody().data.results;
+          const row = rows.find(
+            (entry) => entry.object_id === bru.getVar("reconcileWithdrawalId")
+          );
+          expect(row).to.be.an("object");
+        });
+        test("the entry records the before and after state", function () {
+          const row = res.getBody().data.results.find(
+            (entry) => entry.object_id === bru.getVar("reconcileWithdrawalId")
+          );
+          expect(row.metadata.previous_status).to.equal("processing");
+          expect(row.metadata.new_status).to.equal("failed");
+        });
+        test("the entry names the acting admin", function () {
+          const row = res.getBody().data.results.find(
+            (entry) => entry.object_id === bru.getVar("reconcileWithdrawalId")
+          );
+          expect(row.actor.username).to.be.a("string");
+          expect(row.actor.id).to.be.a("string");
+        });
+        test("the operator's reason is kept, the account number is not", function () {
+          const row = res.getBody().data.results.find(
+            (entry) => entry.object_id === bru.getVar("reconcileWithdrawalId")
+          );
+          expect(row.metadata.reason).to.be.a("string");
+          expect(JSON.stringify(row)).to.not.include("1234567890");
+        });
+
+docs: |-
+  The audit trail for E-66 (`GET /api/v1/admin/audit-logs/?action=withdrawal_reconciled`).
+
+  A reconciliation is a money movement with a human behind it, so the log entry is
+  the record of *why*: `previous_status`, `new_status`, the provider reference and
+  the operator's note. This request is the proof that the action is filterable —
+  the catalogue rule is that every written action is a legal filter value, and an
+  action with no filter is an event an Admin cannot find.
+
+  `object_id` is the withdrawal id captured by
+  `wallet/Create Reconcile Candidate`, which is what makes the assertion about
+  *this run's* row rather than about any reconciliation that ever happened.
+
+  Expected: 200 with at least one row for this run's withdrawal.
+
+settings:
+  encodeUrl: true
+  timeout: 0
+  followRedirects: true
+  maxRedirects: 5
+  forwardAuthorizationHeader: false

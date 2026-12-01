@@ -1,14 +1,18 @@
 info:
   name: Read Assigned Quests
   type: http
-  seq: 25
+  seq: 28
 
 http:
   method: GET
   url: "{{baseUrl}}/api/v1/quests/?scope=assigned"
   auth:
     type: bearer
-    token: "{{applicantOneToken}}"
+    # The second applicant, because this is the account that gets accepted:
+    # `quests/Reject Applicant` rejects applicant one and
+    # `quests/Approve Applicant` accepts the remaining candidate. Reading this
+    # scope as the rejected applicant would assert that a refusal is a history.
+    token: "{{applicantTwoToken}}"
 
 runtime:
   scripts:
@@ -44,6 +48,10 @@ docs: |-
   This request runs last, after `Confirm Completion` and the ratings, because by
   then the quest has been paid: it is the proof that a finished quest stays in
   the Adventurer's history rather than only the ones still being worked on.
+
+  It runs as `applicantTwoToken` — the applicant that was **accepted**. Applicant
+  one is rejected earlier in the run, and a rejected application is not an
+  assignment, so this scope correctly answers an empty list for that account.
 
   Expected: 200 with `count`, `page`, `page_size`, `results`.
   Errors: 400 for an unknown scope or status value; 401 unauthenticated.

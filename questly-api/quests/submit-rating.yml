@@ -1,7 +1,7 @@
 info:
   name: Submit Rating
   type: http
-  seq: 16
+  seq: 19
 
 http:
   method: POST

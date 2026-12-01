@@ -1,0 +1,66 @@
+info:
+  name: Read Evidence
+  type: http
+  seq: 15
+  tags:
+    - quests
+
+http:
+  method: GET
+  url: "{{baseUrl}}/api/v1/quests/{{questId}}/evidence/"
+  auth:
+    type: bearer
+    token: "{{applicantTwoToken}}"
+
+runtime:
+  scripts:
+    - type: tests
+      code: |-
+        test("returns 200", function () {
+          expect(res.getStatus()).to.equal(200);
+        });
+        test("the photo uploaded for this quest is listed", function () {
+          const data = res.getBody().data;
+          expect(data.count).to.be.at.least(1);
+          const ids = data.results.map((row) => row.id);
+          expect(ids).to.include(bru.getVar("evidenceId"));
+        });
+        test("every row carries a fresh signed URL", function () {
+          for (const row of res.getBody().data.results) {
+            expect(row.url).to.include("X-Amz-Signature");
+            expect(row.url_expires_at).to.be.a("string");
+          }
+        });
+        test("the listing never returns a bare object key", function () {
+          // The key is inside the signed URL's path — that is what a presigned
+          // URL is. What must not come back is the key as a *field*, which a
+          // client would use to build a URL the platform did not authorize.
+          for (const row of res.getBody().data.results) {
+            expect(row).to.not.have.property("object_key");
+            expect(row).to.not.have.property("key");
+          }
+        });
+
+docs: |-
+  Read a quest's completion photos (`GET /api/v1/quests/{id}/evidence/`).
+
+  Readable by **the Quest Giver, the assigned Adventurer, and an Admin** — the two
+  people the work is between, plus the moderator. An unrelated authenticated
+  account gets `403 EVIDENCE_FORBIDDEN`; see `quests/Read Evidence (forbidden)`.
+
+  Every item carries a short-lived signed URL (`PRESIGNED_URL_TTL_SECONDS`, ten
+  minutes) rather than a public one: the evidence bucket is private, and a photo of
+  somebody's finished work is still a photo of their home. Re-reading issues a new
+  URL, which is why a screen refetches rather than caching the link.
+
+  A `removed` item is not listed at all. Removal deletes the object *and* filters
+  the row, so the photo stops being reachable rather than merely being hidden.
+
+  Expected: 200 with `count` and `results`.
+
+settings:
+  encodeUrl: true
+  timeout: 0
+  followRedirects: true
+  maxRedirects: 5
+  forwardAuthorizationHeader: false

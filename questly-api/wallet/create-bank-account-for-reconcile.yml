@@ -1,0 +1,52 @@
+info:
+  name: Create Bank Account for Reconcile
+  type: http
+  seq: 21
+  tags:
+    - withdrawal
+
+http:
+  method: POST
+  url: "{{baseUrl}}/api/v1/wallet/bank-accounts/"
+  auth:
+    type: bearer
+    token: "{{verifiedAccessToken}}"
+  body:
+    type: json
+    data: |-
+      {
+        "bank_code": "BCA",
+        "account_number": "1234567890",
+        "account_holder_name": "Alex Pratama"
+      }
+
+runtime:
+  scripts:
+    - type: tests
+      code: |-
+        test("returns 201", function () {
+          expect(res.getStatus()).to.equal(201);
+        });
+    - type: after-response
+      code: |-
+        bru.setVar("reconcileBankAccountId", res.getBody().data.id);
+
+docs: |-
+  A destination for the reconciliation setup (`POST /api/v1/wallet/bank-accounts/`).
+
+  The same account `wallet/Create Bank Account` saves, re-saved after
+  `wallet/Delete Bank Account` removed it. Deleting is a hard delete, so the
+  unique constraint on `(user, bank_code, account_number)` no longer holds the
+  slot — which is why this request is here rather than reusing the deleted id.
+
+  Setup for `wallet/Create Reconcile Candidate`. A withdrawal names a saved
+  account; without one there is nothing to reconcile.
+
+  Expected: 201.
+
+settings:
+  encodeUrl: true
+  timeout: 0
+  followRedirects: true
+  maxRedirects: 5
+  forwardAuthorizationHeader: false

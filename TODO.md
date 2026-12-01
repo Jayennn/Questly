@@ -15,12 +15,14 @@ impose. Now:
 | `POST /api/v1/admin/users/{id}/suspend/` | `active` → `suspended`; quests and escrow untouched |
 | `POST /api/v1/admin/users/{id}/ban/` | `→ banned`; owned quests cancelled and refunded, held assignments released, pending applications closed |
 | `POST /api/v1/admin/users/{id}/sanction/lift/` | `→ active`; `verification_status` untouched |
+| `GET /api/v1/admin/users/` | every account, filterable, with the moderation fields; `IsAdmin`, and the public `GET /users/` is unchanged |
 | `GET /api/v1/admin/audit-logs/` | append-only, filterable by actor, action, object |
 | `manage.py expire_sanctions` | restores a suspension whose period ran out |
 
-What that leaves below: the older paragraphs are kept because the reasoning still
-holds for the parts that are missing — the Admin client's operational screens,
-message deletion (needs chat), and withdrawal reconciliation (`E-66`).
+The console now uses all of it: `/verifications`, `/moderation`, `/users` (the
+directory, over `GET /admin/users/`), `/withdrawals` and `/audit-logs`. What that
+leaves below is kept because the reasoning still holds for the one part that is
+missing — message deletion (needs chat).
 
 ## Identity verification — the document is stored; the bank inquiry is not
 
@@ -81,9 +83,9 @@ unchanged, but no run here used the exact container it names.
 | `GET /api/v1/admin/users/reported/` | accounts with live reports, grouped |
 | `GET /api/v1/admin/users/{id}/moderation/` | one account, for judging a report |
 
-Still missing from the Admin surface: message deletion (`E-46`, needs chat) and
-the withdrawal reconcile action (`E-66`). The review claim (`E-63`) and the
-withdrawal queue (`E-65`) exist.
+Still missing from the Admin surface: message deletion (`E-46`, needs chat). The
+review claim (`E-63`), the withdrawal queue (`E-65`) and the reconcile action
+(`E-66`) all exist.
 
 ## Admin — the rest
 
@@ -97,11 +99,11 @@ The first admin comes from `manage.py seed_admin`; every later one from
 `manage.py set_role <email>`. There is no HTTP path to becoming an admin, and
 there should not be.
 
-Still missing below. The API can suspend, ban, lift a sanction, approve or reject
-a verification, moderate a report and delete a quest; what does not exist is an
-Admin client that uses those routes, and a Django admin wired to this project's
-`User` — `/admin/` logs in against Django's own `auth.User`, so the accounts the
-API creates cannot reach it.
+The API can suspend, ban, lift a sanction, approve or reject a verification,
+moderate a report, delete a quest, list accounts for an Admin and read the audit
+log, and `admin/` is a console that uses every one of those routes. What is still
+missing is a Django admin wired to this project's `User` — `/admin/` logs in
+against Django's own `auth.User`, so the accounts the API creates cannot reach it.
 
 ### What blocks admin work
 
@@ -113,7 +115,7 @@ API creates cannot reach it.
 | ~~`GET /api/v1/users/` returns email and phone to any authenticated account~~ — **fixed**: the list now serialises the public shape only | `apps/users/views.py` |
 | ~~`verification_status` exists with no submission, document, reviewer, or queue behind it~~ — done: submissions, a queue and approve/reject exist | `apps/users/enums.py` |
 | ~~`account_status` exists with no endpoint that sets it~~ — done | `apps/users/views.py` |
-| **The Admin client is a scaffold** — `admin/` has the router, the layout, a health-check dashboard and an axios client; no login route and no operational screen | `admin/src/` |
+| ~~**The Admin client is a scaffold**~~ — **fixed**: `admin/` has login, the verification queue, moderation (reports, quests, reported accounts), the withdrawal queue, the account directory, the audit log, and the health dashboard | `admin/src/` |
 
 ### Decisions to settle first
 
@@ -271,10 +273,101 @@ that a cross-cutting API change does not also carry a UI fix.
   fix is to read the media query through `useSyncExternalStore` instead of
   mirroring it into state.
 
-## Tracked separately
+## Request correlation — implemented
 
-- **Request correlation.** The design contract's error envelope carries a
-  `request_id`; this build's does not, because nothing correlates a log line to a
-  request yet. `questly-api/README.md` records the gap in the deviations table.
-  Adding it means a middleware that mints an id, a log format that carries it,
-  and the field on every error — a change to the logging layer, not the envelope.
+The design contract's error envelope carries a `request_id`, and this build now
+does too. `config/middleware.py` mints one per request (adopting a usable
+`X-Request-ID` from the caller), puts it on `request.request_id`, returns it in
+the response header, and the error envelope carries it as well.
+
+`config/log_config.py` writes one JSON object per line with that id on every
+record — including the `django.request` summary line, which Django writes after
+the middleware chain has returned and which therefore reads the id from the
+request the record carries. The formatter redacts bearer tokens, JWTs,
+`password=`/`token=` pairs, presigned-URL signatures and 16-digit numbers before a
+line reaches a file.
+
+Two deliberate limits:
+
+- **Not on success responses' bodies.** A `{success, message, data}` envelope is
+  what a client parses; adding a correlation field there would make every screen's
+  type a little wider for a value it never reads. The header carries it for
+  anything that wants it.
+- **Not a tracing system.** One id per request, no spans, no propagation beyond
+  the boundary header. That is the scope the contract asked for.
+
+## Withdrawal reconciliation — implemented (`E-66`)
+
+`POST /api/v1/admin/withdrawals/{id}/reconcile/` resolves a payout the gateway
+never answered. It is the one route in the wallet that moves money on a human's
+decision, so it is shaped around evidence:
+
+| Input | Why it is required |
+|---|---|
+| `outcome` | `succeeded` or `failed`. The operator read the dashboard; the platform did not. |
+| `provider_reference` | The id the decision was read from, kept on the row and in the audit entry. |
+| `reason` | 10–500 characters. The justification is the point. |
+
+- **Only `processing` can be resolved.** A terminal row answers `409
+  WITHDRAWAL_ALREADY_RESOLVED`: resolving it again is either a double refund or a
+  settlement of money already returned.
+- **The postings are the callback's.** `withdrawal_settle:{id}` and
+  `withdrawal_reversal:{id}` are reused, so the ledger refuses a second posting of
+  the same event even if two paths raced.
+- **A late callback cannot double-apply.** `settle()` and `fail()` already ignore
+  a terminal row. The one exception is a `REVERSED` callback — the bank credited
+  and pulled it back — which is a real event and reverses whichever path decided.
+- **Locking** is the withdrawal row first, then the owner's available account when
+  refunding: the same order `request_withdrawal` takes, so the two serialize.
+- The audit action is `withdrawal_reconciled`, naming the operator, the previous
+  and new status, the reference and the reason. Never the account number.
+
+`manage.py reconcile_withdrawals` still exists and is still the path that reads
+the gateway. The admin action is for the rows the gateway will not answer.
+
+## Quest completion evidence — implemented (`E-34` / `E-35`)
+
+`POST /api/v1/quests/{id}/evidence/` stores a photo of the finished work;
+`GET` on the same path lists them with short-lived signed URLs. And
+`complete_work` **now requires at least one item** — the gap this closes is the
+one that used to be recorded here, where the Adventurer asserted the work was done
+and the Quest Giver was asked to release escrow on that statement alone.
+
+| Concern | Decision |
+|---|---|
+| Storage | `EvidenceStorage` over `EVIDENCE_BUCKET_NAME`, a **separate bucket** from KTP. A prefix is a naming convention; a bucket is a policy, and an IAM principal scoped to one cannot read the other. |
+| Validation | Format, size and dimensions from the decoded image; re-encoded, which strips EXIF — a photo of a doorstep must not carry the coordinates of the doorstep. |
+| Moderation | A seam, not a pretence. `EvidenceModerator` is the interface, `LocalModerator` the shipped implementation (deterministic, offline), `EVIDENCE_MODERATOR` the setting. A flagged photo is still stored and still shown; a person is the judge. |
+| Removal | An Admin removes an item; the object is deleted as well as the row filtered, so it stops being reachable rather than merely being hidden. |
+| Read access | Quest Giver, assigned Adventurer, Admin. Anyone else gets `403 EVIDENCE_FORBIDDEN`. |
+
+Known limits, stated rather than hidden:
+
+- There is **no automated content classification**. The local moderator flags an
+  image too coarse to show work and approves the rest. Anything beyond that is a
+  person's judgement, which is why removal exists and why the interface is one
+  method a real provider can implement.
+- **Removal has a console surface.** The admin console's reported-quest panel
+  lists the quest's photos and offers removal behind a required reason, against
+  `POST …/evidence/{evidence_id}/remove/`; the object is deleted as well as the
+  row marked, and the listing stops serving it.
+- The orphan sweep now covers both buckets in one run
+  (`manage.py purge_orphan_objects`), so a deployment with one timer sweeps KTP
+  and evidence together.
+
+## Quest confirmation on mobile (`E-36`)
+
+The Quest Giver could confirm a payout only through the API. The quest sheet now
+carries the action, beside the photos it is being asked to accept.
+
+| Concern | Decision |
+|---|---|
+| Gating | `canConfirmCompletion` in `mobile/src/lib/completion.ts`: owner **and** `completed`, nothing else. An `in_progress` quest has no payout to release and a `paid` one has already released it; offering the button would be offering a 409. |
+| Two steps | The first press opens a confirmation card naming the amount and saying the release is final; the mutation fires only from the second. One stray tap on a screen full of photos must not move money. |
+| Footer | `footerAction` (same module) replaces the sheet's local mapping: "Your quest" while the quest is live, then the real status — so a paid quest does not sit under a footer that reads as if nothing happened. |
+| Invalidation | Quest detail, the whole `["quests"]` prefix (history on both sides, the Guild, the evidence listing), and the ledger — the giver's held balance drops and the Adventurer is credited. |
+| Feedback | The success panel reads the split out of the response (`payment_amount`, `adventurer_net`, `platform_commission`) rather than restating the price, and outlives the action so it is still there after the refetch flips the quest to `paid`. |
+
+Known limit: the payout amount shown before confirming is the quest's
+`payment_amount`; the commission split is only known after the server computes it,
+so it is shown in the success panel rather than predicted.

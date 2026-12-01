@@ -1,0 +1,51 @@
+info:
+  name: Admin Reconcile (forbidden)
+  type: http
+  seq: 20
+  tags:
+    - withdrawal
+
+http:
+  method: POST
+  url: "{{baseUrl}}/api/v1/admin/withdrawals/{{withdrawalId}}/reconcile/"
+  auth:
+    type: bearer
+    token: "{{verifiedAccessToken}}"
+  body:
+    type: json
+    data: |-
+      {
+        "outcome": "succeeded",
+        "provider_reference": "po-not-permitted",
+        "reason": "An ordinary account must not be able to move money out of the queue."
+      }
+
+runtime:
+  scripts:
+    - type: tests
+      code: |-
+        test("an ordinary account is refused", function () {
+          // Resolving a payout is a money movement. This is the check that keeps
+          // it to the operators, not merely undocumented.
+          expect(res.getStatus()).to.equal(403);
+        });
+        test("the refusal is the standard envelope", function () {
+          expect(res.getBody().error.code).to.equal("PERMISSION_DENIED");
+        });
+
+docs: |-
+  E-66, refused (`POST /api/v1/admin/withdrawals/{id}/reconcile/`).
+
+  Run as the verified account, which is not an admin. **403 is the expected
+  answer.** The queue itself is readable only by an admin (`wallet/Admin
+  Withdrawals (forbidden)`); this is the write half of the same gate, and it is
+  the half that matters — a resolved payout either settles money or refunds it.
+
+  Errors: 401 unauthenticated; 403 not an Admin.
+
+settings:
+  encodeUrl: true
+  timeout: 0
+  followRedirects: true
+  maxRedirects: 5
+  forwardAuthorizationHeader: false

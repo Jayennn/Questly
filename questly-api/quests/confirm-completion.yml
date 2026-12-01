@@ -1,7 +1,7 @@
 info:
   name: Confirm Completion
   type: http
-  seq: 15
+  seq: 18
 
 http:
   method: POST

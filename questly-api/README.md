@@ -20,11 +20,12 @@ file:
 bunx @usebruno/cli@latest run -r --env questly --env-var baseUrl=http://127.0.0.1:8012
 ```
 
-All 76 requests and 257 tests pass against a clean database.
+All 94 requests and 316 tests pass against a clean database.
 
 | Request | Endpoint | Auth | Success |
 |---|---|---|---|
 | `system/Health Check` | `GET /api/v1/health/` | none | 200 `{"status": "ok"}` |
+| `system/Request ID Correlation` | `GET /api/v1/health/` | none, `X-Request-ID` sent | 200 with the id echoed |
 | `auth/Register` | `POST /api/v1/auth/register/` | none | 201 user |
 | `auth/Login` | `POST /api/v1/auth/login/` | none | 200 user + token pair |
 | `auth/Refresh Access Token` | `POST /api/v1/auth/refresh/` | refresh token in body | 200 access token |
@@ -47,6 +48,8 @@ All 76 requests and 257 tests pass against a clean database.
 | `users/Suspended Login Is Refused` | `POST /api/v1/auth/login/` | none | 403 |
 | `users/Lift Sanction` | `POST /api/v1/admin/users/{id}/sanction/lift/` | bearer (admin) | 200 active |
 | `users/Audit Log` | `GET /api/v1/admin/audit-logs/` | bearer (admin) | 200 entries |
+| `users/Admin List Users` | `GET /api/v1/admin/users/` | bearer (admin) | 200 paginated accounts with status |
+| `users/Admin List Users (forbidden)` | `GET /api/v1/admin/users/` | bearer (user) | 403 |
 | `reports/Publish Reportable Quest` | `POST /api/v1/quests/` | bearer, verified | 201 quest (setup) |
 | `reports/Create Report` | `POST /api/v1/reports/` | bearer | 201 open report |
 | `reports/Report a User` | `POST /api/v1/reports/` | bearer | 201 open report (setup) |
@@ -73,6 +76,9 @@ All 76 requests and 257 tests pass against a clean database.
 | `quests/Reject Applicant` | `POST /api/v1/quests/{id}/reject/` | bearer, quest giver | 200 |
 | `quests/Approve Applicant` | `POST /api/v1/quests/{id}/approve/` | bearer, quest giver | 200 |
 | `quests/Start Work` | `POST /api/v1/quests/{id}/start/` | bearer, accepted adventurer | 200 |
+| `quests/Upload Evidence` | `POST /api/v1/quests/{id}/evidence/` | bearer, accepted adventurer, multipart | 201 evidence + signed URL |
+| `quests/Read Evidence` | `GET /api/v1/quests/{id}/evidence/` | bearer, participant | 200 photos, each a signed URL |
+| `quests/Read Evidence (forbidden)` | `GET /api/v1/quests/{id}/evidence/` | bearer (applicant, not assigned) | 403 |
 | `quests/Complete Work` | `POST /api/v1/quests/{id}/complete/` | bearer, accepted adventurer | 200 |
 | `quests/Confirm Completion` | `POST /api/v1/quests/{id}/confirm/` | bearer, quest giver | 200 |
 | `quests/Submit Rating` | `POST /api/v1/quests/{id}/rating/` | bearer, participant | 201 rating |
@@ -84,6 +90,7 @@ All 76 requests and 257 tests pass against a clean database.
 | `quests/Withdraw Application` | `POST /api/v1/quests/{id}/application/cancel/` | bearer, assigned adventurer | 200 quest reopened |
 | `quests/Cancel the Reopened Quest` | `POST /api/v1/quests/{id}/cancel/` | bearer, quest giver | 200 cancelled |
 | `quests/Cancel Quest` | `POST /api/v1/quests/{id}/cancel/` | bearer, quest giver | 200 |
+| `quests/Admin Remove Evidence` | `POST /api/v1/quests/{id}/evidence/{evidence_id}/remove/` | bearer (admin) | 200 removed, object deleted |
 | `wallet/Read My Wallet` | `GET /api/v1/wallet/` | bearer | 200 balance |
 | `wallet/Read My Statement` | `GET /api/v1/wallet/transactions/` | bearer | 200 entries |
 | `wallet/Create Top-Up` | `POST /api/v1/wallet/top-ups/` | bearer | 201 pending top-up |
@@ -98,6 +105,16 @@ All 76 requests and 257 tests pass against a clean database.
 | `wallet/Delete Bank Account` | `DELETE /api/v1/wallet/bank-accounts/{id}/` | bearer | 200 removed |
 | `wallet/Bank Accounts After Delete` | `GET /api/v1/wallet/bank-accounts/` | bearer | 200 without it |
 | `wallet/Withdrawal Inline Destination Refused` | `POST /api/v1/wallet/withdrawals/` | bearer | 400 |
+| `wallet/List Withdrawals` | `GET /api/v1/wallet/withdrawals/` | bearer | 200 own payouts |
+| `wallet/List Withdrawals (unauthenticated)` | `GET /api/v1/wallet/withdrawals/` | none | 401 |
+| `wallet/Admin Withdrawals` | `GET /api/v1/admin/withdrawals/` | bearer (admin) | 200 queue |
+| `wallet/Admin Withdrawals (processing)` | `GET /api/v1/admin/withdrawals/` | bearer (admin) | 200, every row `processing` with an age |
+| `wallet/Admin Withdrawals (forbidden)` | `GET /api/v1/admin/withdrawals/` | bearer (user) | 403 |
+| `wallet/Admin Reconcile (forbidden)` | `POST /api/v1/admin/withdrawals/{id}/reconcile/` | bearer (user) | 403 |
+| `wallet/Create Bank Account for Reconcile` | `POST /api/v1/wallet/bank-accounts/` | bearer, verified | 201 saved account (setup) |
+| `wallet/Create Reconcile Candidate` | `POST /api/v1/wallet/withdrawals/` | bearer, verified | 201 created (setup) |
+| `wallet/Admin Reconcile Withdrawal` | `POST /api/v1/admin/withdrawals/{id}/reconcile/` | bearer (admin) | 200 resolved + refunded |
+| `wallet/Admin Audit Log (reconciliation)` | `GET /api/v1/admin/audit-logs/?action=withdrawal_reconciled` | bearer (admin) | 200 the decision |
 | `gamification/My Gamification` | `GET /api/v1/gamification/me/` | bearer | 200 xp, level, trust |
 | `gamification/Leaderboard` | `GET /api/v1/gamification/leaderboard/` | bearer | 200 ranked rows |
 | `session/Logout` | `POST /api/v1/auth/logout/` | bearer + refresh token in body | 200 |
@@ -154,28 +171,48 @@ The collection is stateful: tokens and ids are captured as it runs. The folder
 21. `quests/Reject Applicant` — leaves the quest `applied`
 22. `quests/Approve Applicant` — accepts the remaining candidate
 23. `quests/Start Work` — `accepted` → `in_progress`
-24. `quests/Complete Work` — `in_progress` → `completed`
-25. `quests/Confirm Completion` — `completed` → `paid`
-26. `quests/Submit Rating` — the Adventurer rates the Quest Giver on the paid quest
-27. `quests/Read Ratings` — the bounded array, both directions
-28. `gamification/My Gamification` — XP, level and the Trust Score components
-29. `gamification/Leaderboard` — the current week
-30. `quests/Publish Quest to Withdraw From` — a fresh quest (setup)
-31. `quests/Apply to Withdraw Quest` — applicant one applies (setup)
-32. `quests/Approve Applicant to Withdraw` — creates the live assignment (setup)
-33. `quests/Withdraw Application` — `accepted` → `open`, application `withdrawn`
-34. `quests/Cancel the Reopened Quest` — proves the reopen is real, and refunds
-35. `quests/Publish Quest to Cancel` — a fresh quest, since the first is paid
-36. `quests/Cancel Quest` — `open` → `cancelled`
-37. `wallet/Read My Wallet` — a derived balance
-38. `wallet/Read My Statement` — the entries behind it
-39. `session/Logout` — **last**: it revokes both tokens
+24. `quests/Upload Evidence` — the photo E-34 requires, uploaded as the Adventurer
+25. `quests/Read Evidence` — the listing, one short-lived signed URL per row
+26. `quests/Read Evidence (forbidden)` — an applicant who is not the Adventurer gets `403`
+27. `quests/Complete Work` — `in_progress` → `completed`; refused without evidence
+28. `quests/Confirm Completion` — `completed` → `paid`, the escrow release
+29. `quests/Submit Rating` — the Adventurer rates the Quest Giver on the paid quest
+30. `quests/Read Ratings` — the bounded array, both directions
+31. `gamification/My Gamification` — XP, level and the Trust Score components
+32. `gamification/Leaderboard` — the current week
+33. `quests/Publish Quest to Withdraw From` — a fresh quest (setup)
+34. `quests/Apply to Withdraw Quest` — applicant one applies (setup)
+35. `quests/Approve Applicant to Withdraw` — creates the live assignment (setup)
+36. `quests/Withdraw Application` — `accepted` → `open`, application `withdrawn`
+37. `quests/Cancel the Reopened Quest` — proves the reopen is real, and refunds
+38. `quests/Publish Quest to Cancel` — a fresh quest, since the first is paid
+39. `quests/Cancel Quest` — `open` → `cancelled`
+40. `quests/Read Assigned Quests` — the Adventurer's side of the history, after the payouts
+41. `quests/Admin Remove Evidence` — the moderator path, on the paid quest's photo
+42. `wallet/Read My Wallet` — a derived balance
+43. `wallet/Read My Statement` — the entries behind it
+44. `session/Logout` — **last**: it revokes both tokens
 
 The sanction requests run in the `users/` folder (steps 14-17 in that folder's
 own ordering), against the second account. They must run after
 `users/Login Admin` — the suspension is an admin action — and the lifted sanction
 restores the account so the rest of the run is unaffected. `users/Suspended Login
 Is Refused` sits between them and asserts the suspension actually bites.
+
+The wallet folder's own ordering carries the payout chain, including the one
+route there that moves money on an operator's decision: a withdrawal is created
+and simulated (steps 8-11), the admin queue reads it (17-19), and steps 20-24
+create a second payout the gateway never answers, refuse reconciliation to an
+ordinary account, resolve it as `failed` with a provider reference and a reason,
+and read the audit entry that recorded the decision.
+
+The directory requests follow the audit log, at the end of that folder:
+`users/Admin List Users` reads `GET /admin/users/` as the admin and checks that a
+row carries the status the filter selects on, and `users/Admin List Users
+(forbidden)` reads the same path as the ordinary account and expects `403`. The
+filter assertion needs the verification flow to have run, which is why they sit
+last — the caller is verified by then and the second account is not, so the two
+make a filter that can be seen to include one and exclude the other.
 
 Logout lives in its own `session/` folder for exactly this reason. Inside `auth/`
 it would have run before the `users/` folder and revoked the token those requests
@@ -578,6 +615,52 @@ rest of the batch.
 
 `manage.py sweep` runs this on a timer, when `AUTO_RELEASE_ENABLED` is on.
 
+## Completion evidence (E-34 / E-35)
+
+`POST /api/v1/quests/{id}/evidence/` stores a photo of the finished work, and
+`GET` on the same path lists it. The photo is what `complete/` is allowed to act
+on: a quest with no evidence answers `409 EVIDENCE_REQUIRED`, so the Quest Giver
+is never asked to release escrow against the Adventurer's word alone. A `removed`
+item does not count — removing the proof cannot leave a completable quest with
+nothing to show.
+
+| Rule | Value |
+|---|---|
+| Who may upload | the assigned Adventurer, while the quest is `in_progress` |
+| Who may read | the Quest Giver, the assigned Adventurer, an Admin; anyone else gets `403 EVIDENCE_FORBIDDEN` |
+| Formats | JPEG, PNG, WebP, decided from the decoded bytes |
+| Max size | `EVIDENCE_MAX_BYTES`, 8 MB |
+| Min dimensions | `EVIDENCE_MIN_WIDTH` x `EVIDENCE_MIN_HEIGHT`, 320x240 |
+| Max items | `EVIDENCE_MAX_ITEMS`, 5 |
+
+The format is read from what Pillow decodes, not from the declared
+`Content-Type` or the filename, and the image is re-encoded on the way in. That is
+what strips EXIF: a photo of a doorstep must not carry the coordinates of the
+doorstep.
+
+**Storage is a separate bucket.** `EvidenceStorage` reads
+`EVIDENCE_BUCKET_NAME`, and the tests create it as its own bucket, not a prefix of
+the KTP one. A prefix is a naming convention; a bucket is a policy, and an IAM
+principal scoped to one cannot read the other.
+
+**Moderation is a seam, and this build says so.** `EvidenceModerator` is the
+interface, `LocalModerator` the shipped implementation — deterministic and
+offline, it flags an image too coarse to show work and approves the rest. There is
+no automated content classification. A flagged photo is still stored and still
+shown to the participants, because a person is the judge.
+
+**Removal is an Admin action with a reason.**
+`POST /api/v1/quests/{id}/evidence/{evidence_id}/remove/` deletes the object as
+well as marking the row, so it stops being reachable rather than merely being
+hidden, and it is audited as `quest_evidence_removed` with the reason. The reason
+is required (10–300 characters) because this is an action against a participant's
+material. A removed item does not count toward completion, and the listing stops
+serving it.
+
+**Reads are signed URLs, never keys.** Each row carries a short-lived presigned
+URL (`PRESIGNED_URL_TTL_SECONDS`, ten minutes) and its expiry. Re-reading issues a
+new one, which is why the screen refetches rather than caching the link.
+
 ## Base path, the version, and the trailing slash
 
 Every route is mounted under **`/api/v1/`** and **ends with a slash**. The slash
@@ -701,7 +784,7 @@ what this build actually does, so the differences are listed rather than hidden:
 | Logout | `204`, no body, optional `all_devices` | `200`, requires the refresh token in the body |
 | Session record | `Session` row + `sid` claim | No session table; revoked `jti`s in `RevokedToken` |
 | Suspended account | Can log in and read, cannot write | Rejected at authentication |
-| Error shape | `{"error": {code, message, details, request_id}}` with a closed code catalogue | `{"error": {code, message, details}}` — the catalogue is closed and enforced by a test; `request_id` is not implemented, because nothing correlates logs to a request yet |
+| Error shape | `{"error": {code, message, details, request_id}}` with a closed code catalogue | **Implemented.** The catalogue is closed and enforced by a test; `request_id` is the same value as the `X-Request-ID` response header and the one on every log line |
 | Password policy | 8–72 UTF-8 bytes, letter and digit, bcrypt 12 rounds | Minimum 8 characters, Django's default hasher |
 | Profile photo | `photo` upload to S3, signed `photo_url` | Not implemented |
 | Paths | No trailing slash | Trailing slash required |
@@ -712,17 +795,18 @@ what this build actually does, so the differences are listed rather than hidden:
 | Ban side effects | Also revokes every session (`sessions_revoked`) | `sessions_revoked: 0`, because there is no session table: authentication refuses a non-active account on every request, so a live token stops working immediately |
 | Sanctioning yourself | Not specified | `409`; the self-lift guard exists because imposing and lifting are separate decisions, and one Admin must not be able to lock out the others |
 | Withdrawal status | `requested`/`reserved`/`submitted`/`settled`/`failed`/`unknown` | `processing`/`succeeded`/`failed`/`reversed`. `processing` conflates reserved, submitted and unknown; `unknown` is not a value any row holds |
-| Withdrawal read fields | `provider_reference`, `failure_reason`, `requested_at`, `state_history`, `reconciliation` | `provider_ref`, `failure_code`, `created_at`; no `state_history` and no `reconciliation`, because neither is stored |
+| Withdrawal read fields | `provider_reference`, `failure_reason`, `requested_at`, `state_history`, `reconciliation` | `provider_ref`, `failure_code`, `created_at`; no `state_history`. The queue row carries `refundable` and `reconciliation {reconciled_by, reconciled_at, provider_reference, reason}`, which are the two facts E-66 writes |
 | Withdrawal listing pagination | Cursor (`cursor`, `limit`), `400 INVALID_CURSOR` | Page numbers (`page`, `page_size`); a page past the end is `404 PAGE_OUT_OF_RANGE` |
 | Admin refusal | `403 FORBIDDEN_ROLE` | `403 PERMISSION_DENIED`, from the closed catalogue |
-| Admin withdrawal detail | `E-66` is `POST …/{id}/reconcile` | No admin withdrawal detail and no reconcile route; `manage.py reconcile_withdrawals` is the only path that resolves a payout |
+| Admin withdrawal detail | `E-66` is `POST …/{id}/reconcile` | The reconcile route exists; there is still no `GET /admin/withdrawals/{id}/`, because the contract defines none |
 
 ## Coverage
 
 **Present:** identity verification (`E-05`, `E-06`, and the review queue and
 decisions behind them), wallet and ledger (`E-14`…`E-19`), the withdrawal queue
-(`E-65`), top-up and payout gateways with reconciliation, quests and applications
-(`E-22`…`E-29`), start, complete and confirm (`E-31`, `E-36`), ratings (`E-37`,
+(`E-65`) and its reconcile action (`E-66`), top-up and payout gateways with
+reconciliation, quests and applications (`E-22`…`E-29`), start, complete and
+confirm (`E-31`, `E-36`), completion evidence (`E-34`, `E-35`), ratings (`E-37`,
 `E-38`), and the gamification reads (`E-52`, `E-53`).
 
 Adventurer cancel after approval (`E-30`) and the assignment timeout (T13) are
@@ -738,12 +822,9 @@ Identity documents now have real storage: `E-05` takes a `multipart/form-data`
 upload, `E-08` returns a presigned URL to the claiming Admin, and `E-63` is the
 claim. `manage.py purge_orphan_objects` cleans the residue.
 
-**Absent, and a request would answer 404:** evidence upload and read (`E-34`,
-`E-35` — the storage exists now, but quest evidence also needs image moderation,
-which does not), location updates (`E-32`, `E-33`), chat and message deletion
-(`E-39`, `E-40`, `E-46`, `E-67`), notifications (`E-47`…`E-51`), escrow read
-(`E-21`), and withdrawal reconciliation (`E-66` — a `POST` that moves money, not a
-read).
+**Absent, and a request would answer 404:** location updates (`E-32`, `E-33`),
+chat and message deletion (`E-39`, `E-40`, `E-46`, `E-67`), notifications
+(`E-47`…`E-51`), and escrow read (`E-21`).
 
 Rate limiting **is** implemented, per scope, and overridable through
 `DJANGO_THROTTLE_*`; the earlier entry here said otherwise.
@@ -934,19 +1015,46 @@ for `ACCOUNT_ALREADY_LINKED`, which is not a duplicate at all.
 
 ### Reading them: E-19 and E-65
 
-Two read endpoints, both read-only. Neither calls the gateway, posts to the
-ledger, or touches a balance.
+Three endpoints, two of them read-only. Neither read calls the gateway, posts to
+the ledger, or touches a balance.
 
 | Endpoint | Contract | Who |
 |---|---|---|
 | `GET /api/v1/wallet/withdrawals/` | `E-19` | the owner |
 | `GET /api/v1/admin/withdrawals/` | `E-65` | Admin |
+| `POST /api/v1/admin/withdrawals/{id}/reconcile/` | `E-66` | Admin |
 
-**`E-66` is not implemented.** The contract makes it
-`POST /api/admin/withdrawals/{id}/reconcile` — a money movement that requires
-provider evidence and posts `withdrawal_settle` or `withdrawal_reversal`. The only
-path that resolves a payout today is `manage.py reconcile_withdrawals`, which
-reads the gateway rather than a human's decision. There is also no
+#### E-66 — resolving a payout the gateway never answered
+
+The one route here that moves money on a human's decision, so the request must
+carry the evidence that justifies it:
+
+| Field | Rule |
+|---|---|
+| `outcome` | `succeeded` \| `failed` |
+| `provider_reference` | 1–128 chars; the gateway id the decision was read from |
+| `reason` | 10–500 chars; the operator's justification |
+
+`outcome: succeeded` posts `withdrawal_settle:{id}`; `failed` reverses the reserve
+under `withdrawal_reversal:{id}`. Both are the *same* postings the callback path
+uses, so the ledger's idempotency refuses a second application of the same event
+even if a late callback and an operator decide at the same moment. The row is
+locked first and the owner's available account second — the order
+`request_withdrawal` takes — so a concurrent withdrawal serializes behind it.
+
+Only a `processing` row can be resolved: a terminal row answers `409
+WITHDRAWAL_ALREADY_RESOLVED`, because resolving it again is either a double
+refund or a settlement of money already returned. A `reversed` row is terminal in
+the same way: the bank credited and pulled the money back, and that is already
+recorded.
+
+The decision is audited as `withdrawal_reconciled`, naming the operator, the
+previous and new status, the reference and the reason — never the account number.
+The queue row then carries `refundable` (what a refund would return) and
+`reconciliation {reconciled_by, reconciled_at, provider_reference, reason}`.
+
+`manage.py reconcile_withdrawals` still reads the gateway and is still the routine
+path; this endpoint is for the rows the gateway will not answer. There is also no
 `GET /api/v1/admin/withdrawals/{id}/`: the contract defines no such endpoint, so
 none was invented.
 

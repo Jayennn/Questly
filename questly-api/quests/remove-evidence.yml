@@ -1,0 +1,65 @@
+info:
+  name: Admin Remove Evidence
+  type: http
+  seq: 29
+  tags:
+    - quests
+
+http:
+  method: POST
+  url: "{{baseUrl}}/api/v1/quests/{{questId}}/evidence/{{evidenceId}}/remove/"
+  auth:
+    type: bearer
+    token: "{{adminAccessToken}}"
+  body:
+    type: json
+    data: |-
+      {
+        "reason": "The photo shows a person who did not consent to being in it."
+      }
+
+runtime:
+  scripts:
+    - type: tests
+      code: |-
+        test("returns 200", function () {
+          expect(res.getStatus()).to.equal(200);
+        });
+        test("the row is marked removed and timed", function () {
+          const evidence = res.getBody().data.evidence;
+          expect(evidence.moderation_status).to.equal("removed");
+          expect(evidence.removed_at).to.be.a("string");
+        });
+        test("no signed URL survives the removal", function () {
+          // A removal that leaves the bytes reachable is not a removal: the
+          // response must not hand back a grant to the object it just deleted.
+          expect(res.getBody().data.evidence).to.not.have.property("url");
+        });
+
+docs: |-
+  An Admin removes a completion photo (`POST /api/v1/quests/{id}/evidence/{evidence_id}/remove/`).
+
+  This is the only moderation path for evidence, and it exists because the
+  automatic moderator is a seam rather than a claim: it flags an image too coarse
+  to show work and approves the rest, and anything beyond that is a person's
+  judgement. **The reason is required** — a removal is an action against a
+  participant's material and is audited as such.
+
+  The object is deleted from the bucket, not merely filtered out of the listing.
+  After this, `quests/Read Evidence` no longer returns the row, and a `removed`
+  item does not count toward the completion requirement: a quest whose only proof
+  was removed cannot be completed until new proof is attached.
+
+  Errors: 400 the reason is shorter than 10 characters (`EVIDENCE_INVALID`); 401;
+  403 not an Admin; 404 no such photo on that quest. A second removal answers
+  `200` with the same row — the action is idempotent, because the outcome an
+  operator asked for is already true.
+
+  Expected: 200 with the row's `removed_at`.
+
+settings:
+  encodeUrl: true
+  timeout: 0
+  followRedirects: true
+  maxRedirects: 5
+  forwardAuthorizationHeader: false

@@ -42,6 +42,9 @@ variables:
   - name: questExpiresAt
     value: ""
     description: Set by quests/Publish Quest, 24 hours ahead.
+  - name: evidenceId
+    value: ""
+    description: Set by quests/Upload Evidence. Read and removed by the requests that follow it.
   - name: applicantOneToken
     value: ""
     description: Set by quests/Login Applicant One (budi.verified@questly.app). Applying requires a verified account.

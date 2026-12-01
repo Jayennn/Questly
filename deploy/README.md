@@ -81,6 +81,75 @@ manage.py sweep --dry-run          # all four, counts only
 - The nightly gamification reconciliation the contract describes. `recalculate`
   is the function it would call; nothing schedules it, and it is not written.
 
+## Logs
+
+Every record is one JSON object on stdout, which is where journald reads it:
+
+```bash
+journalctl -u questly-sweep.service -n 20
+journalctl -u questly-sweep.service -o cat | jq -r 'select(.level=="ERROR") | .message'
+```
+
+Each line carries `time`, `level`, `logger`, `message`, `request_id`, and an
+`extra` object for whatever the call site added. A request-scoped line has the id
+from that request's `X-Request-ID`; a sweep line has `"-"`, because no request
+produced it.
+
+**The formatter redacts before it writes**: bearer tokens, JWTs,
+`password=`/`token=` pairs, presigned-URL signatures, and 16-digit numbers
+(identity and account numbers). That is a net rather than the policy — a call
+site should not pass those values to a logger at all — but it is the difference
+between a redacted line and a leaked one.
+
+`DJANGO_LOG_LEVEL` sets the root level (default `INFO`).
+
+## Cache and rate limits
+
+The cache is Django's database backend over a `questly_cache` table in the same
+PostgreSQL instance. `manage.py migrate` creates it; there is no service to start
+and no second connection string to configure.
+
+**Why the database and not Redis.** The rate limits are the only thing that
+depends on the cache today, and they are a handful of short-lived counters. This
+deployment already has exactly one stateful service to supervise, back up and
+monitor; adding a second one for those counters would be more moving parts than
+the problem is worth. The cost is a count, a read and a write per throttled
+request on a connection the request has already opened.
+
+**`MAX_ENTRIES` is a working-set size, not a safety net.** Django's
+`DatabaseCache` runs `SELECT COUNT(*)` over the table on every write, and it
+deletes expired rows *only* when that count passes `MAX_ENTRIES` — nothing sweeps
+them below it. So the bound is simultaneously the table's steady size and the
+per-write scan cost:
+
+- Too high (Django's default of 100 000 would be), and every throttled request
+  pays a scan over a table of dead throttle keys.
+- Too low (Django's default of 300 is), and the cull starts deleting **live**
+  counters in cache-key order, resetting a client's budget mid-window. The limit
+  then lets more through than its rate says.
+
+It is set to 10 000 in `backend/config/settings.py`, against a live working set of
+a few thousand: seven scopes, of which two are keyed by IP per minute, one by IP
+per hour, two by user per hour and two by user per day. With `CULL_FREQUENCY` at
+Django's default of 3, the table oscillates between roughly 6 700 and 10 000 rows.
+
+If traffic grows, raise it — and watch the symptom in the other direction: a rate
+limit that admits more than its rate is a bound that is too low.
+
+**Why it is not the default `LocMemCache`.** That backend is a dictionary inside
+one worker. With N workers behind a load balancer, a limit of 20 logins per minute
+becomes N x 20 — each worker counts only the requests it happened to receive, and
+the ceiling a deployment believes it enforces is not the one it enforces.
+
+If a later workload makes the round-trip matter, the migration to Redis is one
+setting: replace the `default` entry in `CACHES` (`backend/config/settings.py`)
+with `django.core.cache.backends.redis.RedisCache` pointed at a Redis URL, add the
+`redis` Python package, and drop the table. Nothing else reads the cache by
+backend-specific name.
+
+The test suite pins `LocMemCache` in `config/settings_test.py` on purpose: tests
+must not write counters into a table a running server is reading.
+
 ## Object storage
 
 Identity documents live in a private S3-compatible bucket. Locally that is MinIO

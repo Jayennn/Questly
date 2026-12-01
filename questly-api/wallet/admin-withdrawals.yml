@@ -41,13 +41,23 @@ runtime:
         });
         test("no provider material is returned", function () {
           // The queue says what the gateway decided; it never carries the
-          // credential or payload that decided it.
+          // credential or payload that decided it. `reconciliation` is the
+          // operator's decision (E-66), not the gateway's answer, and it is
+          // present-and-null on a row nobody has resolved.
           res.getBody().data.results.forEach((row) => {
             ["api_key", "secret", "signature", "callback_token", "raw"].forEach(
               (field) => expect(row).to.not.have.property(field),
             );
             expect(row).to.not.have.property("state_history");
-            expect(row).to.not.have.property("reconciliation");
+            expect(row).to.have.property("reconciliation");
+            if (row.reconciliation !== null) {
+              expect(row.reconciliation).to.have.all.keys(
+                "reconciled_at",
+                "reconciled_by",
+                "provider_reference",
+                "note",
+              );
+            }
           });
         });
 

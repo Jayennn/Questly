@@ -1,7 +1,7 @@
 info:
   name: Complete Work
   type: http
-  seq: 14
+  seq: 17
 
 http:
   method: POST
@@ -42,14 +42,17 @@ docs: |-
   Mark the work done (`POST /api/v1/quests/{id}/complete/`). Only the accepted
   Adventurer, and only while the quest is `in_progress`.
 
-  THERE IS NO EVIDENCE UPLOAD IN THIS BUILD. The design contract reaches
-  `completed` through `POST /api/v1/quests/{id}/proof`, a moderated photo held in
-  private storage. Neither object storage nor image moderation exists here, so
-  the Adventurer states the work is done instead — and the Quest Giver is asked
-  to confirm on that statement alone. Recorded in README.md.
+  **A quest with no evidence cannot be completed.** `quests/Upload Evidence` puts
+  the photos on it first (E-34), and this request is the assertion that they are
+  the finished work. Without at least one item this answers
+  `409 EVIDENCE_REQUIRED` — the check that stops the Quest Giver being asked to
+  release escrow against the Adventurer's word.
+
+  A `removed` item does not count: removing the proof would otherwise leave a
+  completable quest with nothing to show.
 
   Errors: 401 unauthenticated; 404 not the assigned Adventurer; 409 the quest is
-  not `in_progress` (including a second call).
+  not `in_progress` (including a second call), or it carries no evidence.
 
   Expected: 200 with the quest at `completed`.
 

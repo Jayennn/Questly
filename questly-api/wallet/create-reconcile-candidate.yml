@@ -1,0 +1,61 @@
+info:
+  name: Create Reconcile Candidate
+  type: http
+  seq: 22
+  tags:
+    - withdrawal
+
+http:
+  method: POST
+  url: "{{baseUrl}}/api/v1/wallet/withdrawals/"
+  auth:
+    type: bearer
+    token: "{{verifiedAccessToken}}"
+  body:
+    type: json
+    data: |-
+      {
+        "amount": 20000,
+        "bank_account_id": "{{reconcileBankAccountId}}"
+      }
+
+runtime:
+  scripts:
+    - type: tests
+      code: |-
+        test("returns 201", function () {
+          expect(res.getStatus()).to.equal(201);
+        });
+        test("the payout is in flight, which is the state E-66 resolves", function () {
+          // Test mode stops after the reserve: the funds are committed and no
+          // gateway call is made, which is exactly the "outcome never learned"
+          // row an operator reconciles.
+          const data = res.getBody().data;
+          expect(data.status).to.equal("processing");
+          expect(data.provider_ref).to.equal(data.external_id);
+        });
+    - type: after-response
+      code: |-
+        bru.setVar("reconcileWithdrawalId", res.getBody().data.id);
+        bru.setVar("reconcileRefundable", res.getBody().data.total_debited);
+
+docs: |-
+  A fresh in-flight payout for E-66 (`POST /api/v1/wallet/withdrawals/`).
+
+  Setup, not a test of the request endpoint — `wallet/Create Withdrawal` already
+  covers that. This one exists because the earlier withdrawal was finished by
+  `wallet/Simulate Withdrawal`, and only a `processing` row may be reconciled.
+
+  20 000 rather than the 50 000 the first one used: the conditional unique
+  constraint refuses a second *identical* in-flight request, and a distinct
+  amount keeps this request from depending on the earlier one having settled.
+
+  Expected: 201 with `status: "processing"` and `provider_ref == external_id`
+  (no payout id learned yet).
+
+settings:
+  encodeUrl: true
+  timeout: 0
+  followRedirects: true
+  maxRedirects: 5
+  forwardAuthorizationHeader: false

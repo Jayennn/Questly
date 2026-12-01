@@ -1,0 +1,45 @@
+info:
+  name: Admin List Users (forbidden)
+  type: http
+  seq: 21
+  tags:
+    - users
+
+http:
+  method: GET
+  url: "{{baseUrl}}/api/v1/admin/users/"
+  auth:
+    type: bearer
+    token: "{{accessToken}}"
+
+runtime:
+  scripts:
+    - type: tests
+      code: |-
+        test("an ordinary account is refused", function () {
+          // The listing carries every account's moderation state, so this is the
+          // check that keeps it out of everyone else's hands — the public
+          // listing answers the same question with the public shape instead.
+          expect(res.getStatus()).to.equal(403);
+        });
+        test("the refusal is the standard envelope", function () {
+          expect(res.getBody().error.code).to.equal("PERMISSION_DENIED");
+        });
+
+docs: |-
+  The Admin account listing, refused (`GET /api/v1/admin/users/`).
+
+  Run as the freshly registered account, which is not an admin. **403 is the
+  expected answer** — this request exists to prove the directory is not merely
+  undocumented but closed, and that widening the listing for an operator did not
+  widen it for everyone.
+
+  The public `GET /api/v1/users/` still answers this caller with the public
+  shape; the status fields are reachable only through the two admin routes.
+
+settings:
+  encodeUrl: true
+  timeout: 0
+  followRedirects: true
+  maxRedirects: 5
+  forwardAuthorizationHeader: false

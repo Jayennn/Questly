@@ -1,0 +1,83 @@
+info:
+  name: Upload Evidence
+  type: http
+  seq: 14
+  tags:
+    - quests
+
+http:
+  method: POST
+  url: "{{baseUrl}}/api/v1/quests/{{questId}}/evidence/"
+  auth:
+    type: bearer
+    token: "{{applicantTwoToken}}"
+  body:
+    type: multipart-form
+    data:
+      - name: file
+        type: file
+        value:
+          - fixtures/evidence-sample.jpg
+
+runtime:
+  scripts:
+    - type: tests
+      code: |-
+        test("returns 201", function () {
+          expect(res.getStatus()).to.equal(201);
+        });
+        test("the photo is stored with a moderation verdict", function () {
+          const evidence = res.getBody().data.evidence;
+          expect(evidence.moderation_status).to.be.oneOf(["approved", "flagged"]);
+          expect(evidence.width).to.be.a("number");
+          expect(evidence.height).to.be.a("number");
+        });
+        test("the response hands back a signed URL, not a key", function () {
+          // The bucket is private. A key would be an invitation to construct a
+          // URL the platform never authorized.
+          const evidence = res.getBody().data.evidence;
+          expect(evidence.url).to.include("X-Amz-Signature");
+          expect(evidence.url_expires_at).to.be.a("string");
+        });
+    - type: after-response
+      code: |-
+        bru.setVar("evidenceId", res.getBody().data.evidence.id);
+
+docs: |-
+  Attach a completion photo (`POST /api/v1/quests/{id}/evidence/`). Multipart,
+  bearer, **the assigned Adventurer only**.
+
+  The photo is what makes `quests/Complete Work` allowed: without at least one
+  item of evidence the completion is refused with `409 EVIDENCE_REQUIRED`. That is
+  the E-34/E-35 contract — the Adventurer shows the work, and the Quest Giver
+  confirms against it rather than against a statement.
+
+  **The bytes decide, not the filename.** The upload is decoded, and the format
+  comes from what Pillow reports rather than from the declared `Content-Type` or
+  the extension. It is then re-encoded, which is what strips EXIF — a photo of a
+  doorstep must not carry the coordinates of the doorstep.
+
+  | Rule | Value |
+  |---|---|
+  | Formats | JPEG, PNG, WebP |
+  | Max size | `EVIDENCE_MAX_BYTES` (8 MB) |
+  | Min dimensions | `EVIDENCE_MIN_WIDTH` x `EVIDENCE_MIN_HEIGHT` (320x240) |
+  | Max items per quest | `EVIDENCE_MAX_ITEMS` (5) |
+
+  `moderation_status` is the seam, not a promise of content scanning. The default
+  moderator is local and deterministic: it flags an image too coarse to show work
+  and approves the rest. A flagged photo is still stored and still shown to the
+  participants — a person is the judge — and an Admin can remove it outright.
+
+  Errors: 400 no file; 401; 403 not the assigned Adventurer; 409 not
+  `in_progress`, or the per-quest limit reached; 413 too large; 415 not an image,
+  an unsupported format, or too small; 429 too many uploads.
+
+  Expected: 201 with the stored row and a signed URL.
+
+settings:
+  encodeUrl: true
+  timeout: 0
+  followRedirects: true
+  maxRedirects: 5
+  forwardAuthorizationHeader: false

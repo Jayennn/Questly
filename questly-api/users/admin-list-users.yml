@@ -1,0 +1,101 @@
+info:
+  name: Admin List Users
+  type: http
+  seq: 20
+
+http:
+  method: GET
+  url: "{{baseUrl}}/api/v1/admin/users/?verification_status=verified&page_size=100"
+  auth:
+    type: bearer
+    token: "{{adminAccessToken}}"
+
+runtime:
+  scripts:
+    - type: tests
+      code: |-
+        test("returns 200", function () {
+          expect(res.getStatus()).to.equal(200);
+        });
+        test("the page envelope is complete", function () {
+          const data = res.getBody().data;
+          expect(data.count).to.be.a("number");
+          expect(data.page).to.equal(1);
+          expect(data.page_size).to.equal(100);
+          expect(data.total_pages).to.be.a("number");
+          expect(data.results).to.be.an("array");
+        });
+        test("a row carries the moderation state the filter selects on", function () {
+          // The whole reason this endpoint exists: the public listing has no
+          // status field, so a directory built on it would filter by something
+          // it could not show.
+          for (const row of res.getBody().data.results) {
+            expect(row.account_status).to.be.a("string");
+            expect(row.verification_status).to.equal("verified");
+          }
+        });
+        test("the filter includes this run's verified account", function () {
+          const ids = res.getBody().data.results.map((row) => row.id);
+          expect(ids).to.include(bru.getVar("userId"));
+        });
+        test("the filter excludes this run's unverified account", function () {
+          // Excluding the second account is what makes this a filter assertion
+          // rather than a membership check: both accounts exist, only one is
+          // verified.
+          const ids = res.getBody().data.results.map((row) => row.id);
+          expect(ids).to.not.include(bru.getVar("otherUserId"));
+        });
+        test("a row carries the email and not the phone number", function () {
+          // Email is how a support message identifies an account; a list that
+          // printed every phone number would be a contact list, and that field
+          // belongs to the one-account detail read.
+          for (const row of res.getBody().data.results) {
+            expect(row.email).to.be.a("string");
+            expect(row).to.not.have.property("phone_number");
+          }
+        });
+        test("no password hash is ever returned", function () {
+          for (const row of res.getBody().data.results) {
+            expect(row).to.not.have.property("password");
+          }
+        });
+
+docs: |-
+  List every account for an Admin (`GET /api/v1/admin/users/`). **Admin only.**
+
+  The directory behind the console's `/users` screen. Distinct from
+  `GET /api/v1/users/`, which stays public-shaped: that one returns
+  `id`, `username`, `level`, `trust_score`, `created_at` and nothing else, because
+  any authenticated account can read it. Widening it to carry a status is the
+  regression it was already fixed for.
+
+  The query, the filters and the pagination are the same service the public
+  listing uses — only the serialised shape differs. So the two can never disagree
+  about which accounts match.
+
+  | Param | Meaning |
+  |---|---|
+  | `page` | 1-based page number, default 1 |
+  | `page_size` | Rows per page, default 20, capped at 100 |
+  | `verification_status` | `verified` \| `pending_review` \| `unverified` \| `rejected` |
+  | `account_status` | `active` \| `suspended` \| `banned` |
+  | `search` | Case-insensitive match on username or email |
+
+  A row is `id`, `username`, `email`, `account_status`, `verification_status`,
+  `level`, `trust_score`, `created_at`. `phone_number` is deliberately absent:
+  it belongs to `GET /api/v1/admin/users/{id}/moderation/`, which reads one
+  account at a time.
+
+  Ordering is `created_at`, then `id`, so pagination is stable across calls.
+
+  Errors: 400 for an unknown status filter; 401 when unauthenticated; 403 not an
+  Admin; 404 for a page number past the end.
+
+  Expected: 200 with `count`, `page`, `page_size`, `total_pages`, `results`.
+
+settings:
+  encodeUrl: true
+  timeout: 0
+  followRedirects: true
+  maxRedirects: 5
+  forwardAuthorizationHeader: false

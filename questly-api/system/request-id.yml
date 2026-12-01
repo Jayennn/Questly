@@ -1,0 +1,64 @@
+info:
+  name: Request ID Correlation
+  type: http
+  seq: 2
+  tags:
+    - smoke
+
+http:
+  method: GET
+  url: "{{baseUrl}}/api/v1/health/"
+  headers:
+    - name: X-Request-ID
+      value: bruno-correlation-1
+
+runtime:
+  scripts:
+    - type: tests
+      code: |-
+        test("the supplied id comes back on the response", function () {
+          expect(res.getHeader("x-request-id")).to.equal("bruno-correlation-1");
+        });
+        test("the id is a usable correlation value", function () {
+          // 64 characters is the ceiling the server adopts; a longer one is
+          // replaced rather than echoed, so a supplied id this size survives.
+          const id = res.getHeader("x-request-id");
+          expect(id).to.be.a("string");
+          expect(id.length).to.be.at.most(64);
+        });
+        test("the health probe still answers its own body", function () {
+          // The correlation header is additive: it must not have wrapped the one
+          // route that deliberately skips the success envelope.
+          expect(res.getBody()).to.eql({ status: "ok" });
+        });
+
+docs: |-
+  Request correlation (`GET /api/v1/health/`). Public.
+
+  The API mints a `request_id` for every request — or adopts the one the caller
+  supplied in `X-Request-ID` — and puts it in three places:
+
+  | Where | Example |
+  |---|---|
+  | The response header | `X-Request-ID: bruno-correlation-1` |
+  | The error body | `{"error": {..., "request_id": "bruno-correlation-1"}}` |
+  | Every log line written while serving it | `{"request_id": "bruno-correlation-1", ...}` |
+
+  Supplying an id is what makes a search work across a boundary: a gateway, a
+  crash reporter or a `curl` invocation can name the request, and the log line
+  it produced is findable by that name. An id that is not usable as one — over 64
+  characters, or carrying whitespace or control characters — is replaced rather
+  than echoed, because that value ends up in a log file and a response header.
+
+  Logs are one JSON object per line. The formatter redacts bearer tokens, JWTs,
+  `password=`/`token=` pairs, presigned-URL signatures and 16-digit numbers
+  (identity and account numbers) before a line is written.
+
+  Expected: 200 with `X-Request-ID` present.
+
+settings:
+  encodeUrl: true
+  timeout: 0
+  followRedirects: true
+  maxRedirects: 5
+  forwardAuthorizationHeader: false
