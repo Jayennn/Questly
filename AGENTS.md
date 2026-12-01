@@ -1,0 +1,155 @@
+# AGENTS.md — Questly
+
+Instructions for every AI agent working in this repository. Read this file first,
+then the documents it names.
+
+---
+
+## Canonical Documentation (Mandatory Reading Before Coding)
+
+**Before designing or implementing anything, read these five documents.** They are
+in `docs/`, and they are the contract this codebase is held to:
+
+| Order | Document | What it settles |
+|---|---|---|
+| 1 | [`docs/IMPLEMENTATION-STATUS.md`](docs/IMPLEMENTATION-STATUS.md) | **What exists.** Every endpoint `E-01`…`E-67` mapped to its real route, status, and intentional evolution; deferred features; client surface gaps. |
+| 2 | [`docs/API-CONTRACT.md`](docs/API-CONTRACT.md) **v1.12** | The HTTP surface: paths, payloads, status codes, error codes, state transitions. |
+| 3 | [`docs/SPECIFICATION.md`](docs/SPECIFICATION.md) **v2.12** | Product decisions: lifecycle, escrow, retention, gamification, NFRs. |
+| 4 | [`docs/IMPLEMENTATION.md`](docs/IMPLEMENTATION.md) | Testing seams, module layout, and the deltas between plan and build. |
+| 5 | [`docs/ERD.md`](docs/ERD.md) | The logical entity model, with live and unbuilt tables marked. |
+
+The hub for all of it is [`docs/README.md`](docs/README.md) — it lists every
+document, including the operational ones, and separates the living documents from
+the historical records.
+
+Then the layer-specific instructions: [`backend/AGENTS.md`](backend/AGENTS.md),
+[`mobile/AGENTS.md`](mobile/AGENTS.md). The admin console has no AGENTS file yet;
+its conventions live in [`admin/README.md`](admin/README.md).
+
+### Precedence — the code is the source of truth
+
+When documents disagree with each other or with the code, resolve in this order:
+
+1. **The running codebase.** `backend/apps/*/urls.py`, models, serializers, and
+   `config/settings.py` are the authority. If a document says one thing and the
+   code does another, the code is right and the document is a bug.
+2. **`docs/IMPLEMENTATION-STATUS.md`.** It is maintained as the accurate map of
+   that code, so it outranks the older design documents.
+3. **`docs/API-CONTRACT.md` v1.12** and **`docs/SPECIFICATION.md` v2.12**, then
+   **`docs/IMPLEMENTATION.md`** and **`docs/ERD.md`.**
+4. **Everything else.** `docs/plans/`, `docs/reviews/`, and `docs/archive/` are
+   **historical**. They record what was believed at the time, including things
+   that were later reversed (PostGIS, Midtrans, pytest, a single-call evidence
+   upload, indefinite KTP retention). **Never implement from a plan or review
+   file when it conflicts with the code or with `IMPLEMENTATION-STATUS.md`.**
+
+If you cannot tell whether a plan is still live: check `IMPLEMENTATION-STATUS.md`
+first, then the code. Do not guess, and do not follow an old plan because it is
+detailed.
+
+### Keeping the docs true — update in the same task
+
+Any change to an **endpoint, model, status transition, retention rule, or
+configuration limit** must update all of these **in the same task as the code**,
+not in a follow-up:
+
+- `docs/IMPLEMENTATION-STATUS.md` — the endpoint matrix and the delta sections
+- `docs/API-CONTRACT.md` — the affected endpoint section, and a revision-history
+  row if the contract changed shape
+- `docs/SPECIFICATION.md` — the affected requirement or NFR, and a revision-history
+  row if a product decision changed
+- `docs/ERD.md` — the table markers, if a model was added, changed or removed
+- `questly-api/README.md` — the request table, the run order, and the
+  "Where this differs" table
+- `questly-api/` — a Bruno request that exercises the change
+
+A code change that leaves these stale is **incomplete**, not "documented later".
+The documents drifting from the code is the exact failure this file exists to
+prevent — it has happened once already, and `v1.12`/`v2.12` are the reconciliation.
+
+### Marking deferred work
+
+Anything in the design documents that is not built is tagged
+**`[Post-MVP / Not Yet Implemented]`** in place. If you build one, remove the tag
+and update `IMPLEMENTATION-STATUS.md` §2.1 in the same commit. Do not delete the
+section: the reasoning for why it was deferred is worth keeping.
+
+Current deferred set — **do not assume any of these exist**:
+
+| Area | Endpoints | What is missing |
+|---|---|---|
+| Chat | `E-39`, `E-40`, `E-46`, `E-67` | No `CONVERSATION`/`MESSAGE` tables, no chat service |
+| Notifications | `E-47`…`E-51` | No `NOTIFICATION` table, no push adapter |
+| Location updates | `E-32`, `E-33` | No `LOCATION_UPDATE` table |
+| Escrow read | `E-21` | No endpoint |
+| Profile avatar | — | No photo column |
+| Badges | — | No catalogue; `badges: []` |
+| Terminal coordinate purge | — | Coordinates hidden, not deleted |
+
+---
+
+## Repository Layout
+
+| Path | What it is |
+|---|---|
+| `backend/` | Django + DRF API. The only thing that talks to the database. |
+| `admin/` | React + Vite console for Admins. Separate build, talks to `/api/v1/` on the same origin. |
+| `mobile/` | React Native + Expo app for Quest Givers and Adventurers. |
+| `questly-api/` | Bruno collection. Every request in the README table, each with assertions. |
+| `deploy/` | systemd units, cron file, and the production runbook. |
+| `docs/` | Canonical documents (see above), plus `plans/`, `reviews/`, `archive/` which are historical. |
+
+---
+
+## Commands
+
+Run from the directory named. Every one of these is a CI gate, so a green local
+run means a green build.
+
+```bash
+# backend/ — static
+uv run ruff check apps config
+uv run ruff format --check apps config
+uvx pyright apps config
+uv run python manage.py check
+uv run python manage.py makemigrations --check --dry-run
+
+# backend/ — the deployment gate (production env; see deploy/README.md)
+DJANGO_DEBUG=false DJANGO_SECRET_KEY=... DJANGO_ALLOWED_HOSTS=... \
+DJANGO_BEHIND_TLS_PROXY=true DJANGO_SECURE_SSL_REDIRECT=true \
+DJANGO_SECURE_COOKIES=true DJANGO_SECURE_HSTS_SECONDS=31536000 \
+DJANGO_SECURE_HSTS_INCLUDE_SUBDOMAINS=true DJANGO_SECURE_HSTS_PRELOAD=true \
+DJANGO_CONN_MAX_AGE=60 \
+DJANGO_EMAIL_BACKEND=django.core.mail.backends.smtp.EmailBackend \
+uv run python manage.py check --deploy
+
+# backend/ — tests (PostgreSQL; one process at a time)
+uv run python manage.py test apps
+
+# mobile/
+bun run test && bunx tsc --noEmit && bunx expo lint
+
+# admin/
+bun run lint && bun run build
+```
+
+**Never run two `manage.py test` processes concurrently** — they collide on the
+`test_questly` database. Clean up temporary databases (`questly_collection`),
+uploaded test objects, and dev servers when you are done.
+
+---
+
+## Rules
+
+1. **Read before writing.** Read the actual file you are about to change, and the
+   service or model behind it. Never invent a field name, a route, a limit, or an
+   error code — they are all in `IMPLEMENTATION-STATUS.md` or in the code.
+2. **No speculative scaffolding.** Do not create an app, a table, or a route for a
+   deferred feature. Deferred is a decision, not a to-do someone forgot.
+3. **Do not commit, push, reset, or clean.** Leave the working tree for the owner.
+4. **Never write a real credential** into a file. `.env` is local and git-ignored.
+5. **Keep local development working.** Anything that hardens production must be
+   environment-driven and off by default, so `DEBUG=true` over plain HTTP still
+   works.
+6. **A test that pins a mutable contract is a liability.** Test behaviour a
+   consumer can observe, not an internal call count.

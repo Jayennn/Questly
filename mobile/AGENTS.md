@@ -1,3 +1,11 @@
+> **Read [`../AGENTS.md`](../AGENTS.md) first.** It names the canonical documents
+> that must be read before coding. For this package the most useful is
+> [`../docs/IMPLEMENTATION-STATUS.md`](../docs/IMPLEMENTATION-STATUS.md) §3.1,
+> which lists exactly which screens are built and which UI elements are inert.
+> That file also sets the precedence rule (the code wins over any older plan) and
+> requires the docs to be updated in the same task as any contract change. This
+> file only covers mobile conventions.
+
 This is an Expo/React Native mobile application. Prioritize mobile-first patterns, performance, and cross-platform compatibility.
 
 ## Expo has changed — do not trust your training data
@@ -100,6 +108,7 @@ mobile/
 │   │   ├── quest-card.tsx          # Domain components — see the note below
 │   │   ├── quest-detail-sheet.tsx
 │   │   ├── quest-evidence.tsx      # Completion photos: upload, listing, complete, confirm
+│   │   ├── quest-rating.tsx        # Two-way ratings on a paid quest (E-37/E-38)
 │   │   ├── running-mission-card.tsx
 │   │   └── wallet-balance.tsx
 │   │
@@ -114,11 +123,12 @@ mobile/
 │   │   ├── api.ts                  # The one axios instance, request(), ApiError
 │   │   ├── completion.ts           # Confirm-and-pay gating (E-36) and the footer mapping
 │   │   ├── evidence.ts             # Completion-evidence rules the screen renders
+│   │   ├── ratings.ts              # Rating eligibility, targets and review bounds
 │   │   ├── queries/                # Server-state hooks, one module per domain
 │   │   │   ├── index.ts            # The barrel every screen imports
 │   │   │   ├── keys.ts             # The one queryKeys registry
 │   │   │   ├── account.ts          # useMe, useUpdateProfile
-│   │   │   ├── quests.ts           # the Guild, the caller's own, one quest, apply, evidence, confirm
+│   │   │   ├── quests.ts           # the Guild, one quest, apply, evidence, confirm, rate
 │   │   │   ├── ledger.ts           # balance, statement, invalidateLedger
 │   │   │   ├── topups.ts           # create, poll, simulate
 │   │   │   ├── withdrawals.ts      # destinations, request, poll, simulate
@@ -191,7 +201,7 @@ export default function QuestDetailRoute() {
 
 Contains components reused across screens. `ui/` holds the primitives (`Button`, `Input`, `Collapsible`); the rest are shared presentational pieces such as `themed-text.tsx` and `animated-icon.tsx`.
 
-The domain components — `quest-card.tsx`, `quest-detail-sheet.tsx`, `quest-evidence.tsx`, `running-mission-card.tsx`, `wallet-balance.tsx` — currently live here too, even though they belong to one feature each. That is a known deviation, not a pattern to copy: new domain components should sit next to the screen that uses them until a split is done deliberately.
+The domain components — `quest-card.tsx`, `quest-detail-sheet.tsx`, `quest-evidence.tsx`, `quest-rating.tsx`, `running-mission-card.tsx`, `wallet-balance.tsx` — currently live here too, even though they belong to one feature each. That is a known deviation, not a pattern to copy: new domain components should sit next to the screen that uses them until a split is done deliberately.
 
 Three screens are now coordinated rather than drawn inline, so each has a folder of its own parts beside `ui/`:
 
@@ -504,7 +514,7 @@ These are true today. Fixing them is a deliberate task, not a side effect of som
 | Issue | Where |
 | --- | --- |
 | A provider living in `lib/` | `src/lib/session-provider.tsx` |
-| Domain components in the shared folder | `quest-card`, `quest-detail-sheet`, `quest-evidence`, `running-mission-card`, `wallet-balance` |
+| Domain components in the shared folder | `quest-card`, `quest-detail-sheet`, `quest-evidence`, `quest-rating`, `running-mission-card`, `wallet-balance` |
 | `quest-card.tsx` renders a fabricated default quest when given no `quest` prop | `src/components/quest-card.tsx` |
 | 13 packages a patch behind the SDK | `bunx expo install --check` |
 

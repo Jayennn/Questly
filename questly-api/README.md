@@ -20,12 +20,13 @@ file:
 bunx @usebruno/cli@latest run -r --env questly --env-var baseUrl=http://127.0.0.1:8012
 ```
 
-All 94 requests and 316 tests pass against a clean database.
+All 95 requests and 320 tests pass against a clean database.
 
 | Request | Endpoint | Auth | Success |
 |---|---|---|---|
 | `system/Health Check` | `GET /api/v1/health/` | none | 200 `{"status": "ok"}` |
 | `system/Request ID Correlation` | `GET /api/v1/health/` | none, `X-Request-ID` sent | 200 with the id echoed |
+| `system/Readiness Check` | `GET /api/v1/health/ready/` | none | 200 database + cache, or `503` naming the failing one |
 | `auth/Register` | `POST /api/v1/auth/register/` | none | 201 user |
 | `auth/Login` | `POST /api/v1/auth/login/` | none | 200 user + token pair |
 | `auth/Refresh Access Token` | `POST /api/v1/auth/refresh/` | refresh token in body | 200 access token |
@@ -121,14 +122,26 @@ All 94 requests and 316 tests pass against a clean database.
 
 ## Prerequisites
 
-Two things must be true before the collection will pass, because publishing a
-quest now holds escrow:
+Four things must be true before the collection will pass, because publishing a
+quest holds escrow and completing one uploads a photo:
 
 ```bash
 cd backend
+direnv exec . .venv/bin/python manage.py migrate
 direnv exec . .venv/bin/python manage.py seed_verified_users
+direnv exec . .venv/bin/python manage.py seed_admin
 direnv exec . .venv/bin/python manage.py credit_wallet alex.verified@questly.app 1000000 --reference bruno-funding
 ```
+
+`migrate` is not only the schema: it creates the `questly_cache` table the
+throttle counters live in. Without it every throttled request answers `500` on
+the first write.
+
+**Object storage must be reachable, with both buckets.** `quests/Upload Evidence`
+puts a real photo in `EVIDENCE_BUCKET_NAME`, and the admin verification requests
+read a document from `KTP_BUCKET_NAME`; an absent bucket answers
+`503 STORAGE_UNAVAILABLE`. Locally `docker compose up -d minio minio-init` creates
+both (see `deploy/README.md`).
 
 **Each run spends money.** The confirmed quest's payment goes to the Adventurer
 and the platform, so 50 000 leaves the Quest Giver per run and does not come
@@ -148,7 +161,7 @@ inflate the balance.
 The collection is stateful: tokens and ids are captured as it runs. The folder
 `seq` values encode this order, so a plain `-r` run does the right thing.
 
-1. `system/Health Check` — is the server up?
+1. `system/Health Check` — is the server up? Then `system/Readiness Check` for its dependencies, and `system/Request ID Correlation` for the log id.
 2. `auth/Register` — creates the caller, generates `email`/`phone`/`password`, captures `userId`
 3. `auth/Login` — captures `accessToken` and `refreshToken`
 4. `auth/Refresh Access Token` — replaces `accessToken`
@@ -772,9 +785,9 @@ money-moving endpoint by probing it.
 
 ## Where this differs from the design contract
 
-The design set (`QUESTLY-API-CONTRACT-2026-001` v1.11, kept outside this
-repository) is the authority for the intended product. This collection documents
-what this build actually does, so the differences are listed rather than hidden:
+The design set ([`docs/API-CONTRACT.md`](../docs/API-CONTRACT.md) v1.12) is the
+authority for the intended product. This collection documents what this build
+actually does, so the differences are listed rather than hidden:
 
 | Area | Design contract | This build |
 |---|---|---|
@@ -799,6 +812,19 @@ what this build actually does, so the differences are listed rather than hidden:
 | Withdrawal listing pagination | Cursor (`cursor`, `limit`), `400 INVALID_CURSOR` | Page numbers (`page`, `page_size`); a page past the end is `404 PAGE_OUT_OF_RANGE` |
 | Admin refusal | `403 FORBIDDEN_ROLE` | `403 PERMISSION_DENIED`, from the closed catalogue |
 | Admin withdrawal detail | `E-66` is `POST …/{id}/reconcile` | The reconcile route exists; there is still no `GET /admin/withdrawals/{id}/`, because the contract defines none |
+| Base path | Contract v1.11 §2.3: no version prefix | **`/api/v1/` on every route, trailing slash required.** An unslashed `POST` answers `500`, not a redirect, because `APPEND_SLASH` only redirects a `GET` |
+| Evidence upload | `POST /api/quests/{id}/proof`, one file, 5 MB, upload completes the quest | `POST /api/v1/quests/{id}/evidence/`, **up to 5 files**, **8 MB**, upload does **not** complete; `POST …/complete/` does, and refuses `409 EVIDENCE_REQUIRED` without ≥1 item |
+| Evidence moderation | `approved`/`pending`/`rejected` with a `202` and a 5-minute retry | `approved`/`flagged`/`removed`, **synchronous, no `pending`, no retry**; `flagged` is still stored and shown |
+| Evidence removal | Not defined | `POST /api/v1/quests/{id}/evidence/{evidence_id}/remove/` — Admin, `reason` 10–300 chars, object deleted |
+| KTP retention | Spec v2.11 §5.7: retained forever, no purge | **5 years** from the decision (`KTP_RETENTION_YEARS`), `retention_until` returned to clients, `manage.py purge_expired_documents` deletes the image; the row survives as `purged` |
+| Withdrawal destination | Inline `bank_code`/`account_number`/`account_holder_name` | `bank_account_id` of a saved account, name-checked against the verified legal name at save time. `GET`/`POST /wallet/bank-accounts/`, `DELETE …/{id}/` |
+| Settlement without a gateway | Not defined | `POST /wallet/top-ups/{id}/simulate/`, `POST /wallet/withdrawals/{id}/simulate/` — **dev/staging only**, gated by `SIMULATION_ENABLED` |
+| Account directory | `E-57` lists *reported* users only | `GET /api/v1/admin/users/` lists **every** account, filterable by account and verification status |
+| Probes | `GET /api/health` implied | `GET /api/v1/health/` (liveness) and `GET /api/v1/health/ready/` (database + cache, `503` naming the failing dependency) |
+| Payout detail | Not defined | `GET /api/v1/wallet/withdrawals/{id}/` — one row, owner-scoped |
+| PostGIS | GeoDjango for the 2 km radius | Plain lat/lng decimals with a computed distance filter; no GIS dependency is installed |
+| Payment gateway | Midtrans **or** Xendit | **Xendit** — QRIS in, Payouts out |
+| Chat / notifications / location updates | E-39, E-40, E-46, E-67; E-47…E-51; E-32, E-33 | **`[Post-MVP / Not Yet Implemented]`** — no routes, no tables |
 
 ## Coverage
 
@@ -825,6 +851,13 @@ claim. `manage.py purge_orphan_objects` cleans the residue.
 **Absent, and a request would answer 404:** location updates (`E-32`, `E-33`),
 chat and message deletion (`E-39`, `E-40`, `E-46`, `E-67`), notifications
 (`E-47`…`E-51`), and escrow read (`E-21`).
+
+That is **55 of the contract's 67 endpoints implemented and 12 deferred**. The
+deferred twelve are `E-21`, `E-32`, `E-33`, `E-39`, `E-40`, `E-46`, `E-47`,
+`E-48`, `E-49`, `E-50`, `E-51`, `E-67` — the endpoint-by-endpoint map, with the
+implemented extensions listed beside them, is
+[`docs/IMPLEMENTATION-STATUS.md`](../docs/IMPLEMENTATION-STATUS.md) — the hub is
+[`docs/README.md`](../docs/README.md).
 
 Rate limiting **is** implemented, per scope, and overridable through
 `DJANGO_THROTTLE_*`; the earlier entry here said otherwise.
@@ -860,8 +893,10 @@ sources of truth for "is this account verified" is how they disagree, and the
 one that disagrees permissively is the one that lets an unverified account
 publish.
 
-Documents are out of scope: there is no object storage configured, and a base64
-blob in a text column would be a worse answer than saying so.
+The document itself is stored in a private S3-compatible bucket and read only
+through a presigned URL, issued to the Admin who holds the claim — see
+`## Identity verification: the review process` above and `deploy/README.md` for
+the bucket setup.
 
 ## Gamification and ratings
 

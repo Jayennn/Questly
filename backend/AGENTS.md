@@ -1,4 +1,14 @@
-# AGENTS.md
+# AGENTS.md — backend
+
+> **Read [`../AGENTS.md`](../AGENTS.md) first.** It names the canonical documents
+> that must be read before coding — [`../docs/IMPLEMENTATION-STATUS.md`](../docs/IMPLEMENTATION-STATUS.md),
+> [`../docs/API-CONTRACT.md`](../docs/API-CONTRACT.md) v1.12,
+> [`../docs/SPECIFICATION.md`](../docs/SPECIFICATION.md) v2.12,
+> [`../docs/IMPLEMENTATION.md`](../docs/IMPLEMENTATION.md) and
+> [`../docs/ERD.md`](../docs/ERD.md) — sets the precedence rule (the code wins
+> over any older plan), and requires those documents to be updated in the same
+> task as any endpoint, model, status or retention change. This file only covers
+> backend conventions.
 
 ## Technology Stack
 

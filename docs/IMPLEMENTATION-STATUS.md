@@ -1,0 +1,404 @@
+# Questly — Implementation Status
+
+**File:** `docs/IMPLEMENTATION-STATUS.md`
+**Version:** 1.0
+**Date:** 2 December 2026
+**Status:** Authoritative. The codebase is the source of truth; this document is its map.
+
+---
+
+## 0. What this document is
+
+The design documents ([`SPECIFICATION.md`](SPECIFICATION.md) v2.12,
+[`API-CONTRACT.md`](API-CONTRACT.md) v1.12, [`IMPLEMENTATION.md`](IMPLEMENTATION.md),
+[`ERD.md`](ERD.md)) describe the **intended** system. This document describes the
+**built** one, endpoint by endpoint and feature by feature, and records every
+place the two differ on purpose.
+
+**Precedence.** When this document and a design document disagree, the code wins
+and this document is correct. When this document and the code disagree, the code
+still wins — and this document is a bug to be fixed.
+
+**Verification basis.** Every route below was read from
+`backend/apps/*/urls.py` and confirmed by walking Django's URL resolver
+(`django.urls.get_resolver()`), which reports **60 API routes** under
+`api/v1/`. Every limit, status code and field name was read from
+`backend/config/settings.py`, the service layer, and the serializers. Test counts
+come from `manage.py test apps` (1060 tests, 0 failures). Bruno counts come from a
+full headless run of `questly-api/` (95 requests, 320 tests).
+
+**Maintenance rule.** Any change to an endpoint, model, status transition or
+retention rule must update this file in the same task — see `AGENTS.md`
+§"Canonical Documentation".
+
+---
+
+## 1. Endpoint Matrix
+
+Base path: **`/api/v1/`**. Every route ends with a trailing slash.
+
+The contract's §2.3 said no version prefix would be introduced; the build uses
+one. See §1.3 for that decision.
+
+### 1.1 Contract endpoints E-01 … E-67
+
+| ID | Contract title | Implemented route | Methods | Status |
+|---|---|---|---|---|
+| E-01 | Register an account | `/api/v1/auth/register/` | `POST` | ✅ Implemented |
+| E-02 | Log in | `/api/v1/auth/login/` | `POST` | ✅ Implemented |
+| E-03 | Refresh tokens | `/api/v1/auth/refresh/` | `POST` | ✅ Implemented (access only, not rotated) |
+| E-04 | Log out | `/api/v1/auth/logout/` | `POST` | ✅ Implemented (`200` + body, not `204`) |
+| E-05 | Submit a verification document | `/api/v1/users/me/verification/` | `POST` (multipart) | ✅ Implemented |
+| E-06 | Read my verification status | `/api/v1/users/me/verification/` | `GET` | ✅ Implemented |
+| E-07 | Admin: verification review queue | `/api/v1/admin/verifications/` | `GET` | ✅ Implemented |
+| E-08 | Admin: read one verification submission | `/api/v1/admin/verifications/{id}/` | `GET` | ✅ Implemented (requires claim) |
+| E-09 | Admin: approve a submission | `/api/v1/admin/verifications/{id}/approve/` | `POST` | ✅ Implemented |
+| E-10 | Admin: reject a submission | `/api/v1/admin/verifications/{id}/reject/` | `POST` | ✅ Implemented |
+| E-11 | Read my profile | `/api/v1/users/me/` | `GET` | ✅ Implemented |
+| E-12 | Update my profile | `/api/v1/users/me/` | `PATCH`, `PUT` | ✅ Implemented (no photo) |
+| E-13 | Read another user's public profile | `/api/v1/users/{id}/` | `GET` | ✅ Implemented |
+| E-14 | Read my wallet | `/api/v1/wallet/` | `GET` | ✅ Implemented |
+| E-15 | Read my wallet ledger | `/api/v1/wallet/transactions/` | `GET` | ✅ Implemented |
+| E-16 | Request a top-up | `/api/v1/wallet/top-ups/` | `POST` | ✅ Implemented |
+| E-17 | Read one top-up payment | `/api/v1/wallet/top-ups/{id}/` | `GET` | ✅ Implemented |
+| E-18 | Request a withdrawal | `/api/v1/wallet/withdrawals/` | `POST` | ✅ Implemented (saved `bank_account_id`, not inline destination) |
+| E-19 | Read my withdrawals | `/api/v1/wallet/withdrawals/` | `GET` | ✅ Implemented (+ `{id}/` detail) |
+| E-20 | Receive a top-up callback | `/api/v1/wallet/top-ups/webhook/` | `POST` | ✅ Implemented |
+| E-62 | Receive a payout callback | `/api/v1/wallet/withdrawals/webhook/` | `POST` | ✅ Implemented |
+| **E-21** | **Read the escrow of a quest** | — | — | ⛔ **Post-MVP / Not Implemented** |
+| E-22 | Create and publish a quest | `/api/v1/quests/` | `POST` | ✅ Implemented |
+| E-23 | Browse the Guild | `/api/v1/quests/` | `GET` | ✅ Implemented |
+| E-24 | Read one quest | `/api/v1/quests/{id}/` | `GET` | ✅ Implemented |
+| E-25 | Cancel a quest | `/api/v1/quests/{id}/cancel/` | `POST` | ✅ Implemented |
+| E-26 | Apply for a quest | `/api/v1/quests/{id}/apply/` | `POST` | ✅ Implemented |
+| E-27 | List the applicants of my quest | `/api/v1/quests/{id}/applicants/` | `GET` | ✅ Implemented |
+| E-28 | Approve an applicant | `/api/v1/quests/{id}/approve/` | `POST` | ✅ Implemented |
+| E-29 | Reject an applicant | `/api/v1/quests/{id}/reject/` | `POST` | ✅ Implemented |
+| E-30 | Cancel after approval (Adventurer) | `/api/v1/quests/{id}/application/cancel/` | `POST` | ✅ Implemented |
+| E-31 | Start work | `/api/v1/quests/{id}/start/` | `POST` | ✅ Implemented |
+| **E-32** | **Send a location update** | — | — | ⛔ **Post-MVP / Not Implemented** |
+| **E-33** | **Read the latest location** | — | — | ⛔ **Post-MVP / Not Implemented** |
+| E-34 | Upload completion evidence | `/api/v1/quests/{id}/evidence/` | `POST` (multipart) | ✅ Implemented — **evolved**, see §1.4 |
+| E-35 | Read the evidence of a quest | `/api/v1/quests/{id}/evidence/` | `GET` | ✅ Implemented |
+| E-36 | Confirm completion | `/api/v1/quests/{id}/confirm/` | `POST` | ✅ Implemented |
+| E-37 | Submit a rating | `/api/v1/quests/{id}/rating/` | `POST` | ✅ Implemented |
+| E-38 | Read the ratings of a quest | `/api/v1/quests/{id}/ratings/` | `GET` | ✅ Implemented |
+| **E-39** | **Read the chat history** | — | — | ⛔ **Post-MVP / Not Implemented** |
+| **E-40** | **Send a message** | — | — | ⛔ **Post-MVP / Not Implemented** |
+| E-41 | Create a report | `/api/v1/reports/` | `POST` | ✅ Implemented |
+| E-42 | Admin: list reports | `/api/v1/admin/reports/` | `GET` | ✅ Implemented |
+| E-43 | Admin: read one report | `/api/v1/admin/reports/{id}/` | `GET` | ✅ Implemented |
+| E-44 | Admin: forward a report | `/api/v1/admin/reports/{id}/forward/` | `POST` | ✅ Implemented |
+| E-45 | Admin: reject a report | `/api/v1/admin/reports/{id}/reject/` | `POST` | ✅ Implemented |
+| **E-46** | **Admin: delete a violating chat message** | — | — | ⛔ **Post-MVP / Not Implemented** |
+| **E-47** | **List my notifications** | — | — | ⛔ **Post-MVP / Not Implemented** |
+| **E-48** | **Mark one notification as read** | — | — | ⛔ **Post-MVP / Not Implemented** |
+| **E-49** | **Mark all notifications as read** | — | — | ⛔ **Post-MVP / Not Implemented** |
+| **E-50** | **Register a push device** | — | — | ⛔ **Post-MVP / Not Implemented** |
+| **E-51** | **Remove a push device** | — | — | ⛔ **Post-MVP / Not Implemented** |
+| E-52 | Read my gamification profile | `/api/v1/gamification/me/` | `GET` | ✅ Implemented |
+| E-53 | Read the leaderboard | `/api/v1/gamification/leaderboard/` | `GET` | ✅ Implemented (weekly + monthly) |
+| E-54 | Admin: list reported quests | `/api/v1/admin/quests/reported/` | `GET` | ✅ Implemented |
+| E-55 | Admin: read one quest for moderation | `/api/v1/admin/quests/{id}/` | `GET` | ✅ Implemented |
+| E-56 | Admin: delete a violating quest | `/api/v1/admin/quests/{id}/` | `DELETE` | ✅ Implemented |
+| E-57 | Admin: list reported users | `/api/v1/admin/users/reported/` | `GET` | ✅ Implemented |
+| E-58 | Admin: read one user for moderation | `/api/v1/admin/users/{id}/moderation/` | `GET` | ✅ Implemented |
+| E-59 | Admin: suspend a user | `/api/v1/admin/users/{id}/suspend/` | `POST` | ✅ Implemented |
+| E-60 | Admin: ban a user | `/api/v1/admin/users/{id}/ban/` | `POST` | ✅ Implemented |
+| E-61 | Admin: read the audit log | `/api/v1/admin/audit-logs/` | `GET` | ✅ Implemented |
+| E-63 | Admin: claim a verification submission | `/api/v1/admin/verifications/{id}/claim/` | `POST` | ✅ Implemented |
+| E-64 | Admin: lift a suspension or a ban | `/api/v1/admin/users/{id}/sanction/lift/` | `POST` | ✅ Implemented |
+| E-65 | Admin: list withdrawals awaiting reconciliation | `/api/v1/admin/withdrawals/` | `GET` | ✅ Implemented |
+| E-66 | Admin: reconcile one withdrawal | `/api/v1/admin/withdrawals/{id}/reconcile/` | `POST` | ✅ Implemented |
+| **E-67** | **Read closed conversations of a quest** | — | — | ⛔ **Post-MVP / Not Implemented** |
+
+**Totals: 55 implemented, 12 not implemented.**
+
+Deferred set, stated explicitly: `E-21`, `E-32`, `E-33`, `E-39`, `E-40`, `E-46`,
+`E-47`, `E-48`, `E-49`, `E-50`, `E-51`, `E-67`.
+
+The deferred twelve fall into three groups and are blocked on the same three
+absent subsystems:
+
+| Group | Endpoints | Blocked on |
+|---|---|---|
+| Chat | `E-39`, `E-40`, `E-46`, `E-67` | No `CONVERSATION` / `MESSAGE` tables, no chat service, no moderation of messages |
+| Notifications | `E-47`…`E-51` | No `NOTIFICATION` table, no push adapter, no emitter |
+| Location tracking | `E-32`, `E-33` | No `LOCATION_UPDATE` table; location is static per quest |
+| Escrow read | `E-21` | No escrow read endpoint; escrow state is reachable only through the quest and the admin queue |
+
+### 1.2 Implemented routes beyond the original 67
+
+These are real, tested routes that the contract does not define. They are grouped
+by why they exist.
+
+| Route | Methods | Why it exists |
+|---|---|---|
+| `/api/v1/health/` | `GET` | Liveness probe. Process alive, no dependency touched. |
+| `/api/v1/health/ready/` | `GET` | Readiness probe. `SELECT 1` on the database plus a write-then-read on the shared cache; `503` naming the failing dependency, never the exception. |
+| `/api/v1/quests/{id}/complete/` | `POST` | **Split from E-34.** The Adventurer asserts the work is done; refuses with `409 EVIDENCE_REQUIRED` when the quest carries no active evidence. |
+| `/api/v1/quests/{id}/evidence/{evidence_id}/remove/` | `POST` | Admin removal of one photo. Required `reason` (10–300 chars), object deleted from the bucket, audited as `quest_evidence_removed`. |
+| `/api/v1/wallet/bank-accounts/` | `GET`, `POST` | Saved payout destinations, checked against the verified legal name at save time. |
+| `/api/v1/wallet/bank-accounts/{id}/` | `DELETE` | Soft-removal of a saved destination. Withdrawals keep a copy, so deleting never rewrites history. |
+| `/api/v1/wallet/withdrawals/{id}/` | `GET` | One payout, owner-scoped. |
+| `/api/v1/wallet/top-ups/{id}/simulate/` | `POST` | **Dev/staging only.** Settles a top-up without the gateway. |
+| `/api/v1/wallet/withdrawals/{id}/simulate/` | `POST` | **Dev/staging only.** Settles a payout without the gateway. |
+| `/api/v1/users/` | `GET` | Paginated account list, public shape only (no email, no phone). |
+| `/api/v1/admin/users/` | `GET` | Admin account directory, filterable by account and verification status. |
+
+**The `simulate` routes are not production endpoints.** They exist so the Bruno
+collection and local development can settle money without a live gateway, and
+they are gated by `SIMULATION_ENABLED` (off by default outside development). They
+must not be exposed by a deployment.
+
+### 1.3 Base path — an intentional contract evolution
+
+| | |
+|---|---|
+| Contract v1.11 §2.3 | "An explicit version prefix (`/api/v1`) is deliberately not introduced." |
+| Implementation | Every route is under `/api/v1/` and ends with a trailing slash. |
+
+**Why the build diverged.** The contract's argument was that a version segment is
+a compatibility surface nobody needs yet. That holds for a single unreleased
+client; it stops holding the moment three clients exist (mobile, admin console,
+Bruno collection) and a fourth consumer is a CI job asserting route shape. A
+version segment costs one `include()` and buys a place to put v2 without editing
+eight files — and `apps/audit/tests/test_api_version.py` enforces that *no* route
+escapes the prefix, including the health probe.
+
+The trailing slash is the same kind of decision: `APPEND_SLASH` can only redirect
+a `GET`, so a `POST` to the unslashed path would fail rather than redirect. The
+slash is required, and `POST /api/v1/auth/login` (no slash) answers **500**, not
+a redirect — recorded as a deliberate sharp edge rather than papered over.
+
+### 1.4 Evidence (E-34 / E-35) — the largest intentional evolution
+
+The contract describes one call that uploads a photo *and* completes the quest,
+with an asynchronous moderation state machine. The build separates the two and
+moderates synchronously.
+
+| Concern | Contract v1.11 | Implementation |
+|---|---|---|
+| Upload path | `POST /api/quests/{id}/proof` | `POST /api/v1/quests/{id}/evidence/` |
+| Quest effect of upload | `in_progress → completed` on approval | **None.** Upload only attaches evidence. |
+| Completion | Implicit in the upload | Separate `POST …/complete/`, refused `409 EVIDENCE_REQUIRED` without ≥1 active item |
+| Files per quest | 1 | 5 (`EVIDENCE_MAX_ITEMS`) |
+| Max size | 5 MB | 8 MB (`EVIDENCE_MAX_BYTES`) |
+| Min dimensions | 320 × 240 | 320 × 240 (`EVIDENCE_MIN_WIDTH`/`_HEIGHT`) |
+| Formats | JPEG/PNG/WebP | JPEG/PNG/WebP, decided from the **decoded bytes**, not the declared type |
+| Metadata | `note` up to 300 chars | No `note` field |
+| Moderation states | `approved`, `pending`, `rejected` | `approved`, `flagged`, `removed` — **no `pending`, no retry job** |
+| Async `202` + retry every 5 min | Yes | No. Moderation is synchronous and deterministic. |
+| `moderation_engine` | Reported | Not reported; the moderator is a configured seam (`EVIDENCE_MODERATOR`) |
+| Removal | Not defined | `POST …/evidence/{evidence_id}/remove/`, Admin, reason required, object deleted |
+| EXIF | Not stated | Stripped by re-encoding on the way in |
+
+**Why.** Three separate reasons, each defensible on its own:
+
+1. **Splitting upload from completion** makes the Quest Giver's decision explicit.
+   One call that both stores a photo and declares the work finished leaves no
+   request that means "the photo is not the finished work" — and the Quest Giver
+   needs one, because they are the judge.
+2. **No `pending` state** because there is no asynchronous moderator to be
+   pending on. `LocalModerator` is deterministic and offline; it returns a verdict
+   in the same request. Inventing a `pending` state for a decision already made
+   would be a lie the client could observe.
+3. **`flagged` instead of `rejected`** because a flagged photo is still stored and
+   still shown to the two participants. A person is the judge, and removing their
+   ability to see the photo would remove the thing they are judging.
+
+**Known limit, stated rather than hidden:** there is no automated content
+classification. `EvidenceModerator` is a one-method interface;
+`LocalModerator` flags an image too coarse to show work and approves the rest. A
+real provider is one class and one setting.
+
+### 1.5 Withdrawal (E-18 / E-19 / E-65 / E-66) — shape evolution
+
+| Concern | Contract v1.11 | Implementation |
+|---|---|---|
+| Request body | `amount` + inline `destination` | `amount` + `bank_account_id` of a saved account |
+| Saved destinations | Not defined | `GET`/`POST /wallet/bank-accounts/`, `DELETE …/{id}/` |
+| Status vocabulary | `requested`/`reserved`/`submitted`/`settled`/`failed`/`unknown` | `processing`/`succeeded`/`failed`/`reversed` |
+| Read fields | `provider_reference`, `failure_reason`, `requested_at`, `state_history`, `reconciliation` | `provider_ref`, `failure_code`, `created_at`, `refundable`, `reconciliation {reconciled_by, reconciled_at, provider_reference, note}` |
+| Admin detail | `GET /admin/withdrawals/{id}` implied | Not implemented — the contract defines no such route, so none was invented |
+| Reconciliation | `POST …/reconcile` | Implemented. `outcome` + `provider_reference` + `reason` (10–500); reuses the callback's ledger idempotency keys |
+| Fee | Not defined | `WITHDRAWAL_FEE` (2 500), refunded in full when a payout fails |
+
+**Why a saved destination.** A payout that names its destination inline lets a
+caller move money to an account nobody checked. Saving the account once, checking
+its holder name against the verified legal name at save time, and then naming it
+by id is the difference between "verified once" and "verified per request, if at
+all". The withdrawal row still copies the destination, so deleting a saved account
+never rewrites the history of money already sent.
+
+---
+
+## 2. Functional & NFR Delta
+
+### 2.1 Deferred features
+
+| Feature | Contract reference | State | Why deferred |
+|---|---|---|---|
+| **Chat** | E-39, E-40, E-46, E-67; FR-024–026; US 43–46 | Not built | Needs `CONVERSATION`/`MESSAGE`, a polling watermark, and message moderation. The largest remaining product gap. |
+| **Notifications** | E-47…E-51; FR-036–038; US 69–74 | Not built | Needs a `NOTIFICATION` table, an emitter at each state change, and a push adapter (Expo Push). Every state change today is discovered by refreshing. |
+| **Periodic location updates** | E-32, E-33; FR-022/023; US 26/35 | Not built | Needs `LOCATION_UPDATE`. Location is a static per-quest point; fuzzy before acceptance, precise after. |
+| **Profile photo upload** | FR-005 ("name, photo, and phone number"); US 10 | Not built | `User` has no photo column; `PATCH /users/me/` accepts `username` and `phone_number`. |
+| **Badges** | FR-033; `BADGE`/`USER_BADGE` | Not built | No catalogue exists. `GET /gamification/me/` returns `badges: []` — the truthful answer rather than a placeholder award. |
+| **Terminal coordinate purge** | NFR Privacy ("precise coordinates deleted after terminal status") | Not built | Coordinates are hidden by the serializer at terminal status but still stored. No purge job exists. |
+| **Gamification nightly reconciliation** | IMPL "Key Technical Decisions" | Not built | `recalculate()` is the function it would call; nothing schedules it. Reads already recompute, so the cached columns self-heal on access. |
+| **`AUTH_USER_MODEL` unification** | IMPL "Django admin remains active" | Not done | `AUTH_USER_MODEL` is unset, so `/admin/` logs in against Django's own `auth.User` and cannot reach the accounts the API creates. The console in `admin/` is the real moderation surface, so this is tidying rather than a gap. |
+| **Account-owner inquiry** | `name_checked_by: provider` | Not built | Needs a bank API answering "who owns this number". The field reports `identity`, which is the true claim. |
+| **XP history cursor** | `xp_cursor`/`xp_limit` | Not built | Returns the 20 most recent awards plus `has_more`. |
+
+### 2.2 Implemented behaviour that differs from the design
+
+| Area | Design says | Build does | Why |
+|---|---|---|---|
+| **Password hashing** | bcrypt, 12 rounds (NFR) | Django's default PBKDF2-SHA256 | One fewer dependency; PBKDF2 is an accepted password KDF with a tunable work factor. The NFR's *intent* (a slow, salted KDF) is met; the named algorithm is not. |
+| **Distance filtering** | "database spatial capabilities" / PostGIS | Latitude/longitude columns with a computed distance filter | The radius is fixed at 2 km and the dataset is a campus. A spatial index is the right answer at a different scale; `pyproject.toml` carries no GIS dependency and the schema has no geometry column. |
+| **Payment gateway** | Midtrans sandbox (plan) | **Xendit** — QRIS in, Payouts out | Both sides of the money move through one provider with one credential pair. `XENDIT_MODE` refuses to start when the key and the mode disagree. |
+| **Test runner** | pytest / pytest-django (plan) | Django's `TestCase` via `manage.py test` | No second test framework to configure; the suite is 1060 tests over two seams (HTTP API, escrow service). |
+| **Auto-release** | `AUTO_RELEASE_HOURS = 24` | Implemented: 24 h default, `AUTO_RELEASE_ENABLED` default **true**, `confirmation_deadline_at` written at completion | The deadline is stored on the quest, not recomputed at sweep time, so changing the setting cannot move a promise already made. |
+| **Assignment grace** | `ASSIGNMENT_START_GRACE_HOURS = 2` | Implemented, 2 h default | Read by both the start endpoint and the timeout sweep, so the two cannot disagree. |
+| **Commission** | 10 %, a parameter | `COMMISSION_RATE = 0.10`, `split_commission` rounds half-up and gives the net the remainder | The two parts always add back to the payment. |
+| **Rating window** | 3 days | `RATING_WINDOW_DAYS = 3`; closed window answers `410`, not a delete | "This participant never rated" is worth keeping. |
+| **Moderation of quest text** | FR-026 (AI moderation for descriptions) | Not built | Quest descriptions are validated for shape, not content. Reports and Admin deletion are the moderation path. |
+
+### 2.3 Non-functional requirements — status
+
+| Category | Requirement | Status |
+|---|---|---|
+| Security | TLS/HTTPS everywhere | ✅ Env-driven (`DJANGO_SECURE_SSL_REDIRECT`, HSTS, secure cookies); `check --deploy` passes with the production block |
+| Security | RBAC and JWT | ✅ JWT with `role` read from the row per request, so a demotion takes effect immediately |
+| Security | Passwords hashed | ✅ PBKDF2 (see §2.2) |
+| Privacy | Fuzzy before acceptance, precise after | ✅ Serializer-enforced |
+| Privacy | Coordinates deleted at terminal status | ⚠️ Hidden, not deleted (see §2.1) |
+| Privacy | KTP in private storage, presigned URL to the reviewing Admin | ✅ Separate bucket, claim-gated URL, 600 s TTL, never logged |
+| Privacy | KTP retention | ✅ **Changed**: 5 years from the decision, `retention_until` stored, `purge_expired_documents` enforces it — see §2.4 |
+| Reliability | ACID escrow, balanced ledger | ✅ Double-entry, derived balances, idempotency key on every transaction |
+| Reliability | Withdrawal funds in clearing until settlement | ✅ `withdrawal_reserve` → `withdrawal_settle` / `withdrawal_reversal` |
+| Reliability | Auto-release worker every 5 min | ✅ `manage.py sweep` on `questly-sweep.timer` |
+| Performance | Guild under 2 s | ✅ Measured well inside it; indexed filters |
+| Performance | Location-update latency under 3 s | ⛔ Not applicable — no location updates |
+| Availability | 99 % with redundant servers | Deployment concern, documented in `deploy/README.md` |
+| Scalability | Horizontal API scaling | ✅ Stateless JWT, shared database cache for throttle counters |
+
+### 2.4 KTP retention — a deliberate policy change
+
+| | |
+|---|---|
+| Spec v2.11 §5.7 | "Retention is locked … **No purge runs** when a submission is approved or rejected" — `document_state = retained`, forever |
+| Implementation | 5 years from the decision. `retention_until` is stored on the row and returned in `retention`; `manage.py purge_expired_documents` deletes the image when it passes, sets `document_state = purged`, clears `object_key`, and writes `ktp_document_purged`. The row survives. |
+
+**Why the build diverged.** "Keep it forever" satisfies neither of the two
+Indonesian obligations it would have to satisfy: UU 27/2022 Pasal 21 requires the
+retention period to be **stated**, and Pasal 43 requires deletion once the data is
+no longer needed. UU 8/2010 Pasal 21(2) and POJK 8/2023 Pasal 63(1)(a) set a
+five-year floor for financial service providers. Questly is not enumerated in
+UU 8/2010 Pasal 17 today, but would be if it is ever treated as a payment service
+provider — so five years is the shortest period that satisfies all three readings.
+
+The contract's `decision_status: locked` and `policy: retain_after_decision`
+values are **kept**: a decision does not delete the document. What the build adds
+is a deadline the policy states, and a job that keeps it.
+
+**Orphans are still deleted within 24 hours** (`ORPHAN_OBJECT_MAX_AGE_HOURS`),
+because an object with no committed row is not a submission — nothing explains why
+it exists. `manage.py purge_orphan_objects` sweeps both buckets in one run.
+
+---
+
+## 3. Client Surface Coverage
+
+### 3.1 Mobile (`mobile/`, React Native + Expo)
+
+| Screen | Route | State |
+|---|---|---|
+| Welcome | `/welcome` | ✅ Built |
+| Login | `/login` | ✅ Built (email + password; "Continue with Google" is a disabled placeholder) |
+| Home | `/(tabs)/index` | ✅ Built — wallet card, running mission, quest board teaser |
+| **Explore** | `/(tabs)/explore` | ⚠️ **Stub** — renders the title only. The Guild list and the map are not built. |
+| History | `/(tabs)/history` | ✅ Built — both scopes (`mine`, `assigned`) |
+| Profile | `/(tabs)/profile` | ✅ Built — trust score, rating average, verification state, navigation |
+| Quest detail sheet | `/quest/[id]` | ✅ Built — apply, evidence, complete, confirm payout, two-way rating |
+| Top-up | `/top-up` | ✅ Built — QRIS |
+| Withdraw | `/withdraw` | ✅ Built — saved destinations, payout status |
+| Statement | `/statement` | ✅ Built — paginated ledger |
+| Verification | `/verification` | ✅ Built — KTP wizard |
+
+**Known un-wired UI elements** (rendered but inert — do not mistake them for
+working features):
+
+| Element | Where | What is missing |
+|---|---|---|
+| **"Chat" button** | `components/running-mission-card.tsx:61` fires `onChat` | `app/(tabs)/index.tsx:138` never passes the prop, and there is no chat route, no chat hook, and no chat API. The button does nothing. |
+| **"Continue with Google"** | `app/login.tsx` | `disabled` with an explanatory footer. No OAuth flow exists. |
+| **Map UI** | `app/(tabs)/explore.tsx` | No map library is installed; the screen is a title. Location is shown as text in the quest sheet. |
+| **Quest photo on the sheet** | `components/quest-detail-sheet.tsx` | Renders an `image-outline` placeholder: quests carry no media field. |
+
+### 3.2 Admin console (`admin/`, React + Vite + TypeScript)
+
+| Screen | Route | API it uses |
+|---|---|---|
+| Login | `/login` | `POST /auth/login/`, refuses a non-admin |
+| Dashboard | `/` | `GET /health/` |
+| Verifications | `/verifications` | `GET /admin/verifications/`, `POST …/claim/`, `GET …/{id}/`, `POST …/approve/` and `…/reject/` |
+| Moderation | `/moderation` | Reports (`GET /admin/reports/`, `…/{id}/`, `POST …/forward/` and `…/reject/`), reported quests (`GET /admin/quests/reported/`, `GET` and `DELETE /admin/quests/{id}/`, plus the evidence listing and removal), reported accounts (`GET /admin/users/reported/`, `GET /admin/users/{id}/moderation/`, `POST …/suspend/` and `…/ban/`, `…/sanction/lift/`) |
+| Accounts | `/users` | `GET /admin/users/`, `GET /admin/users/{id}/moderation/`, sanctions |
+| Withdrawals | `/withdrawals` | `GET /admin/withdrawals/`, `POST …/{id}/reconcile/` |
+| Audit log | `/audit-logs` | `GET /admin/audit-logs/` |
+
+Every route above is exercised by the console; there is no screen without an
+endpoint behind it and no endpoint without a screen, except the ones listed in
+§1.2 that exist for probes or for the dev-only `simulate` path.
+
+---
+
+## 4. Data Model — live vs unbuilt
+
+See [`ERD.md`](ERD.md) §"Implementation alignment" for the table-level markers. Summary:
+
+**Live (Django tables exist):** `users_user`, `users_verification_submission`,
+`users_revoked_token`, `quests_quest`, `quests_quest_application`,
+`quests_quest_evidence`, `wallet_ledger_account`, `wallet_ledger_transaction`,
+`wallet_ledger_entry`, `wallet_escrow_hold`, `wallet_top_up`, `wallet_withdrawal`,
+`wallet_bank_account`, `ratings_rating`, `gamification_xp_transaction`,
+`moderation_report`, `moderation_action`, `audit_audit_log`, `questly_cache`.
+
+**Declared in the ERD but not built:** `CONVERSATION`, `MESSAGE`,
+`NOTIFICATION`, `LOCATION_UPDATE`, `BADGE`, `USER_BADGE`.
+
+**Schema deviations from the ERD:**
+
+| ERD | Implementation |
+|---|---|
+| `WITHDRAWAL.destination_account` (inline) | `WITHDRAWAL.bank_account_id` → `BANK_ACCOUNT`, with the destination **copied** onto the row |
+| `WITHDRAWAL.status` (`unsettled`/`settled`/`late_settled`/`reconciling`) | `processing`/`succeeded`/`failed`/`reversed` |
+| `WITHDRAWAL.reconciliation_state` | `reconciled_at` + `reconciled_by` + `reconciliation_reference` + `reconciliation_note` |
+| `QUEST_LOCATION` as a separate table | `QUEST.latitude`/`longitude` + serializer-side fuzziness |
+| PostGIS geometry | Plain `Decimal` columns with a computed distance filter |
+
+---
+
+## 5. Verification snapshot
+
+| Gate | Command | Result |
+|---|---|---|
+| Backend tests | `uv run python manage.py test apps` | 1060 tests, 0 failures, 0 errors |
+| Backend lint | `uv run ruff check apps config` | clean |
+| Backend format | `uv run ruff format --check apps config` | clean, 242 files |
+| Type check | `uvx pyright apps config` | 0 errors |
+| Django checks | `uv run python manage.py check` | no issues |
+| Deploy checks | `uv run python manage.py check --deploy` (production env) | 0 warnings, 0 errors |
+| Migrations | `uv run python manage.py makemigrations --check --dry-run` | no changes |
+| Bruno collection | `bunx @usebruno/cli run -r --env questly` | 95 requests, 320 tests, all pass |
+| Mobile | `bun run test` / `bunx tsc --noEmit` / `bunx expo lint` | 82 tests pass, clean, clean |
+| Admin | `bun run lint` / `bun run build` | clean, builds |
+
+---
+
+## 6. Changelog
+
+| Version | Date | Change |
+|---|---|---|
+| 1.0 | 2 Dec 2026 | First version. Created to reconcile `SPECIFICATION.md` v2.11, `API-CONTRACT.md` v1.11, `IMPLEMENTATION.md` and `ERD.md` with the built system. Records 55 implemented / 12 deferred endpoints, the `/api/v1/` decision, the evidence and withdrawal shape evolutions, the 5-year KTP retention policy, and the client surface gaps. |
