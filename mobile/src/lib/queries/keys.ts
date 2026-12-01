@@ -21,8 +21,15 @@ export const queryKeys = {
   topUp: (id: string) => ["wallet", "top-ups", id] as const,
   bankAccounts: ["wallet", "bank-accounts"] as const,
   withdrawal: (id: string) => ["wallet", "withdrawals", id] as const,
-  myQuests: ["quests", "mine"] as const,
+  // One key per side of the same history read: `mine` is what the caller
+  // published, `assigned` what they were accepted to do. The scope is in the key
+  // because the two lists page independently and must not share a cache entry.
+  questHistory: (scope: string) => ["quests", "history", scope] as const,
   quest: (id: string) => ["quests", "detail", id] as const,
+  // Its own key rather than a field on the quest: the listing carries metadata
+  // and a fresh signed URL per read, and re-reading the quest to refresh a photo
+  // would re-fetch the quest too.
+  evidence: (questId: string) => ["quests", "evidence", questId] as const,
   guild: (latitude: number, longitude: number) =>
     ["quests", "guild", latitude, longitude] as const,
   gamification: ["gamification", "me"] as const,

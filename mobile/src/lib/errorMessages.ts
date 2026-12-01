@@ -41,7 +41,7 @@ const MESSAGES: Record<string, string> = {
   DOCUMENT_UNREADABLE: "Berkas tidak bisa dibaca sebagai gambar.",
   DOCUMENT_UNPROCESSABLE: "Gambar terlalu besar untuk diproses.",
   STORAGE_UNAVAILABLE:
-    "Penyimpanan dokumen sedang tidak tersedia. Coba lagi sebentar.",
+    "Penyimpanan berkas sedang tidak tersedia. Coba lagi sebentar.",
 
   // Bank accounts
   BANK_UNSUPPORTED: "Bank ini belum didukung.",
@@ -52,6 +52,21 @@ const MESSAGES: Record<string, string> = {
   BANK_ACCOUNT_HOLDER_MISMATCH:
     "Nama pemilik rekening harus sama dengan identitas yang sudah diverifikasi.",
   BANK_ACCOUNT_ALREADY_SAVED: "Rekening ini sudah tersimpan.",
+
+  // Quests and their evidence. These are the refusals the quest sheet can
+  // actually receive: applying, uploading proof, completing, confirming.
+  QUEST_NOT_FOUND: "Misi ini tidak ditemukan.",
+  QUEST_NOT_IN_PROGRESS: "Misi ini tidak sedang dikerjakan.",
+  QUEST_NOT_AWAITING_CONFIRMATION:
+    "Misi ini sudah tidak menunggu konfirmasi. Muat ulang untuk melihat status terbarunya.",
+  QUEST_LEVEL_REQUIREMENT_NOT_MET: "Level kamu belum cukup untuk misi ini.",
+  QUEST_NOT_AWAITING_START: "Misi ini belum bisa dimulai.",
+  EVIDENCE_INVALID: "Berkas bukti tidak valid.",
+  EVIDENCE_NOT_FOUND: "Foto bukti itu tidak ditemukan.",
+  EVIDENCE_FORBIDDEN: "Kamu bukan peserta misi ini.",
+  EVIDENCE_LIMIT_REACHED: "Batas jumlah foto untuk misi ini sudah tercapai.",
+  EVIDENCE_REQUIRED:
+    "Unggah minimal satu foto hasil kerja sebelum menandai selesai.",
 
   // Money
   INSUFFICIENT_BALANCE: "Saldo kamu tidak mencukupi.",

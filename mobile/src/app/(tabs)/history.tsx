@@ -1,5 +1,6 @@
 import { Ionicons } from "@expo/vector-icons";
 import { router } from "expo-router";
+import { useState } from "react";
 import {
   ActivityIndicator,
   FlatList,
@@ -20,17 +21,19 @@ import {
   formatDate,
   formatRupiah,
 } from "@/lib/format";
-import { useMyQuests } from "@/lib/queries";
+import { useQuestHistory, type QuestHistoryScope } from "@/lib/queries";
 import type { Quest, QuestStatus } from "@/lib/types";
 
 /**
- * The quests this account has published, newest first.
+ * Both sides of the same history: the quests this account published, and the ones
+ * it was accepted to do.
  *
- * Read from `quests/?scope=mine`, which filters on `quest_giver` — so this is the
- * history of what the caller asked others to do, not of work they took on. There
- * is no endpoint for the latter: `scope=assigned` is refused by the backend with
- * "not available until assignments exist". The empty state says "published" for
- * that reason; do not reword it to "missions you ran".
+ * The two are one backend listing with a different filter — `scope=mine` selects
+ * on `quest_giver`, `scope=assigned` on the caller's accepted application — which
+ * is why they share a screen and a row rather than becoming two tabs of their own.
+ * A quest the caller published and somebody else ran appears on both sides, and
+ * that is correct: each side answers "what happened to me", not "which quests
+ * exist".
  *
  * Every status is included, because the point of a history is what happened to
  * each quest — `open` is still in progress, `paid` finished, `cancelled` and
@@ -38,17 +41,28 @@ import type { Quest, QuestStatus } from "@/lib/types";
  * filtering by it, and nothing here computes a total: the count is the server's.
  */
 export default function HistoryScreen() {
-  const { data, isPending, error, refetch, isRefetching } = useMyQuests();
+  const [scope, setScope] = useState<QuestHistoryScope>("mine");
+  const {
+    data,
+    isPending,
+    error,
+    refetch,
+    isRefetching,
+    fetchNextPage,
+    hasNextPage,
+    isFetchingNextPage,
+  } = useQuestHistory(scope);
 
-  const quests = data?.results ?? [];
-  const total = data?.count ?? 0;
-  // `scope=mine` is a plain first-page read, so the tab cannot page. Saying how
-  // many were left out is the difference between a limited list and a wrong one.
-  const truncated = total > quests.length;
+  const quests = data?.pages.flatMap((page) => page.results) ?? [];
+  const total = data?.pages[0]?.count ?? 0;
+  const copy = SCOPE_COPY[scope];
 
   return (
     <SafeAreaView style={styles.container} edges={["top"]}>
       <FlatList
+        // Remounted per scope so the list does not open the other side at the
+        // scroll position the first one was left at.
+        key={scope}
         data={quests}
         keyExtractor={(quest) => quest.id}
         contentContainerStyle={[
@@ -64,9 +78,32 @@ export default function HistoryScreen() {
                 {total === 1 ? "1 quest" : `${total} quests`}
               </Text>
             ) : null}
+            <View style={styles.segments}>
+              {SCOPES.map((entry) => (
+                <Pressable
+                  key={entry.value}
+                  onPress={() => setScope(entry.value)}
+                  style={[
+                    styles.segment,
+                    scope === entry.value && styles.segmentActive,
+                  ]}
+                  accessibilityRole="tab"
+                  accessibilityState={{ selected: scope === entry.value }}
+                >
+                  <Text
+                    style={[
+                      styles.segmentText,
+                      scope === entry.value && styles.segmentTextActive,
+                    ]}
+                  >
+                    {entry.label}
+                  </Text>
+                </Pressable>
+              ))}
+            </View>
           </View>
         }
-        renderItem={({ item }) => <QuestRow quest={item} />}
+        renderItem={({ item }) => <QuestRow quest={item} scope={scope} />}
         ListEmptyComponent={
           isPending ? (
             <ActivityIndicator color={colors.primary} style={styles.spinner} />
@@ -86,23 +123,34 @@ export default function HistoryScreen() {
                 size={28}
                 color={colors.textTertiary}
               />
-              <Text style={styles.emptyTitle}>No quests yet</Text>
-              <Text style={styles.emptyBody}>
-                Quests you publish will appear here, with the status each one
-                ended in.
-              </Text>
+              <Text style={styles.emptyTitle}>{copy.emptyTitle}</Text>
+              <Text style={styles.emptyBody}>{copy.emptyBody}</Text>
             </View>
           )
         }
         ListFooterComponent={
-          truncated ? (
-            <Text style={styles.end}>
-              Showing the {quests.length} most recent of {total}.
-            </Text>
-          ) : quests.length > 0 ? (
-            <Text style={styles.end}>That is every quest you have published.</Text>
+          isFetchingNextPage ? (
+            <ActivityIndicator color={colors.primary} style={styles.footer} />
+          ) : error && quests.length > 0 ? (
+            /*
+              A page that failed after the first one left rows on screen, so the
+              empty-state error never renders. Without this line the list would
+              simply stop and look complete.
+            */
+            <Text style={styles.footerError}>{describeError(error)}</Text>
+          ) : !hasNextPage && quests.length > 0 ? (
+            <Text style={styles.end}>{copy.end}</Text>
           ) : undefined
         }
+        onEndReachedThreshold={0.4}
+        onEndReached={() => {
+          // Guarded because `onEndReached` fires again on every scroll frame
+          // near the end, and an unguarded call would request the same page
+          // repeatedly.
+          if (hasNextPage && !isFetchingNextPage) {
+            void fetchNextPage();
+          }
+        }}
         refreshControl={
           <RefreshControl
             refreshing={isRefetching}
@@ -115,8 +163,38 @@ export default function HistoryScreen() {
   );
 }
 
-/** One published quest: what it was, what it paid, and how it ended. */
-function QuestRow({ quest }: { quest: Quest }) {
+const SCOPES = [
+  { value: "mine", label: "Published" },
+  { value: "assigned", label: "Worked on" },
+] as const;
+
+/**
+ * The words each side uses.
+ *
+ * Kept together because the three sentences have to agree with the filter above
+ * them: an empty "Worked on" tab that says "quests you publish will appear here"
+ * is a screen telling a user their history is empty when it is not.
+ */
+const SCOPE_COPY: Record<
+  QuestHistoryScope,
+  { emptyTitle: string; emptyBody: string; end: string }
+> = {
+  mine: {
+    emptyTitle: "No quests published",
+    emptyBody:
+      "Quests you publish will appear here, with the status each one ended in.",
+    end: "That is every quest you have published.",
+  },
+  assigned: {
+    emptyTitle: "No quests worked on",
+    emptyBody:
+      "Quests whose application you were accepted for will appear here, from acceptance to payout.",
+    end: "That is every quest you have worked on.",
+  },
+};
+
+/** One quest: what it was, what it paid, and how it ended. */
+function QuestRow({ quest, scope }: { quest: Quest; scope: QuestHistoryScope }) {
   const tone = statusTone(quest.status);
 
   return (
@@ -139,9 +217,17 @@ function QuestRow({ quest }: { quest: Quest }) {
         {quest.title}
       </Text>
 
+      {/*
+        The date is the quest's, not the caller's: `created_at` is when it was
+        posted, which on the "Worked on" side is somebody else's date. Naming the
+        Quest Giver there is what makes the row readable as work taken on rather
+        than work published.
+      */}
       <Text style={styles.rowMeta}>
-        {CATEGORY_LABELS[quest.category]} · Published{" "}
-        {formatDate(quest.created_at)}
+        {CATEGORY_LABELS[quest.category]} ·{" "}
+        {scope === "assigned"
+          ? `by @${quest.quest_giver.username} · ${formatDate(quest.created_at)}`
+          : `Published ${formatDate(quest.created_at)}`}
       </Text>
     </Pressable>
   );
@@ -192,6 +278,37 @@ const styles = StyleSheet.create({
     color: colors.textSecondary,
     fontFamily: Fonts?.sans,
   },
+  segments: {
+    flexDirection: "row",
+    gap: 6,
+    marginTop: 12,
+    padding: 3,
+    borderRadius: 999,
+    backgroundColor: colors.surface,
+  },
+  segment: {
+    flex: 1,
+    alignItems: "center",
+    paddingVertical: 7,
+    borderRadius: 999,
+  },
+  segmentActive: {
+    backgroundColor: colors.background,
+    // A shadow rather than a border: the active pill sits on the grey track the
+    // way the platform's own segmented control does.
+    shadowColor: "#000",
+    shadowOpacity: 0.08,
+    shadowRadius: 4,
+    shadowOffset: { width: 0, height: 1 },
+    elevation: 1,
+  },
+  segmentText: {
+    fontSize: 13,
+    fontWeight: "500",
+    color: colors.textTertiary,
+    fontFamily: Fonts?.sans,
+  },
+  segmentTextActive: { color: colors.textPrimary },
   row: {
     gap: 6,
     paddingVertical: 14,
@@ -228,6 +345,14 @@ const styles = StyleSheet.create({
     fontFamily: Fonts?.sans,
   },
   spinner: { marginTop: 32 },
+  footer: { marginTop: 16 },
+  footerError: {
+    marginTop: 16,
+    fontSize: 12,
+    textAlign: "center",
+    color: colors.error,
+    fontFamily: Fonts?.sans,
+  },
   end: {
     marginTop: 20,
     fontSize: 11,

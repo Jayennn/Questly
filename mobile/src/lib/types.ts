@@ -130,6 +130,74 @@ export interface QuestPage {
   results: Quest[];
 }
 
+/**
+ * One completion photo (E-34/E-35).
+ *
+ * `url` is a short-lived signed URL, not a public one: the bucket is private, and
+ * a URL that outlived the read would be a photo of somebody's home reachable by
+ * anyone who saw the link. `url_expires_at` is what lets a screen re-read rather
+ * than show a broken image.
+ */
+export interface QuestEvidence {
+  id: string;
+  url: string;
+  url_expires_at: string;
+  content_type: string;
+  width: number;
+  height: number;
+  byte_size: number;
+  moderation_status: EvidenceModeration;
+  moderation_reason: string | null;
+  created_at: string;
+}
+
+/** What the moderator said about one photo. `removed` items are never served. */
+export type EvidenceModeration = "approved" | "flagged" | "removed";
+
+/** `GET quests/{id}/evidence/` — the collection, not a page: a quest has a handful. */
+export interface QuestEvidenceList {
+  count: number;
+  results: QuestEvidence[];
+}
+
+/**
+ * `POST quests/{id}/confirm/` — E-36, the payout.
+ *
+ * The response carries what moved rather than only the new status: a client that
+ * had to make three more calls to learn the split would show the Quest Giver a
+ * quest that silently became `paid` with no explanation of what it cost.
+ * `platform_commission` and `adventurer_net` are decimal strings, as every money
+ * field the API prints.
+ */
+export interface ConfirmCompletionResult {
+  quest: {
+    id: string;
+    status: QuestStatus;
+    paid_at: string | null;
+  };
+  payout: {
+    payment_amount: number;
+    platform_commission: string;
+    adventurer_net: string;
+    escrow_status: string;
+  };
+  gamification: {
+    adventurer_xp: number;
+    adventurer_level: number;
+    trust_score: string;
+    completion_rate: string;
+  };
+}
+
+/** A local pick, before it is uploaded. Mirrors the KTP document shape. */
+export interface EvidenceDraft {
+  uri: string;
+  name: string;
+  type: string;
+  /** Web hands over a real `File`; a device has only a URI. */
+  file?: File;
+}
+
 /** One attempt to put money into a wallet. Mirrors the backend's `TopUp`. */
 export type TopUpStatus = "pending" | "paid" | "expired" | "failed";
 

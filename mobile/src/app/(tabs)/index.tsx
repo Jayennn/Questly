@@ -12,7 +12,7 @@ import {
   formatSchedule,
 } from "@/lib/format";
 import { currentPosition } from "@/lib/location";
-import { useGuild, useMe, useMyQuests, useWallet } from "@/lib/queries";
+import { useGuild, useMe, useQuestHistory, useWallet } from "@/lib/queries";
 import { Ionicons } from "@expo/vector-icons";
 import { router } from "expo-router";
 import { useEffect, useState } from "react";
@@ -36,7 +36,7 @@ import { SafeAreaView } from "react-native-safe-area-context";
  */
 export default function HomeScreen() {
   const { data: me } = useMe();
-  const { data: mine } = useMyQuests();
+  const { data: working } = useQuestHistory("assigned");
   const { data: wallet } = useWallet();
 
   const [position, setPosition] = useState<{
@@ -61,8 +61,19 @@ export default function HomeScreen() {
 
   const guild = useGuild(position);
 
-  // A quest is "running" while somebody is on it: accepted but not yet paid.
-  const running = mine?.results.find(
+  /*
+    A quest is "running" while it is accepted but not yet paid, and the card shows
+    the one the caller is working on — `scope=assigned`, where the caller is the
+    Adventurer.
+
+    Not `scope=mine`: on that side `quest_giver` is the caller, so a card that
+    names the other party would print the caller's own name. The payload carries no
+    accepted-adventurer field, which is why the card names the Quest Giver and this
+    reads the assigned side. The first page is enough: a quest in flight is recent
+    by definition, and the card is a shortcut into the list rather than a full read
+    of it.
+  */
+  const running = working?.pages[0]?.results.find(
     (quest) => quest.status === "accepted" || quest.status === "in_progress",
   );
 
@@ -128,7 +139,7 @@ export default function HomeScreen() {
               mission={{
                 title: running.title,
                 bounty: formatRupiah(running.payment_amount),
-                adventurer: running.quest_giver.username,
+                questGiver: running.quest_giver.username,
                 remainingTime: formatRemaining(running.expires_at),
               }}
             />

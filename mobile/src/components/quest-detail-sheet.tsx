@@ -1,8 +1,9 @@
+import { QuestEvidenceSection } from "@/components/quest-evidence";
 import { Fonts, colors } from "@/constants/theme";
 import { describeError } from "@/lib/api";
-import { STATUS_LABELS, formatLocation, formatRupiah, formatSchedule } from "@/lib/format";
+import { footerAction } from "@/lib/completion";
+import { formatLocation, formatRupiah, formatSchedule } from "@/lib/format";
 import { useApplyToQuest, useQuest } from "@/lib/queries";
-import type { Quest } from "@/lib/types";
 import { Ionicons } from "@expo/vector-icons";
 import {
   default as BottomSheet,
@@ -17,29 +18,6 @@ import {
   View,
 } from "react-native";
 import { useSafeAreaInsets } from "react-native-safe-area-context";
-
-/**
- * What the button at the bottom of the sheet says, and whether it does anything.
- *
- * Derived from the viewer's role and the quest's status rather than from a local
- * "I pressed apply" flag: the server is the one that decides who may apply, and
- * a button that stays enabled after the quest was taken is a button that fails.
- */
-function applyAction(quest: Quest): { label: string; disabled: boolean } {
-  if (quest.my_role === "quest_giver") {
-    return { label: "Your quest", disabled: true };
-  }
-  if (quest.my_role === "accepted_adventurer") {
-    return { label: "You are on this quest", disabled: true };
-  }
-  if (quest.my_role === "applicant") {
-    return { label: "Application sent", disabled: true };
-  }
-  if (quest.status !== "open") {
-    return { label: STATUS_LABELS[quest.status], disabled: true };
-  }
-  return { label: "Apply to Help", disabled: false };
-}
 
 export interface QuestDetailSheetProps {
   /** The quest to show. The sheet renders its empty state while this is unset. */
@@ -81,7 +59,7 @@ export function QuestDetailSheet({ questId, onClose }: QuestDetailSheetProps) {
   const { data: quest, isPending, error } = useQuest(questId);
   const apply = useApplyToQuest();
   const insets = useSafeAreaInsets();
-  const action = quest ? applyAction(quest) : null;
+  const action = quest ? footerAction(quest) : null;
 
   return (
     <BottomSheet
@@ -182,6 +160,18 @@ export function QuestDetailSheet({ questId, onClose }: QuestDetailSheetProps) {
                   </Text>
                 </View>
               </View>
+
+              {/*
+                Proof of work, for the two people it is between (E-34/E-35).
+                Rendered only once the work has begun: before that there is
+                nothing to show and nothing to prove, and the section would be an
+                empty box on every open quest.
+              */}
+              {quest.status === "in_progress" ||
+              quest.status === "completed" ||
+              quest.status === "paid" ? (
+                <QuestEvidenceSection quest={quest} />
+              ) : null}
             </BottomSheetScrollView>
 
             <View

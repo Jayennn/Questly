@@ -115,9 +115,13 @@ jobs:
       - name: Install dependencies
         run: bun install --frozen-lockfile
 
-      # There is no test runner in this project (see mobile/AGENTS.md §13), so
-      # the type checker and the linter are the gates that matter. Both run
-      # before any device is involved, and neither needs a simulator.
+      # The unit tests are pure logic over `src/lib` (see mobile/AGENTS.md §13),
+      # so they need no simulator and no device — but they do need to run before
+      # the type checker and the linter, because a failing test is a failure of
+      # behaviour rather than of style.
+      - name: Test
+        run: bun run test
+
       - name: Type check
         run: bunx tsc --noEmit
 

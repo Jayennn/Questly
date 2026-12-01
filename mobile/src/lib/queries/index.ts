@@ -18,11 +18,16 @@ export { queryKeys } from "./keys";
 export { useMe, useUpdateProfile, type ProfileUpdate } from "./account";
 
 export {
+  useAddQuestEvidence,
   useApplyToQuest,
+  useCompleteWork,
+  useConfirmCompletion,
   useGuild,
-  useMyQuests,
   useQuest,
+  useQuestEvidence,
+  useQuestHistory,
   type ApplyResult,
+  type QuestHistoryScope,
 } from "./quests";
 
 export { useGamification } from "./gamification";

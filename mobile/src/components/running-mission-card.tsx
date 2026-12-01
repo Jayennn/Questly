@@ -4,7 +4,15 @@ import { Pressable, StyleSheet, Text, View } from "react-native";
 export interface RunningMission {
   title: string;
   bounty: string;
-  adventurer: string;
+  /**
+   * The other party on the quest — its Quest Giver, from the Adventurer's side.
+   *
+   * Not the adventurer: the quest payload carries no accepted-adventurer field, so
+   * a card that claimed to name one could only print the caller, and the caller
+   * reading their own name is not information. The Quest Giver is the name the
+   * payload does carry, and the one the person doing the work needs.
+   */
+  questGiver: string;
   remainingTime: string;
 }
 
@@ -17,7 +25,7 @@ export interface RunningMissionCardProps {
 const DEFAULT_MISSION: RunningMission = {
   title: "Bersihkan Rumah",
   bounty: "Rp50,000",
-  adventurer: "Budi Saputra",
+  questGiver: "Budi Saputra",
   remainingTime: "01:45:20",
 };
 
@@ -32,8 +40,8 @@ export function RunningMissionCard({
       <View style={styles.topRow}>
         <View>
           <Text style={styles.bounty}>{mission.bounty}</Text>
-          <Text style={styles.adventurer}>
-            Adventurer: {mission.adventurer}
+          <Text style={styles.counterpart}>
+            Quest Giver: {mission.questGiver}
           </Text>
         </View>
 
@@ -82,7 +90,7 @@ const styles = StyleSheet.create({
     fontFamily: Fonts?.sans,
     letterSpacing: -0.5,
   },
-  adventurer: {
+  counterpart: {
     fontSize: 12,
     color: "#ffffff",
     fontWeight: "500",

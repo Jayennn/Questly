@@ -17,11 +17,12 @@ npx expo install <package>  # ALWAYS use instead of npm/yarn/pnpm/bun add — re
 npx expo start              # start the dev server
 npx expo lint               # lint
 npx tsc --noEmit            # typecheck
+bun run test                # unit tests (Jest via jest-expo)
 npx expo-doctor             # diagnose dependency and config issues
 npx expo install --fix      # fix incompatible package versions
 ```
 
-Run lint and typecheck before declaring any task done.
+Run the tests, the typecheck and the linter before declaring any task done.
 
 ## Navigation & Routing
 
@@ -63,7 +64,7 @@ The versions below are what `package.json` and `bun.lock` currently resolve. Tre
 Two things this project does **not** have, despite being common in Expo templates:
 
 - **No `zod`.** There is no schema-validation library. Validation is written by hand in the screen that owns the form (see `src/app/verification.tsx`), and the server re-validates everything.
-- **No test runner.** See §13.
+- **Unit tests only, over `src/lib`.** See §13.
 
 Do not introduce a library without a concrete reason, and install it with `bunx expo install` so the SDK-compatible version is chosen.
 
@@ -98,6 +99,7 @@ mobile/
 │   │   ├── animated-icon.tsx, animated-icon.web.tsx, animated-icon.module.css
 │   │   ├── quest-card.tsx          # Domain components — see the note below
 │   │   ├── quest-detail-sheet.tsx
+│   │   ├── quest-evidence.tsx      # Completion photos: upload, listing, complete, confirm
 │   │   ├── running-mission-card.tsx
 │   │   └── wallet-balance.tsx
 │   │
@@ -110,11 +112,13 @@ mobile/
 │   │
 │   ├── lib/                        # Infrastructure and the shared data layer
 │   │   ├── api.ts                  # The one axios instance, request(), ApiError
+│   │   ├── completion.ts           # Confirm-and-pay gating (E-36) and the footer mapping
+│   │   ├── evidence.ts             # Completion-evidence rules the screen renders
 │   │   ├── queries/                # Server-state hooks, one module per domain
 │   │   │   ├── index.ts            # The barrel every screen imports
 │   │   │   ├── keys.ts             # The one queryKeys registry
 │   │   │   ├── account.ts          # useMe, useUpdateProfile
-│   │   │   ├── quests.ts           # the Guild, the caller's own, one quest, apply
+│   │   │   ├── quests.ts           # the Guild, the caller's own, one quest, apply, evidence, confirm
 │   │   │   ├── ledger.ts           # balance, statement, invalidateLedger
 │   │   │   ├── topups.ts           # create, poll, simulate
 │   │   │   ├── withdrawals.ts      # destinations, request, poll, simulate
@@ -187,7 +191,7 @@ export default function QuestDetailRoute() {
 
 Contains components reused across screens. `ui/` holds the primitives (`Button`, `Input`, `Collapsible`); the rest are shared presentational pieces such as `themed-text.tsx` and `animated-icon.tsx`.
 
-The domain components — `quest-card.tsx`, `quest-detail-sheet.tsx`, `running-mission-card.tsx`, `wallet-balance.tsx` — currently live here too, even though they belong to one feature each. That is a known deviation, not a pattern to copy: new domain components should sit next to the screen that uses them until a split is done deliberately.
+The domain components — `quest-card.tsx`, `quest-detail-sheet.tsx`, `quest-evidence.tsx`, `running-mission-card.tsx`, `wallet-balance.tsx` — currently live here too, even though they belong to one feature each. That is a known deviation, not a pattern to copy: new domain components should sit next to the screen that uses them until a split is done deliberately.
 
 Three screens are now coordinated rather than drawn inline, so each has a folder of its own parts beside `ui/`:
 
@@ -422,15 +426,45 @@ Do not prematurely optimize code without evidence of a performance problem.
 
 ## 13. Testing
 
-**There is no test runner in this project.** `package.json` has no `test` script, and neither `jest`, `jest-expo` nor `@testing-library/react-native` is installed. Do not write test files that nothing runs, and do not claim a change is covered by tests.
+The runner is **Jest 30 via `jest-expo`** (`mobile/jest.config.js`, `bun run test`).
+It is the version SDK 58 pairs with; `jest-expo` supplies the Babel transform, the
+`react-native` module mapping and the asset stubs, so a test imports a module the
+same way a screen does.
 
-What this means in practice:
+```bash
+bun run test        # jest
+bunx tsc --noEmit   # the tests are TypeScript too, and are type-checked with the app
+bunx expo lint
+```
 
-- Verification is `bunx tsc --noEmit`, `bunx expo lint`, and exercising the screen in a running app.
-- Pure helpers in `src/lib/format.ts` and the hand-written validation in the screens are the highest-value things to test once a runner exists, because they are where a wrong answer is silent.
-- If a runner is added, follow the versioned Expo guide rather than a remembered setup: SDK 58 requires Jest 30 and `@testing-library/react-native` v14+. Docs: https://docs.expo.dev/develop/unit-testing.md
+What is covered, and what is not:
 
-Never weaken or delete an existing check to make a change pass. There are no existing tests to weaken — which is exactly why the type checker and the linter are the gates that matter here.
+- **Covered:** pure logic in `src/lib` — `format.ts` and `verification.ts` today.
+  These are where a wrong answer is silent: a date rendered one day off, a
+  `DD/MM/YYYY` accepted that is not a day, a rupiah amount grouped by the wrong
+  locale.
+- **Not covered:** components and screens. There is no renderer
+  (`@testing-library/react-native`) installed, and adding one to test a screen
+  whose behaviour is mostly "call the API and show what came back" would buy a
+  brittle test rather than a confident one. A screen is verified by driving it in
+  a running app.
+
+`jest.config.js` sets `testMatch` to `**/__tests__/**/*.test.ts(x)` and roots the
+run at `src/`. That is not tidiness: Expo Router treats every file under `src/app`
+as a route, so a co-located `*.test.tsx` there would be bundled as a screen. Tests
+live in `src/lib/__tests__/`.
+
+Two conventions the existing tests follow, both because the alternative produces
+a test that passes on one machine:
+
+- **Do not pin locale-formatted strings.** `formatDate` and `formatSchedule` call
+  `toLocaleDateString(undefined, …)` on purpose, so assert the parts
+  (`toContain("Oct")`) rather than the spelling.
+- **Fake the clock.** `formatRelative`, `formatRemaining` and `toIsoDate` read the
+  current time; `jest.useFakeTimers({ now })` in `beforeEach` is what makes them
+  deterministic.
+
+Never weaken or delete an existing check to make a change pass.
 
 ---
 
@@ -456,6 +490,7 @@ When implementing changes:
 After implementation, run the checks:
 
 ```bash
+bun run test
 bunx tsc --noEmit
 bunx expo lint
 ```
@@ -468,11 +503,9 @@ These are true today. Fixing them is a deliberate task, not a side effect of som
 
 | Issue | Where |
 | --- | --- |
-| Quest history shows only the first page (20) of `scope=mine`, and only quests the caller published — the backend now serves `scope=assigned`, but no screen reads it yet | `src/app/(tabs)/history.tsx` |
 | A provider living in `lib/` | `src/lib/session-provider.tsx` |
-| Domain components in the shared folder | `quest-card`, `quest-detail-sheet`, `running-mission-card`, `wallet-balance` |
+| Domain components in the shared folder | `quest-card`, `quest-detail-sheet`, `quest-evidence`, `running-mission-card`, `wallet-balance` |
 | `quest-card.tsx` renders a fabricated default quest when given no `quest` prop | `src/components/quest-card.tsx` |
-| No test runner | — |
 | 13 packages a patch behind the SDK | `bunx expo install --check` |
 
 ---
