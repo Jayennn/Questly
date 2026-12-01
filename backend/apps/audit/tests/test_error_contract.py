@@ -111,11 +111,13 @@ class EnvelopeTests(TestCase):
         )
         self.assertEqual(
             set(body["error"]),
-            {"code", "message", "details"},
+            {"code", "message", "details", "request_id"},
         )
         self.assertEqual(body["error"]["code"], ErrorCode.AUTHENTICATION_REQUIRED)
         # An object, always, so a client reads it without a null check.
         self.assertIsInstance(body["error"]["details"], dict)
+        # The id a person quotes to support, and the one the log line carries.
+        self.assertEqual(body["error"]["request_id"], response.headers["X-Request-ID"])
 
     def test_a_domain_refusal_carries_its_code_and_field_details(self) -> None:
         """The shape a screen actually branches on.

@@ -101,13 +101,16 @@ def start_work(adventurer: User, quest_id: uuid.UUID) -> LifecycleResult:
 
 
 def complete_work(adventurer: User, quest_id: uuid.UUID) -> LifecycleResult:
-    """Move an in-progress quest to `completed`.
+    """Move an in-progress quest to `completed`, backed by its evidence.
 
-    The contract reaches this state through evidence upload (E-34), which needs
-    private object storage and image moderation. Neither exists in this build, so
-    the Adventurer states that the work is done instead. That is a real
-    difference: there is no proof attached, and the Quest Giver is asked to
-    confirm on the Adventurer's word.
+    **A quest cannot be completed with no evidence on it.** That is the contract's
+    E-34/E-35 pair: the Adventurer uploads photos of the finished work, and
+    completion is the assertion that those photos are it. Without the check this
+    function would be the Adventurer's word again, and the Quest Giver would be
+    asked to release escrow against nothing.
+
+    Evidence is not *judged* here — that is the Quest Giver's decision, made by
+    confirming. What this guards is that there is something to judge.
     """
     with transaction.atomic():
         quest = _locked(quest_id)
@@ -121,6 +124,18 @@ def complete_work(adventurer: User, quest_id: uuid.UUID) -> LifecycleResult:
                 "This quest is not in progress",
                 409,
                 code=ErrorCode.QUEST_NOT_IN_PROGRESS,
+            )
+
+        # Imported here rather than at module scope: `evidence` reads this module's
+        # models and its own service, and a top-level import would close the cycle
+        # through `apps.quests.services`.
+        from apps.quests.services.evidence import has_evidence
+
+        if not has_evidence(quest):
+            raise ServiceError(
+                "Attach at least one photo of the finished work before completing",
+                409,
+                code=ErrorCode.EVIDENCE_REQUIRED,
             )
 
         now = timezone.now()

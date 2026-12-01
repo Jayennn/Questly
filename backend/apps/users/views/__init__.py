@@ -9,11 +9,13 @@ caller refer to `views.<name>`:
 - `auth` — register, login, refresh, logout.
 - `profile` — the caller's own profile, and another account's public one.
 - `listing` — the account listing.
+- `admin_listing` — the same listing, for an Admin, with moderation fields.
 - `verification` — the account's own verification request.
 - `admin_verification` — the review queue, the claim, and the decisions.
 - `admin_sanctions` — suspend, ban and lift.
 """
 
+from .admin_listing import admin_index
 from .admin_sanctions import ban_user, lift_sanction, suspend_user
 from .admin_verification import (
     approve_verification,
@@ -28,6 +30,7 @@ from .profile import me, public_profile
 from .verification import my_verification
 
 __all__ = [
+    "admin_index",
     "approve_verification",
     "ban_user",
     "claim_verification",

@@ -293,6 +293,11 @@ Keep provider-specific code inside the integration boundary.
   it semantically against the existing codes: a second name for a condition that
   already has one splits a client's branch, and one name for two conditions hides
   the difference. The procedure is in that module's docstring.
+- Every error envelope also carries `request_id`, the same value as the
+  `X-Request-ID` response header (`config/middleware.py`). Log through a module
+  logger — `logging.getLogger(__name__)` — and never pass a token, a password, a
+  presigned URL or an identity number to it; `config/log_config.py` redacts what
+  slips through, but the redaction is a net, not the policy.
 
 When changing an endpoint, update the implementation, serializers, tests, API documentation, and Bruno requests.
 

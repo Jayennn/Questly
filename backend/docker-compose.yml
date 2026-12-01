@@ -84,7 +84,8 @@ services:
       AWS_ACCESS_KEY_ID: ${MINIO_ROOT_USER:-questly}
       AWS_SECRET_ACCESS_KEY: ${MINIO_ROOT_PASSWORD:-questly-secret}
       AWS_DEFAULT_REGION: ${AWS_S3_REGION_NAME:-us-east-1}
-      BUCKET: ${KTP_BUCKET_NAME:-questly-ktp}
+      KTP_BUCKET: ${KTP_BUCKET_NAME:-questly-ktp}
+      EVIDENCE_BUCKET: ${EVIDENCE_BUCKET_NAME:-questly-evidence}
       ENDPOINT: http://minio:9000
     entrypoint: /bin/sh
     command:
@@ -92,11 +93,17 @@ services:
       - |
         # Idempotent: `create-bucket` answers BucketAlreadyOwnedByYou on a second
         # run, so the head check decides. No policy is attached, and MinIO
-        # creates buckets private — an identity document must never be reachable
-        # without a signature.
-        aws --endpoint-url "$$ENDPOINT" s3api head-bucket --bucket "$$BUCKET" 2>/dev/null ||
-          aws --endpoint-url "$$ENDPOINT" s3api create-bucket --bucket "$$BUCKET"
-        aws --endpoint-url "$$ENDPOINT" s3api head-bucket --bucket "$$BUCKET"
+        # creates buckets private — a document or a photo of somebody's home must
+        # never be reachable without a signature.
+        #
+        # Two buckets, not one with two prefixes: a prefix is a naming
+        # convention, a bucket is a policy. An IAM principal scoped to one cannot
+        # read the other.
+        for BUCKET in "$$KTP_BUCKET" "$$EVIDENCE_BUCKET"; do
+          aws --endpoint-url "$$ENDPOINT" s3api head-bucket --bucket "$$BUCKET" 2>/dev/null ||
+            aws --endpoint-url "$$ENDPOINT" s3api create-bucket --bucket "$$BUCKET"
+          aws --endpoint-url "$$ENDPOINT" s3api head-bucket --bucket "$$BUCKET"
+        done
 
 volumes:
   pgdata:

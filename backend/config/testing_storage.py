@@ -17,8 +17,14 @@ TEST_REGION = "us-east-1"
 
 
 @contextlib.contextmanager
-def private_bucket() -> Iterator[str]:
-    """A mocked AWS environment with the KTP bucket created, and nothing public."""
+def private_bucket(bucket: str = TEST_BUCKET) -> Iterator[str]:
+    """A mocked AWS environment with one bucket created, and nothing public.
+
+    `bucket` defaults to the KTP one because that was the first caller. Quest
+    evidence has its own bucket (a separate class over separate settings), and the
+    tests for it pass its name — a test that wrote into the KTP bucket would be
+    asserting the isolation this build exists to keep.
+    """
     with mock_aws():
         client = boto3.client(
             "s3",
@@ -26,5 +32,5 @@ def private_bucket() -> Iterator[str]:
             aws_access_key_id="testing",
             aws_secret_access_key="testing",
         )
-        client.create_bucket(Bucket=TEST_BUCKET)
-        yield TEST_BUCKET
+        client.create_bucket(Bucket=bucket)
+        yield bucket

@@ -14,7 +14,12 @@ from django.test import TestCase, override_settings
 from rest_framework.test import APIClient
 
 from apps.quests.models import Quest
-from apps.quests.tests.helpers import fund, make_quest, make_user
+from apps.quests.tests.helpers import (
+    attach_evidence,
+    fund,
+    make_quest,
+    make_user,
+)
 from apps.users.models import User
 from apps.wallet.enums import EscrowStatus
 from apps.wallet.models import EscrowHold, LedgerEntry, LedgerTransaction
@@ -330,6 +335,8 @@ class LifecycleEscrowTests(ThrottleIsolatedTestCase):
         self.assertEqual(
             self.post(f"/api/v1/quests/{quest_id}/start/", {}).status_code, 200
         )
+        # Completion requires evidence (E-34).
+        attach_evidence(Quest.objects.get(id=quest_id), self.adventurer)
         self.assertEqual(
             self.post(f"/api/v1/quests/{quest_id}/complete/", {}).status_code, 200
         )

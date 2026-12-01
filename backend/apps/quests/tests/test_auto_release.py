@@ -28,7 +28,7 @@ from apps.wallet.enums import EscrowStatus
 from apps.wallet.models import EscrowHold
 from apps.wallet.services.ledger import account_for, balance_for
 
-from .helpers import fund, make_quest, make_user
+from .helpers import attach_evidence, fund, make_quest, make_user
 
 WINDOW = 24
 
@@ -88,6 +88,7 @@ class CompletionWritesTheDeadlineTests(TestCase):
     def test_completing_sets_the_deadline_from_the_configured_window(self) -> None:
         quest = in_progress_quest(self.giver, self.adventurer)
 
+        attach_evidence(quest, self.adventurer)
         complete_work(self.adventurer, quest.id)
 
         quest.refresh_from_db()
@@ -101,6 +102,7 @@ class CompletionWritesTheDeadlineTests(TestCase):
         self,
     ) -> None:
         quest = in_progress_quest(self.giver, self.adventurer)
+        attach_evidence(quest, self.adventurer)
         complete_work(self.adventurer, quest.id)
         quest.refresh_from_db()
         promised = quest.confirmation_deadline_at
@@ -116,6 +118,7 @@ class CompletionWritesTheDeadlineTests(TestCase):
         # waits for a manual confirmation and the API reports no deadline.
         quest = in_progress_quest(self.giver, self.adventurer)
 
+        attach_evidence(quest, self.adventurer)
         complete_work(self.adventurer, quest.id)
 
         quest.refresh_from_db()

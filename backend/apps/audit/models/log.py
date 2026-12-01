@@ -49,9 +49,21 @@ class AuditAction(models.TextChoices):
     WITHDRAWAL_RESERVED = "withdrawal_reserved"
     WITHDRAWAL_SETTLED = "withdrawal_settled"
     WITHDRAWAL_FAILED = "withdrawal_failed"
+    # An Admin resolved a payout the gateway never answered. Distinct from the two
+    # above because the source is different: those are written by a callback or a
+    # sweep, this one by a person who read the gateway's dashboard, and the audit
+    # trail has to be able to tell the two apart.
+    WITHDRAWAL_RECONCILED = "withdrawal_reconciled"
 
     # Assignment
     ASSIGNMENT_CANCELLED = "assignment_cancelled"
+
+    # Quest evidence (E-34). Two writers: the Adventurer's upload, and an Admin
+    # removing a photo that must not be served. The upload is logged because it is
+    # the proof a completion rests on, and a proof with no record of when it
+    # arrived is not one.
+    QUEST_EVIDENCE_ADDED = "quest_evidence_added"
+    QUEST_EVIDENCE_REMOVED = "quest_evidence_removed"
 
 
 class AuditLog(models.Model):

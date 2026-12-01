@@ -29,7 +29,8 @@ All API errors must follow this structure:
   "error": {
     "code": "ERROR_CODE",
     "message": "Human-readable technical message.",
-    "details": {}
+    "details": {},
+    "request_id": "9f1c4e2a-7b3d-4a51-8e60-2d4b8c1a7f35"
   }
 }
 ```
@@ -39,9 +40,28 @@ Rules:
 - `code` is mandatory and stable.
 - `message` is written in English.
 - `details` contains optional structured error information.
+- `request_id` is mandatory on every error, and is the same value as the
+  `X-Request-ID` response header. It is what correlates the failure a client saw
+  with the log line that recorded it.
 - Never use `message` as a machine-readable identifier.
 - Never expose stack traces, database errors, credentials, or sensitive internal information.
 - Use appropriate HTTP status codes.
+
+### Request correlation
+
+Every response — success or failure — carries `X-Request-ID`:
+
+- The server mints a UUID4 per request, or **adopts** the caller's `X-Request-ID`
+  when it is usable as an id (at most 64 characters of `[A-Za-z0-9._-]`). A value
+  that is not usable is replaced rather than echoed: it would otherwise reach a
+  response header and a log file.
+- The id appears in the response header, in `error.request_id`, and on every log
+  line written while serving the request.
+- A browser caller must list the header on both sides of CORS: `Access-Control-
+  Allow-Headers` to send it, `Access-Control-Expose-Headers` to read it back.
+- Logs are one JSON object per line. A call site must not pass a token, a
+  password, a presigned URL or an identity number to a logger; the formatter
+  redacts those, but the redaction is a net rather than the policy.
 
 ## 3. Error Codes
 

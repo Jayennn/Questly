@@ -70,6 +70,31 @@ class Withdrawal(models.Model):
 
     failure_code = models.CharField(max_length=64, blank=True)
     settled_at = models.DateTimeField(null=True, blank=True)
+
+    # An Admin resolving a payout the gateway never answered (E-66).
+    #
+    # Four columns rather than a JSON blob because each is read on its own: the
+    # queue shows who decided and when, support searches by the reference the
+    # operator copied from the gateway's dashboard, and the note is the reason a
+    # human gave — which is the part an audit trail exists to keep.
+    #
+    # `reconciled_at` is the discriminator: a row with it set was decided by a
+    # person, not by a callback, and that is what makes the two traceable to
+    # different sources.
+    reconciled_by = models.ForeignKey(
+        User,
+        on_delete=models.PROTECT,
+        null=True,
+        blank=True,
+        related_name="withdrawals_reconciled",
+    )
+    reconciled_at = models.DateTimeField(null=True, blank=True)
+    # The id the operator read off the provider. Not the gateway's payout id we
+    # may already hold: it is the *evidence* for the decision, and it is allowed
+    # to be the reference the platform itself sent.
+    reconciliation_reference = models.CharField(max_length=128, blank=True)
+    reconciliation_note = models.CharField(max_length=500, blank=True)
+
     created_at = models.DateTimeField(auto_now_add=True)
     updated_at = models.DateTimeField(auto_now=True)
 

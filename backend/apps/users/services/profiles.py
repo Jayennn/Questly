@@ -24,6 +24,16 @@ class AccountPage:
     page: int
     page_size: int
 
+    @property
+    def total_pages(self) -> int:
+        """How many pages `total` fills.
+
+        Derived here rather than in a view so the admin listing can answer with
+        the same envelope every other admin listing uses (`total_pages`), while
+        the public listing keeps the shape it already had.
+        """
+        return (self.total + self.page_size - 1) // self.page_size
+
 
 def update_profile(
     user: User,

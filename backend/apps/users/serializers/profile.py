@@ -51,6 +51,34 @@ class PublicProfileSerializer(serializers.ModelSerializer):
         ]
 
 
+class AdminAccountSerializer(serializers.ModelSerializer):
+    """One account as the Admin directory lists it.
+
+    Wider than `PublicProfileSerializer` and narrower than `ProfileSerializer`:
+    `account_status` and `verification_status` are here because the directory
+    filters on them and a filtered list whose rows cannot show the filtered field
+    is a list an operator has to take on trust. Email is here because it is how a
+    support message identifies an account.
+
+    `phone_number` is deliberately absent. It is the one field the moderation
+    detail needs and a list does not: a directory that prints every phone number
+    on the screen turns one account lookup into a scrollable contact list.
+    """
+
+    class Meta:
+        model = User
+        fields = [
+            "id",
+            "username",
+            "email",
+            "account_status",
+            "verification_status",
+            "level",
+            "trust_score",
+            "created_at",
+        ]
+
+
 class ProfileUpdateSerializer(serializers.ModelSerializer):
     username = serializers.CharField(
         required=False,

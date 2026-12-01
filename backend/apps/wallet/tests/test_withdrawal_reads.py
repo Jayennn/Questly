@@ -430,6 +430,10 @@ class AdminWithdrawalQueueTests(ThrottleIsolatedTestCase):
                 "settled_at",
                 "age_minutes",
                 "ledger_transaction_id",
+                # E-66: the refund figure an operator needs, and who resolved the
+                # row (null when nobody did). Both are decisions, not accidents.
+                "refundable",
+                "reconciliation",
                 "owner",
             },
         )

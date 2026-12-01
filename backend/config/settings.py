@@ -15,6 +15,7 @@ from datetime import timedelta
 from decimal import Decimal
 from pathlib import Path
 
+from corsheaders.defaults import default_headers
 from django.core.exceptions import ImproperlyConfigured
 
 # Build paths inside the project like this: BASE_DIR / 'subdir'.
@@ -93,9 +94,17 @@ INSTALLED_APPS = [
     "apps.ratings",
     "apps.audit",
     "apps.moderation",
+    # The project's own settings package is an app for one reason: it holds the
+    # cache table's model, and a table created by a migration is a table every
+    # environment gets. It has no views, no urls and no admin registrations.
+    "config",
 ]
 
 MIDDLEWARE = [
+    # First, so every response below it carries `X-Request-ID` and every log line
+    # written while serving the request can name it — including the ones written
+    # by middleware that runs before the view.
+    "config.middleware.RequestIDMiddleware",
     "django.middleware.security.SecurityMiddleware",
     # Before CommonMiddleware, so a CORS preflight is answered without reaching
     # the view or the authentication layer.
@@ -155,6 +164,73 @@ else:
     }
 
 
+# Cache
+#
+# **The backend is shared, not per-process.** Django's default is
+# `LocMemCache`, which is a dictionary inside one worker: with N workers behind a
+# load balancer, a rate limit of 20/minute becomes N x 20/minute, because each
+# process counts only the requests it happened to receive. The throttle counters
+# are the first thing that depends on this being shared, and the only thing today.
+#
+# `DatabaseCache` rather than Redis: the deployment already has exactly one
+# stateful service (PostgreSQL, `docker-compose.yml` and `deploy/`), and adding a
+# second one to hold a handful of short-lived counters would be a new process to
+# supervise, back up, secure and monitor. The counters are written once per
+# request that carries a throttle scope and expire within their window, so the
+# cost is a count, a read and a write on a connection the request has already
+# opened — which is why `MAX_ENTRIES` below is sized rather than left at a round
+# number. If a future workload makes that the bottleneck,
+# `django.core.cache.backends.redis.RedisCache` is a drop-in replacement here —
+# the table below is the only thing to delete.
+#
+# The table is created by a migration (`config/migrations/0001_initial.py`),
+# so `manage.py migrate` is the whole setup. `config/models.py` explains why the
+# table has a model when the backend never uses the ORM.
+CACHES = {
+    "default": {
+        "BACKEND": "django.core.cache.backends.db.DatabaseCache",
+        "LOCATION": "questly_cache",
+        # Django's default, stated because it is the ceiling on how long a
+        # throttle counter outlives its own expiry if a sweep never runs.
+        "TIMEOUT": 300,
+        "OPTIONS": {
+            # Sized to the working set, not to a round number. Two facts decide it,
+            # both from `django/core/cache/backends/db.py`:
+            #
+            # 1. `_base_set` runs `SELECT COUNT(*)` over the table on **every**
+            #    write, so this number is also the cost every throttled request
+            #    pays. A bound of 100 000 would be a 100 000-row scan on the login
+            #    path.
+            # 2. `_cull` — the only thing that deletes expired rows — runs *only*
+            #    when the count exceeds the bound. Nothing sweeps expired entries
+            #    below it, so the table really does grow to the bound and sit
+            #    there. A bound far above the live working set is a table full of
+            #    dead keys.
+            #
+            # The working set is `scopes x distinct clients per window` for the
+            # seven scopes in `DEFAULT_THROTTLE_RATES`: two keyed by IP per minute
+            # (`login`, `webhook`), one by IP per hour (`register`), two by user
+            # per hour (`top-up`, `withdrawal`), two by user per day
+            # (`verification`, `report`). A few thousand is generous for this
+            # product's traffic; 10 000 is roughly three times that.
+            #
+            # `CULL_FREQUENCY` stays at Django's 3, so a cull removes expired rows
+            # and, if that is not enough, trims to two thirds — the table
+            # oscillates between about 6 700 and 10 000 rows.
+            #
+            # **Not Django's default of 300.** At 300 the cull is frequent enough
+            # to evict *live* counters in cache-key order, which resets a client's
+            # budget mid-window — the shared ceiling this backend exists to enforce
+            # would silently stop holding.
+            #
+            # The lever, if the live working set ever approaches the bound: raise
+            # this. The symptom of it being too low is a rate limit that lets more
+            # through than its rate says.
+            "MAX_ENTRIES": 10_000,
+        },
+    }
+}
+
 # Password validation
 # https://docs.djangoproject.com/en/6.1/ref/settings/#auth-password-validators
 
@@ -187,6 +263,60 @@ USE_I18N = True
 
 USE_TZ = True
 
+
+# Logging
+#
+# One JSON object per line, with the request id on every record. `config.log_config`
+# explains the format and what it redacts; this block is only the wiring.
+#
+# **Root level, not per-logger levels.** The sweeps, the ledger and the gateway
+# callbacks all log through their own module loggers, and a per-logger table here
+# would be a list to keep in step with every new module. `DJANGO_LOG_LEVEL` raises
+# or lowers the whole tree, which is the knob an operator actually wants.
+#
+# `disable_existing_loggers` is False because Django configures its own loggers
+# (`django.request`, `django.security`) before this runs; dropping them would
+# silence the 500s that matter most.
+LOGGING = {
+    "version": 1,
+    "disable_existing_loggers": False,
+    "filters": {
+        "request_id": {"()": "config.log_config.RequestIDFilter"},
+    },
+    "formatters": {
+        "json": {"()": "config.log_config.JsonFormatter"},
+    },
+    "handlers": {
+        # stdout, not a file: `deploy/` captures it into the journal, and a
+        # container's log stream is where a deployment already reads from.
+        "console": {
+            "class": "logging.StreamHandler",
+            "formatter": "json",
+            "filters": ["request_id"],
+        },
+    },
+    "root": {
+        "handlers": ["console"],
+        "level": os.environ.get("DJANGO_LOG_LEVEL", "INFO"),
+    },
+    # `django.request` logs a 500 at ERROR and a 4xx at WARNING; both are worth
+    # keeping, and the id makes either traceable to the response a client saw.
+    "loggers": {
+        "django.request": {
+            "handlers": ["console"],
+            "level": "INFO",
+            "propagate": False,
+        },
+        # The development server logs every request here. Kept at WARNING so a
+        # local run is not one JSON line per static file; `django.request` is the
+        # logger that carries the responses that matter.
+        "django.server": {
+            "handlers": ["console"],
+            "level": "WARNING",
+            "propagate": False,
+        },
+    },
+}
 
 # Static files (CSS, JavaScript, Images)
 # https://docs.djangoproject.com/en/6.1/howto/static-files/
@@ -291,9 +421,18 @@ REST_FRAMEWORK = {
         # Each call sends money out of the system. The tightest ceiling of any
         # scope here, because a loop does not just pollute a dashboard.
         "withdrawal": _throttle_rate("WITHDRAWAL", "10/hour"),
+        # E-66: an Admin resolving a payout by hand. Tight because each call is a
+        # money movement — a refund or a settlement — and an operator works one
+        # row at a time, so a legitimate session never approaches this.
+        "withdrawal-reconcile": _throttle_rate("WITHDRAWAL_RECONCILE", "60/hour"),
         # A report writes a row and enters the Admin queue. Ten a day is the
         # contract's value; a lower limit would stop a genuinely harassed user.
         "report": _throttle_rate("REPORT", "10/day"),
+        # E-34: an evidence upload writes an object and a row, and each call is
+        # the decode of an image. Generous per quest — `EVIDENCE_MAX_ITEMS` bounds
+        # the useful count anyway — and the scope exists so a loop cannot fill the
+        # bucket.
+        "evidence": _throttle_rate("EVIDENCE", "60/hour"),
     },
 }
 
@@ -316,6 +455,17 @@ CORS_ALLOWED_ORIGINS = [
 
 # The app sends its JWT in a header, not a cookie, so credentials stay off.
 CORS_ALLOW_CREDENTIALS = False
+
+# `X-Request-ID` is not in django-cors-headers' defaults on either side, so both
+# halves have to be listed for a browser client to use it:
+#
+# - **Allow** it, or the preflight rejects a request that sends the header — the
+#   "preserve an incoming id" path would then only work for `curl`.
+# - **Expose** it, or a cross-origin caller cannot read it back. Both clients
+#   carry the id on the error they build (`ApiError.requestId`); the error body
+#   carries the same value, so a client that never reads headers still has it.
+CORS_ALLOW_HEADERS = [*default_headers, "x-request-id"]
+CORS_EXPOSE_HEADERS = ["X-Request-ID"]
 
 # Quest timing
 #
@@ -460,6 +610,13 @@ RECONCILE_INTERVAL_MINUTES = _positive_int("RECONCILE_INTERVAL_MINUTES", 30)
 # expose both.
 KTP_BUCKET_NAME = os.environ.get("KTP_BUCKET_NAME", "questly-ktp")
 
+# Quest completion evidence (E-34) lives in its own bucket for the same reason
+# identity documents do, mirrored: the two are the classes of image this platform
+# stores about a person, and a policy mistake on a shared bucket would expose
+# both. They are also read by different people — a KTP by one claiming reviewer,
+# evidence by the two participants — so the access rules cannot be one policy.
+EVIDENCE_BUCKET_NAME = os.environ.get("EVIDENCE_BUCKET_NAME", "questly-evidence")
+
 AWS_ACCESS_KEY_ID = os.environ.get("AWS_ACCESS_KEY_ID", "")
 AWS_SECRET_ACCESS_KEY = os.environ.get("AWS_SECRET_ACCESS_KEY", "")
 AWS_S3_ENDPOINT_URL = os.environ.get("AWS_S3_ENDPOINT_URL", "")
@@ -481,6 +638,24 @@ ORPHAN_OBJECT_MAX_AGE_HOURS = _positive_int("ORPHAN_OBJECT_MAX_AGE_HOURS", 24)
 KTP_MAX_BYTES = _positive_int("KTP_MAX_BYTES", 5 * 1024 * 1024)
 KTP_MIN_WIDTH = _positive_int("KTP_MIN_WIDTH", 640)
 KTP_MIN_HEIGHT = _positive_int("KTP_MIN_HEIGHT", 480)
+
+# Bounds on quest evidence (E-34). Looser than the identity limits: proof of work
+# is read by a person deciding whether a task was done, not by a reviewer
+# comparing an identity number, so the floor only has to make the image legible.
+EVIDENCE_MAX_BYTES = _positive_int("EVIDENCE_MAX_BYTES", 8 * 1024 * 1024)
+EVIDENCE_MIN_WIDTH = _positive_int("EVIDENCE_MIN_WIDTH", 320)
+EVIDENCE_MIN_HEIGHT = _positive_int("EVIDENCE_MIN_HEIGHT", 240)
+# How many photos one quest may carry. A completion proof is a handful of
+# pictures; a hundred is a storage bill and a reviewer's afternoon.
+EVIDENCE_MAX_ITEMS = _positive_int("EVIDENCE_MAX_ITEMS", 5)
+
+# Which moderator assesses an upload. A dotted path, imported at call time, so a
+# deployment can point this at a real image-moderation provider without touching
+# the service. The default is deterministic and offline — see
+# `apps.quests.services.moderation`.
+EVIDENCE_MODERATOR = os.environ.get(
+    "EVIDENCE_MODERATOR", "apps.quests.services.moderation.LocalModerator"
+)
 
 REVIEW_CLAIM_TTL_MINUTES = _positive_int("REVIEW_CLAIM_TTL_MINUTES", 30)
 PENDING_MAX_AGE_HOURS = _positive_int("PENDING_MAX_AGE_HOURS", 168)

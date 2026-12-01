@@ -7,6 +7,7 @@ endpoints read and write. Both are re-exported here so a caller can import from
 
 from .auth import LoginSerializer, RegisterSerializer
 from .profile import (
+    AdminAccountSerializer,
     ProfileSerializer,
     ProfileUpdateSerializer,
     PublicProfileSerializer,
@@ -22,6 +23,7 @@ from .verification import (
 )
 
 __all__ = [
+    "AdminAccountSerializer",
     "LoginSerializer",
     "ProfileSerializer",
     "ProfileUpdateSerializer",

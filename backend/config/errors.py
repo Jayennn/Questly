@@ -190,6 +190,16 @@ class ErrorCode(StrEnum):
     APPLICANT_ACCOUNT_INACTIVE = "APPLICANT_ACCOUNT_INACTIVE"
     APPLICANT_NOT_VERIFIED = "APPLICANT_NOT_VERIFIED"
 
+    # Quest evidence (E-34/E-35). The *file* refusals reuse the DOCUMENT_* codes
+    # above: "too large", "unreadable", "unsupported" are the same conditions
+    # whether the bytes are a KTP or a proof photo, and a second name for each
+    # would split a client's branch in two. Only the sentences differ.
+    EVIDENCE_INVALID = "EVIDENCE_INVALID"
+    EVIDENCE_NOT_FOUND = "EVIDENCE_NOT_FOUND"
+    EVIDENCE_FORBIDDEN = "EVIDENCE_FORBIDDEN"
+    EVIDENCE_LIMIT_REACHED = "EVIDENCE_LIMIT_REACHED"
+    EVIDENCE_REQUIRED = "EVIDENCE_REQUIRED"
+
     # Ratings.
     RATING_INVALID = "RATING_INVALID"
     RATING_WINDOW_CLOSED = "RATING_WINDOW_CLOSED"
@@ -220,6 +230,11 @@ class ErrorCode(StrEnum):
     WITHDRAWAL_NOT_IN_FLIGHT = "WITHDRAWAL_NOT_IN_FLIGHT"
     WITHDRAWAL_BELOW_MINIMUM = "WITHDRAWAL_BELOW_MINIMUM"
     WITHDRAWAL_ABOVE_MAXIMUM = "WITHDRAWAL_ABOVE_MAXIMUM"
+    # E-66: an Admin resolved a payout. Two conditions, two codes, because they
+    # need different answers: one means "the request was incomplete", the other
+    # "the money has already moved and cannot be moved again".
+    WITHDRAWAL_ALREADY_RESOLVED = "WITHDRAWAL_ALREADY_RESOLVED"
+    WITHDRAWAL_RECONCILIATION_INVALID = "WITHDRAWAL_RECONCILIATION_INVALID"
     INSUFFICIENT_BALANCE = "INSUFFICIENT_BALANCE"
     BANK_UNSUPPORTED = "BANK_UNSUPPORTED"
     BANK_ACCOUNT_REQUIRED = "BANK_ACCOUNT_REQUIRED"

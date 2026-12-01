@@ -39,6 +39,10 @@ urlpatterns = [
         views.approve_verification,
         name="admin-verification-approve",
     ),
+    # The Admin directory: the same filters as `users/`, the moderation shape.
+    # A distinct path rather than a flag on the public listing, so "is this
+    # admin-only?" is answerable from the URL.
+    path("admin/users/", views.admin_index, name="admin-user-list"),
     # Sanctions. Each is its own endpoint rather than one "set account_status",
     # because a suspension, a ban and a lift are three decisions with three
     # different consequences for the account's quests and escrow.

@@ -7,6 +7,7 @@ or a selector, and translate a `ServiceError` into the error envelope. No view
 makes a decision about money.
 """
 
+from .admin import reconcile as admin_reconcile_withdrawal
 from .admin import withdrawals as admin_withdrawals
 from .bank_account import bank_account_detail, bank_accounts
 from .topup import create_top_up, simulate_top_up, top_up_detail, top_up_webhook
@@ -19,6 +20,7 @@ from .withdrawal import (
 )
 
 __all__ = [
+    "admin_reconcile_withdrawal",
     "admin_withdrawals",
     "bank_account_detail",
     "bank_accounts",

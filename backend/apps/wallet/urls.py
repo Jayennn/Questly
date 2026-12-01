@@ -55,13 +55,21 @@ urlpatterns = [
         views.simulate_withdrawal,
         name="wallet-withdrawal-simulate",
     ),
-    # Admin reads. Mounted beside the other admin surfaces, which live in their
-    # own apps; the path is what keeps them unambiguous. Read-only: resolving an
-    # unknown payout is a money movement with an evidence requirement, and no
-    # route here performs one.
+    # Admin surface. Mounted beside the other admin surfaces, which live in their
+    # own apps; the path is what keeps them unambiguous.
+    #
+    # `GET` is the queue. `POST …/reconcile/` is E-66 — a money movement that
+    # requires the operator's evidence, so it is a distinct path rather than a
+    # status write on the row: "reconcile" says what the act is, and a client
+    # cannot mistake it for an edit.
     path(
         "admin/withdrawals/",
         views.admin_withdrawals,
         name="admin-withdrawals",
+    ),
+    path(
+        "admin/withdrawals/<uuid:withdrawal_id>/reconcile/",
+        views.admin_reconcile_withdrawal,
+        name="admin-withdrawal-reconcile",
     ),
 ]

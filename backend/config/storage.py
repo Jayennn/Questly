@@ -1,7 +1,18 @@
-"""Private object storage for identity documents.
+"""Private object storage.
 
-Three rules, and they are all the same rule: **the object is never reachable
-without the API**.
+Two buckets, one rule each, and the rule is the same: **the object is never
+reachable without the API**.
+
+- `KTPStorage` — identity documents.
+- `EvidenceStorage` — quest completion evidence.
+
+They are separate classes over separate buckets rather than one class with a
+prefix, because a prefix is a naming convention and a bucket is a policy. An IAM
+principal scoped to one bucket cannot read the other even if a key is guessed,
+and the two classes read their settings at construction so a test can point one
+at a different endpoint without disturbing the other.
+
+Three rules hold for both:
 
 1. The bucket is private. No ACL is set on upload, no object is ever made public,
    and no custom domain is configured — so there is no URL that serves a document
@@ -60,3 +71,39 @@ class KTPStorage(S3Storage):
 def ktp_storage() -> KTPStorage:
     """One instance per call, so `override_settings` in a test takes effect."""
     return KTPStorage()
+
+
+class EvidenceStorage(S3Storage):
+    """Quest completion evidence. Private, signed reads only.
+
+    Same defaults as `KTPStorage` except the bucket: an evidence photo is proof
+    of work, and it still shows a person's home, so it is no more public than an
+    identity document.
+    """
+
+    def __init__(self, **params: Any) -> None:
+        defaults: dict[str, Any] = {
+            "bucket_name": settings.EVIDENCE_BUCKET_NAME,
+            "access_key": settings.AWS_ACCESS_KEY_ID or None,
+            "secret_key": settings.AWS_SECRET_ACCESS_KEY or None,
+            "endpoint_url": settings.AWS_S3_ENDPOINT_URL or None,
+            "region_name": settings.AWS_S3_REGION_NAME,
+            "addressing_style": settings.AWS_S3_ADDRESSING_STYLE,
+            "signature_version": settings.AWS_S3_SIGNATURE_VERSION,
+            "default_acl": None,
+            "querystring_auth": True,
+            "querystring_expire": settings.PRESIGNED_URL_TTL_SECONDS,
+            "file_overwrite": False,
+            "custom_domain": None,
+            "object_parameters": {
+                "CacheControl": "private, no-store",
+                "ContentDisposition": "inline",
+            },
+        }
+        defaults.update(params)
+        super().__init__(**defaults)
+
+
+def evidence_storage() -> EvidenceStorage:
+    """One instance per call, so `override_settings` in a test takes effect."""
+    return EvidenceStorage()

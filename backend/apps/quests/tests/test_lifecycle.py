@@ -15,7 +15,14 @@ from apps.quests.models import Quest, QuestApplication
 from apps.wallet.services import hold_for_quest
 from config.errors import ErrorCode
 
-from .helpers import QuestApiMixin, fund, make_quest, make_user, publish_body
+from .helpers import (
+    QuestApiMixin,
+    attach_evidence,
+    fund,
+    make_quest,
+    make_user,
+    publish_body,
+)
 
 
 def accepted_quest(giver, adventurer):
@@ -139,6 +146,7 @@ class CompleteWorkTests(QuestApiMixin):
         return self.post(f"/api/v1/quests/{self.quest.id}/complete/", {})
 
     def test_the_assigned_adventurer_completes_the_work(self) -> None:
+        attach_evidence(self.quest, self.adventurer)
         self.authenticate(self.adventurer)
 
         response = self.complete()
@@ -148,9 +156,27 @@ class CompleteWorkTests(QuestApiMixin):
         self.quest.refresh_from_db()
         self.assertIsNotNone(self.quest.completed_at)
 
+    def test_a_quest_with_no_evidence_cannot_be_completed(self) -> None:
+        """E-34: completion is the assertion that the photos are the work.
+
+        Without this the Quest Giver is asked to release escrow against the
+        Adventurer's word, which is the state this change removes.
+        """
+        self.authenticate(self.adventurer)
+
+        response = self.complete()
+
+        self.assertEqual(response.status_code, 409)
+        self.assertEqual(
+            self.body(response)["error"]["code"], ErrorCode.EVIDENCE_REQUIRED
+        )
+        self.quest.refresh_from_db()
+        self.assertEqual(self.quest.status, QuestStatus.IN_PROGRESS)
+
     def test_a_quest_that_is_not_in_progress_cannot_be_completed(self) -> None:
         self.quest.status = QuestStatus.ACCEPTED
         self.quest.save()
+        attach_evidence(self.quest, self.adventurer)
         self.authenticate(self.adventurer)
 
         response = self.complete()
@@ -171,6 +197,7 @@ class CompleteWorkTests(QuestApiMixin):
         )
 
     def test_completing_twice_is_refused(self) -> None:
+        attach_evidence(self.quest, self.adventurer)
         self.authenticate(self.adventurer)
         self.complete()
 
@@ -353,6 +380,8 @@ class FullLifecycleTests(QuestApiMixin):
         self.assertEqual(
             self.post(f"/api/v1/quests/{quest_id}/start/", {}).status_code, 200
         )
+        # Completion requires evidence (E-34); the row is what the service checks.
+        attach_evidence(Quest.objects.get(id=quest_id), adventurer)
         self.assertEqual(
             self.post(f"/api/v1/quests/{quest_id}/complete/", {}).status_code, 200
         )

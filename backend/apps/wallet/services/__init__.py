@@ -53,6 +53,7 @@ from .withdrawals import (
     find_for_callback as find_withdrawal_for_callback,
 )
 from .withdrawals import (
+    reconcile_withdrawal,
     request_withdrawal,
     simulate_payout,
 )
@@ -90,6 +91,7 @@ __all__ = [
     "post",
     "read_statement",
     "read_wallet",
+    "reconcile_withdrawal",
     "refund_escrow",
     "release_escrow",
     "request_withdrawal",

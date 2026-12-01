@@ -59,7 +59,9 @@ TEST_THROTTLE_RATES: dict[str, str] = {
     "register": "20/hour",
     "verification": "3/day",
     "withdrawal": "10/hour",
+    "withdrawal-reconcile": "60/hour",
     "report": "10/day",
+    "evidence": "60/hour",
 }
 
 _configured = set(REST_FRAMEWORK["DEFAULT_THROTTLE_RATES"])  # type: ignore[index]
@@ -76,4 +78,53 @@ if set(TEST_THROTTLE_RATES) != _configured:
 REST_FRAMEWORK = {
     **REST_FRAMEWORK,
     "DEFAULT_THROTTLE_RATES": TEST_THROTTLE_RATES,
+}
+
+# The cache, pinned to this process.
+#
+# `config.settings` uses a shared database table, which is right for a running
+# server and wrong for a suite: every throttle test would write rows to the test
+# database, `cache.clear()` would become a `DELETE` over a table the tests are
+# also using, and a suite that runs in parallel would have its tests counting
+# each other's requests.
+#
+# `LocMemCache` here is not the bug the production setting fixes — it is the
+# isolation. `ThrottleIsolatedTestCase` still clears it before each test, so a
+# counter cannot leak from one test into the next.
+CACHES = {
+    "default": {
+        "BACKEND": "django.core.cache.backends.locmem.LocMemCache",
+        # Named, so a second cache instance created by a test does not share
+        # this one's dictionary by accident.
+        "LOCATION": "questly-tests",
+    }
+}
+
+# The suite does not need the log it is asserting on.
+#
+# `config.settings` logs every 4xx at WARNING through `django.request`, which is
+# right for a running server and wrong for a suite: a test that asserts a 401 is
+# correct prints a JSON line per request, interleaved with the dots, and a real
+# failure is harder to spot in that noise.
+#
+# CRITICAL silences all of it, including the 500 a test triggers on purpose. The
+# tests that assert on logging (`apps/audit/tests/test_request_id.py`) use
+# `assertLogs`, which raises the level for the logger it names and restores it
+# afterwards — so the assertion still sees the record without the run printing it.
+LOGGING = {
+    **LOGGING,  # noqa: F405 - from `config.settings import *`
+    "root": {"handlers": ["console"], "level": "CRITICAL"},
+    "loggers": {
+        **LOGGING["loggers"],  # noqa: F405
+        "django.request": {
+            "handlers": ["console"],
+            "level": "CRITICAL",
+            "propagate": False,
+        },
+        "django.server": {
+            "handlers": ["console"],
+            "level": "CRITICAL",
+            "propagate": False,
+        },
+    },
 }

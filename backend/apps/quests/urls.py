@@ -35,6 +35,22 @@ urlpatterns = [
         views.complete,
         name="quest-complete",
     ),
+    # Completion evidence (E-34 / E-35). One path for the collection: `GET` lists
+    # it, `POST` attaches one photo — the two are one resource, and a client that
+    # uploads then reads uses the same address for both.
+    path(
+        "quests/<uuid:quest_id>/evidence/",
+        views.evidence,
+        name="quest-evidence",
+    ),
+    # Removal is an Admin decision, so it is its own path and its own permission.
+    # A `DELETE` on the item would read as the uploader withdrawing it, which is
+    # not the same act and not one this build offers.
+    path(
+        "quests/<uuid:quest_id>/evidence/<uuid:evidence_id>/remove/",
+        views.remove,
+        name="quest-evidence-remove",
+    ),
     path(
         "quests/<uuid:quest_id>/confirm/",
         views.confirm,

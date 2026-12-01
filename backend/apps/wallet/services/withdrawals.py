@@ -429,6 +429,34 @@ def _locked(withdrawal_id: uuid.UUID) -> Withdrawal:
     return withdrawal
 
 
+def _post_settle(withdrawal: Withdrawal) -> None:
+    """The posting that moves reserved funds out of the system.
+
+    Shared by the callback path and the admin reconciliation, because they are one
+    money movement with two triggers — the same rule `_release_and_pay` follows for
+    quest payouts. A second implementation is how the two would come to post
+    different entries for the same event.
+    """
+    post(
+        event_type=EventType.WITHDRAWAL_SETTLE,
+        idempotency_key=f"withdrawal_settle:{withdrawal.id}",
+        reference_type="withdrawal",
+        reference_id=withdrawal.id,
+        entries=[
+            Entry(
+                account=_clearing_account(withdrawal.id),
+                direction=EntryDirection.DEBIT,
+                amount=withdrawal.amount,
+            ),
+            Entry(
+                account=external_account(),
+                direction=EntryDirection.CREDIT,
+                amount=withdrawal.amount,
+            ),
+        ],
+    )
+
+
 def settle(withdrawal_id: uuid.UUID) -> Withdrawal:
     """The bank credited the account: the money has left the system.
 
@@ -455,24 +483,7 @@ def settle(withdrawal_id: uuid.UUID) -> Withdrawal:
             )
             return withdrawal
 
-        post(
-            event_type=EventType.WITHDRAWAL_SETTLE,
-            idempotency_key=f"withdrawal_settle:{withdrawal.id}",
-            reference_type="withdrawal",
-            reference_id=withdrawal.id,
-            entries=[
-                Entry(
-                    account=_clearing_account(withdrawal.id),
-                    direction=EntryDirection.DEBIT,
-                    amount=withdrawal.amount,
-                ),
-                Entry(
-                    account=external_account(),
-                    direction=EntryDirection.CREDIT,
-                    amount=withdrawal.amount,
-                ),
-            ],
-        )
+        _post_settle(withdrawal)
 
         audit.record(
             action=AuditAction.WITHDRAWAL_SETTLED,
@@ -610,6 +621,156 @@ def apply_callback(payload: Mapping[str, Any]) -> Withdrawal:
     # LOCKED all mean "still moving". None is terminal, so the row stays
     # `processing` and the sweep catches it if the next callback never arrives.
     return withdrawal
+
+
+# The two outcomes an operator may record. Deliberately not the full
+# `WithdrawalStatus` set: `processing` is what a reconciliation resolves, and a
+# `reversed` is a `failed` that the bank had already credited — an accounting
+# distinction the operator does not choose, because the callback that reports it
+# does.
+RECONCILE_SUCCEEDED = WithdrawalStatus.SUCCEEDED
+RECONCILE_FAILED = WithdrawalStatus.FAILED
+
+MIN_RECONCILIATION_REASON = 10
+MAX_RECONCILIATION_REASON = 500
+MAX_RECONCILIATION_REFERENCE = 128
+
+
+def reconcile_withdrawal(
+    admin: User,
+    withdrawal_id: uuid.UUID,
+    data: Mapping[str, Any],
+) -> Withdrawal:
+    """E-66: an Admin resolves a payout the gateway never answered.
+
+    The operator supplies the evidence the platform could not obtain itself: what
+    the gateway's dashboard says happened, the reference that shows it, and why
+    they concluded so. Nothing here infers an outcome — a reconciliation that
+    guessed would be a money movement with no evidence behind it, which is the
+    one thing this endpoint exists to prevent.
+
+    **Terminal rows are refused, not re-resolved.** `processing` is the only
+    status this accepts. A row already `succeeded` or `failed`/`reversed` has had
+    its funds moved, and resolving it again is either a double refund or a
+    settlement of money that was given back — so it answers `409` with
+    `WITHDRAWAL_ALREADY_RESOLVED` rather than quietly returning the row.
+
+    **Locking.** The withdrawal row is locked first, then the owner's available
+    ledger account when the outcome refunds. That order is the same one
+    `request_withdrawal` takes, so a reconciliation and a concurrent withdrawal
+    request serialize instead of deadlocking, and the balance is re-read under the
+    lock rather than trusted from before it.
+
+    **Idempotency.** The postings reuse the keys the callback path uses
+    (`withdrawal_settle:{id}`, `withdrawal_reversal:{id}`), so the ledger refuses a
+    second posting of the same event even if two paths raced. The status guard
+    above is the first line; the ledger key is the backstop.
+
+    **Late callbacks.** `settle()` and `fail()` already ignore a terminal row, so
+    a webhook that arrives after this decision cannot double-apply. The one case
+    that still moves money is a `REVERSED` callback — the bank credited and then
+    pulled the money back — which is a real event and must reverse, whichever path
+    decided the row.
+    """
+    outcome = str(data.get("outcome") or "").strip().lower()
+    reference = str(data.get("provider_reference") or "").strip()
+    reason = str(data.get("reason") or "").strip()
+
+    errors: dict[str, list[str]] = {}
+    if outcome not in (RECONCILE_SUCCEEDED, RECONCILE_FAILED):
+        errors["outcome"] = [
+            f"must be one of ['{RECONCILE_SUCCEEDED}', '{RECONCILE_FAILED}']"
+        ]
+    if not reference:
+        errors["provider_reference"] = [
+            "is required: the gateway reference the decision was read from"
+        ]
+    elif len(reference) > MAX_RECONCILIATION_REFERENCE:
+        errors["provider_reference"] = [
+            f"must be at most {MAX_RECONCILIATION_REFERENCE} characters"
+        ]
+    if len(reason) < MIN_RECONCILIATION_REASON:
+        errors["reason"] = [
+            f"must be {MIN_RECONCILIATION_REASON} to "
+            f"{MAX_RECONCILIATION_REASON} characters: this is the evidence note "
+            "the audit trail keeps"
+        ]
+    elif len(reason) > MAX_RECONCILIATION_REASON:
+        errors["reason"] = [f"must be at most {MAX_RECONCILIATION_REASON} characters"]
+
+    if errors:
+        raise ServiceError(
+            "Reconciliation invalid",
+            400,
+            errors,
+            code=ErrorCode.WITHDRAWAL_RECONCILIATION_INVALID,
+        )
+
+    with db_transaction.atomic():
+        withdrawal = _locked(withdrawal_id)
+
+        if withdrawal.status != WithdrawalStatus.PROCESSING:
+            raise ServiceError(
+                "That withdrawal has already been resolved",
+                409,
+                code=ErrorCode.WITHDRAWAL_ALREADY_RESOLVED,
+            )
+
+        previous = withdrawal.status
+        now = timezone.now()
+
+        if outcome == RECONCILE_SUCCEEDED:
+            # The money left the system: clearing -> external. No balance change
+            # for the user, because the reserve already debited them.
+            _post_settle(withdrawal)
+            withdrawal.status = WithdrawalStatus.SUCCEEDED
+            withdrawal.settled_at = now
+            withdrawal.failure_code = ""
+        else:
+            # Serialize the refund on the owner's available account, so a
+            # concurrent withdrawal request sees the restored balance rather than
+            # the one from before this credit.
+            LedgerAccount.objects.select_for_update().filter(
+                pk=account_for(withdrawal.user).pk
+            ).first()
+            _reverse(withdrawal, settled=False)
+            withdrawal.status = WithdrawalStatus.FAILED
+            withdrawal.failure_code = "RECONCILED_FAILED"
+
+        withdrawal.reconciled_by = admin
+        withdrawal.reconciled_at = now
+        withdrawal.reconciliation_reference = reference[:MAX_RECONCILIATION_REFERENCE]
+        withdrawal.reconciliation_note = reason[:MAX_RECONCILIATION_REASON]
+        withdrawal.save(
+            update_fields=[
+                "status",
+                "settled_at",
+                "failure_code",
+                "reconciled_by",
+                "reconciled_at",
+                "reconciliation_reference",
+                "reconciliation_note",
+                "updated_at",
+            ]
+        )
+
+        audit.record(
+            action=AuditAction.WITHDRAWAL_RECONCILED,
+            object_type="withdrawal",
+            object_id=withdrawal.id,
+            actor=admin,
+            metadata={
+                "previous_status": previous,
+                "new_status": withdrawal.status,
+                "amount": str(withdrawal.amount),
+                # The operator's evidence, and never the destination: the account
+                # number is a bank detail, and a log line is a copy of it.
+                "provider_reference": withdrawal.reconciliation_reference,
+                "reason": withdrawal.reconciliation_note,
+            },
+        )
+
+        return withdrawal
 
 
 def simulate_payout(

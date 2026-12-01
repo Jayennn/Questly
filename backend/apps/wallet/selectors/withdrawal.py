@@ -121,7 +121,9 @@ def list_withdrawals_for_admin(params: Mapping[str, Any]) -> AdminWithdrawalPage
         params, allowed=WithdrawalStatus.values, default=(WithdrawalStatus.PROCESSING,)
     )
 
-    queryset = Withdrawal.objects.select_related("user")
+    # `reconciled_by` too: the payload names the deciding operator on every
+    # reconciled row, and without this that is a query per row.
+    queryset = Withdrawal.objects.select_related("user", "reconciled_by")
     if statuses:
         queryset = queryset.filter(status__in=statuses)
 

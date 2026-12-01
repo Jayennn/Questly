@@ -10,6 +10,7 @@ caller refer to `views.<name>`:
 
 - `quest` — the listing, publishing, one quest, and the lifecycle transitions.
 - `application` — applying, the applicant list, approve/reject, and withdrawal.
+- `evidence` — completion photos: upload (E-34), read (E-35), and removal.
 
 `helpers` holds the one-line timestamp formatter the two share.
 """
@@ -21,6 +22,7 @@ from .application import (
     reject,
     withdraw,
 )
+from .evidence import evidence, remove
 from .quest import cancel, complete, confirm, detail, index, start
 
 __all__ = [
@@ -31,8 +33,10 @@ __all__ = [
     "complete",
     "confirm",
     "detail",
+    "evidence",
     "index",
     "reject",
+    "remove",
     "start",
     "withdraw",
 ]

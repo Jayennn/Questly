@@ -85,11 +85,17 @@ def admin_withdrawal_payload(
 
     `age_minutes` is derived from `created_at`, clamped at zero so a clock skew
     cannot report a withdrawal as having been requested in the future.
+
+    The reconciliation block is present on every row and null on rows no person
+    decided, so a client renders "not reconciled" from an absent value rather
+    than from a missing key. `reconciled_by` is a username, not an id: an operator
+    reading the queue wants the colleague's name.
     """
     age = (timezone.now() - withdrawal.created_at).total_seconds() / 60
     return {
         "id": str(withdrawal.id),
         "amount": str(withdrawal.amount),
+        "refundable": str(withdrawal.total_debited),
         "status": withdrawal.status,
         "provider_ref": withdrawal.provider_ref,
         "external_id": withdrawal.external_id,
@@ -104,6 +110,19 @@ def admin_withdrawal_payload(
         "age_minutes": max(0, int(age)),
         "ledger_transaction_id": (
             str(ledger_transaction_id) if ledger_transaction_id else None
+        ),
+        # `select_related("reconciled_by")` on the queue's queryset makes this
+        # free; without it this is a query per reconciled row.
+        "reconciliation": (
+            {
+                "reconciled_at": withdrawal.reconciled_at.isoformat(),
+                "reconciled_by": withdrawal.reconciled_by.username,
+                "provider_reference": withdrawal.reconciliation_reference or None,
+                "note": withdrawal.reconciliation_note or None,
+            }
+            if withdrawal.reconciled_at is not None
+            and withdrawal.reconciled_by is not None
+            else None
         ),
         # `select_related("user")` on the queue's queryset makes this free.
         "owner": {
