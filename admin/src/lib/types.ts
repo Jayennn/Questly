@@ -234,6 +234,32 @@ export interface QuestModerationDetail {
   deletion_effect: string;
 }
 
+/**
+ * One completion photo, as `GET /api/v1/quests/{id}/evidence/` returns it.
+ *
+ * `url` is a short-lived signed grant (ten minutes), so it is rendered as given
+ * and never cached or rebuilt: a key in the client would be a URL the platform
+ * did not authorize.
+ */
+export interface QuestEvidenceRow {
+  id: string;
+  url: string;
+  url_expires_at: string;
+  content_type: string;
+  width: number;
+  height: number;
+  byte_size: number;
+  moderation_status: string;
+  moderation_reason: string | null;
+  created_at: string;
+}
+
+/** `GET /api/v1/quests/{id}/evidence/`. */
+export interface QuestEvidenceList {
+  count: number;
+  results: QuestEvidenceRow[];
+}
+
 /** One row of `GET /api/v1/admin/users/reported/`. */
 export interface ReportedUserRow {
   user: {
@@ -307,6 +333,12 @@ export interface UserModerationDetail {
 export interface AdminWithdrawalRow {
   id: string;
   amount: string;
+  /**
+   * What returns to the wallet if this payout is resolved as failed: the amount
+   * plus the fee. Sent by the server rather than recomputed here, so a refund
+   * cannot drift from the rate the row was created under.
+   */
+  refundable: string;
   status: string;
   provider_ref: string;
   external_id: string;
@@ -318,5 +350,68 @@ export interface AdminWithdrawalRow {
   settled_at: string | null;
   age_minutes: number;
   ledger_transaction_id: string | null;
+  /**
+   * Who resolved this payout by hand, and on what evidence — E-66.
+   *
+   * `null` on a row no person decided. A row resolved by a callback or the sweep
+   * has no reconciliation block even though it has a terminal status, which is
+   * how the queue tells "a person read the dashboard" apart from "the gateway
+   * answered".
+   */
+  reconciliation: {
+    reconciled_at: string;
+    reconciled_by: string;
+    provider_reference: string | null;
+    note: string | null;
+  } | null;
   owner: { id: string; username: string };
+}
+
+/** The two outcomes an operator may record. Mirrors `RECONCILE_*` in the service. */
+export type ReconciliationOutcome = "succeeded" | "failed";
+
+// ---------------------------------------------------------------- audit log
+
+/**
+ * One row of `GET /api/v1/admin/audit-logs/` — `apps/audit/services.py`.
+ *
+ * `actor.id` is null for an entry no human wrote: a sweep or a gateway callback.
+ * The backend fills `username` with the writer's label ("system", "xendit") in
+ * that case, so the column is never blank — which is why the screen prints the
+ * username and not the id.
+ *
+ * `object_id` is a UUID string or null, and it is the only link between the row
+ * and the thing it names: the log stores no foreign key to the target, because a
+ * deleted quest must not take its own audit trail with it.
+ */
+export interface AuditLogRow {
+  id: string;
+  actor: { id: string | null; username: string };
+  action: string;
+  object_type: string;
+  object_id: string | null;
+  metadata: Record<string, unknown>;
+  created_at: string;
+}
+
+// ------------------------------------------------------------- user directory
+
+/**
+ * One row of `GET /api/v1/admin/users/` — `AdminAccountSerializer`.
+ *
+ * The admin listing, not the public one: `account_status` and
+ * `verification_status` are present because the directory filters on them, and a
+ * row that cannot show the field it was filtered by is a row an operator has to
+ * take on trust. `phone_number` is absent on purpose — it belongs to the account
+ * panel, which reads one account at a time.
+ */
+export interface AdminDirectoryRow {
+  id: string;
+  username: string;
+  email: string;
+  account_status: string;
+  verification_status: string;
+  level: number;
+  trust_score: string;
+  created_at: string;
 }

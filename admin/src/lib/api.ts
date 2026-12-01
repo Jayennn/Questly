@@ -92,17 +92,26 @@ export class ApiError extends Error {
    * possibly nested — see `FieldErrors`.
    */
   readonly details: ErrorDetails;
+  /**
+   * The server's correlation id for this failure, from the error envelope.
+   *
+   * The id a person quotes to support: the same value is on the `X-Request-ID`
+   * response header and on every log line the request wrote. Absent when no
+   * response arrived at all — there is no server to have named it.
+   */
+  readonly requestId?: string;
 
   constructor(
     message: string,
     status: number,
-    options: { code?: string; details?: ErrorDetails } = {},
+    options: { code?: string; details?: ErrorDetails; requestId?: string } = {},
   ) {
     super(message);
     this.name = "ApiError";
     this.status = status;
     this.code = options.code;
     this.details = options.details ?? {};
+    this.requestId = options.requestId;
   }
 
   /** True when the session is gone and the operator has to sign in again. */
@@ -152,7 +161,13 @@ interface SuccessEnvelope<T> {
 }
 
 interface FailureEnvelope {
-  error: { code: string; message: string; details?: ErrorDetails };
+  error: {
+    code: string;
+    message: string;
+    details?: ErrorDetails;
+    /** The same value as the response's `X-Request-ID` header. */
+    request_id?: string;
+  };
 }
 
 /**
@@ -178,6 +193,7 @@ function toApiError(error: AxiosError): ApiError {
       return new ApiError(failure.message, response.status, {
         code: failure.code,
         details: failure.details,
+        requestId: failure.request_id,
       });
     }
     // A status with no envelope: a proxy error page, a Django debug page, or a

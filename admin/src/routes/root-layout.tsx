@@ -20,7 +20,9 @@ const NAV = [
   { to: "/", label: "Dashboard", end: true },
   { to: "/verifications", label: "Verifications", end: false },
   { to: "/moderation", label: "Moderation", end: false },
+  { to: "/users", label: "Accounts", end: false },
   { to: "/withdrawals", label: "Withdrawals", end: false },
+  { to: "/audit-logs", label: "Audit log", end: false },
 ];
 
 export function RootLayout() {

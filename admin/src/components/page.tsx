@@ -52,6 +52,12 @@ export function ErrorNotice({
     typeof error === "object" && error !== null && "code" in error
       ? error.code
       : undefined;
+  // The id the operator quotes when reporting a failure. Shown beside the code
+  // because that is where they already look for the machine-readable half.
+  const requestId =
+    typeof error === "object" && error !== null && "requestId" in error
+      ? error.requestId
+      : undefined;
 
   return (
     <div
@@ -64,6 +70,14 @@ export function ErrorNotice({
       {message}
       {typeof code === "string" && code.length > 0 ? (
         <span className="ml-2 font-mono text-xs opacity-70">{code}</span>
+      ) : null}
+      {typeof requestId === "string" && requestId.length > 0 ? (
+        <span
+          className="ml-2 font-mono text-xs opacity-70"
+          title="Request id — quote this when reporting the failure"
+        >
+          {requestId}
+        </span>
       ) : null}
     </div>
   );

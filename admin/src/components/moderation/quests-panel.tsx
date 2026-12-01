@@ -16,6 +16,8 @@ import { fieldError } from "@/lib/errors";
 import { formatDateTime, formatRupiah, humanize } from "@/lib/format";
 import {
   useDeleteQuest,
+  useQuestEvidence,
+  useRemoveQuestEvidence,
   useReportedQuest,
   useReportedQuests,
 } from "@/lib/queries";
@@ -158,6 +160,8 @@ function QuestPanel({ id, onDeleted }: { id: string; onDeleted: () => void }) {
           {data.location_precision_note}
         </p>
 
+        <EvidenceBlock questId={data.quest.id} />
+
         {data.reports.length > 0 ? (
           <div className="flex flex-col gap-1 text-sm">
             <span className="text-xs uppercase tracking-wide text-muted-foreground">
@@ -220,6 +224,139 @@ function QuestPanel({ id, onDeleted }: { id: string; onDeleted: () => void }) {
         )}
       </CardContent>
     </Card>
+  );
+}
+
+/**
+ * The quest's completion photos, and the one way to remove one.
+ *
+ * Shown beside the reports because that is why an operator opens a quest at all:
+ * a photo of the finished work is the evidence the payout rested on, and it is
+ * also the thing a complaint is most often about. The signed URL is a grant that
+ * expires in ten minutes, so it is rendered as the API sent it and the listing is
+ * refetched rather than cached.
+ */
+function EvidenceBlock({ questId }: { questId: string }) {
+  const listing = useQuestEvidence(questId);
+  const remove = useRemoveQuestEvidence(questId);
+  const [reason, setReason] = useState("");
+  const [target, setTarget] = useState<string | null>(null);
+
+  if (listing.isPending) {
+    return <EmptyState>Loading completion photos…</EmptyState>;
+  }
+  if (listing.isError) {
+    return <ErrorNotice error={listing.error} />;
+  }
+
+  const rows = listing.data?.results ?? [];
+  const ready = reason.trim().length >= 10;
+
+  return (
+    <div className="flex flex-col gap-2 text-sm">
+      <span className="text-xs uppercase tracking-wide text-muted-foreground">
+        Completion photos
+      </span>
+
+      {rows.length === 0 ? (
+        <p className="text-muted-foreground">
+          No photos. The Adventurer has not shown the work on this quest.
+        </p>
+      ) : (
+        <ul className="flex flex-col gap-2">
+          {rows.map((row) => (
+            <li
+              key={row.id}
+              className={`flex items-center gap-3 rounded-lg border px-3 py-2 ${
+                target === row.id ? "border-ring bg-muted/40" : ""
+              }`}
+            >
+              {/*
+                The URL is a short-lived signature, not a public address: it is
+                used as given and never rebuilt from an object key.
+              */}
+              <a href={row.url} target="_blank" rel="noreferrer">
+                <img
+                  src={row.url}
+                  alt={`Completion photo, ${row.width}x${row.height}`}
+                  className="h-12 w-12 rounded object-cover"
+                />
+              </a>
+              <div className="flex min-w-0 flex-1 flex-col">
+                <span className="flex flex-wrap items-center gap-2">
+                  <Badge variant="outline">
+                    {humanize(row.moderation_status)}
+                  </Badge>
+                  <span className="text-xs text-muted-foreground">
+                    {formatDateTime(row.created_at)} · {row.width}x{row.height}
+                  </span>
+                </span>
+                {row.moderation_reason ? (
+                  <span className="truncate text-xs text-muted-foreground">
+                    {row.moderation_reason}
+                  </span>
+                ) : null}
+              </div>
+              <Button
+                variant="outline"
+                size="sm"
+                onClick={() => setTarget(target === row.id ? null : row.id)}
+              >
+                {target === row.id ? "Cancel" : "Remove"}
+              </Button>
+            </li>
+          ))}
+        </ul>
+      )}
+
+      {target !== null ? (
+        <FieldGroup>
+          <Field>
+            <FieldLabel htmlFor="evidence-removal-reason">
+              Removal reason
+            </FieldLabel>
+            <Textarea
+              id="evidence-removal-reason"
+              value={reason}
+              onChange={(event) => setReason(event.target.value)}
+              placeholder="Why this photo must not be served. The audit trail keeps this."
+            />
+            <FieldError
+              errors={[{ message: fieldError(remove.error, "reason") }]}
+            />
+          </Field>
+
+          <div className="flex flex-wrap items-center gap-2">
+            <Button
+              variant="destructive"
+              onClick={() => {
+                if (target === null) {
+                  return;
+                }
+                remove.mutate(
+                  { id: target, reason: reason.trim() },
+                  {
+                    onSuccess: () => {
+                      setTarget(null);
+                      setReason("");
+                    },
+                  },
+                );
+              }}
+              disabled={!ready || remove.isPending}
+            >
+              {remove.isPending ? "Removing…" : "Remove photo"}
+            </Button>
+            <span className="text-xs text-muted-foreground">
+              The object is deleted, not hidden, and the reason is audited. At
+              least 10 characters.
+            </span>
+          </div>
+
+          <ErrorNotice error={remove.error} />
+        </FieldGroup>
+      ) : null}
+    </div>
   );
 }
 

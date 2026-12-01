@@ -1,6 +1,7 @@
 # Questly Admin
 
-The operations console: identity review, moderation and the withdrawal queue.
+The operations console: identity review, moderation, the account directory, the
+withdrawal queue and the audit log.
 React + Vite, talking to the Django API in `../backend`.
 
 ## Running it
@@ -51,7 +52,9 @@ route regardless, so this check is for the operator, not for security.
 | `/` | API health, and a link to each queue | `GET /health/` |
 | `/verifications` | The review queue: claim a submission, read the identity number and the signed document, approve or reject | `GET /admin/verifications/`, `POST …/{id}/claim/`, `GET …/{id}/`, `POST …/{id}/approve/`, `POST …/{id}/reject/` |
 | `/moderation` | Three views: report triage (forward or reject), reported quests (soft-delete with refund), reported accounts (suspend, ban, lift) | `GET /admin/reports/`, `GET …/{id}/`, `POST …/{id}/forward/`, `POST …/{id}/reject/`, `GET /admin/quests/reported/`, `GET/DELETE /admin/quests/{id}/`, `GET /admin/users/reported/`, `GET /admin/users/{id}/moderation/`, `POST …/suspend/`, `POST …/ban/`, `POST …/sanction/lift/` |
-| `/withdrawals` | The reconciliation queue: unresolved payouts with age, destination and ledger transaction | `GET /admin/withdrawals/` |
+| `/users` | The account directory: search by username or email, filter by account and verification status, open any account and sanction it | `GET /admin/users/`, `GET /admin/users/{id}/moderation/`, `POST …/suspend/`, `POST …/ban/`, `POST …/sanction/lift/` |
+| `/withdrawals` | The reconciliation queue: unresolved payouts with age, destination, ledger transaction, and the reconcile action | `GET /admin/withdrawals/`, `POST …/{id}/reconcile/` |
+| `/audit-logs` | The append-only log: filter by action, target type, target id or actor id | `GET /admin/audit-logs/` |
 
 ### The verification flow is ordered by the API, not by the screen
 
@@ -70,13 +73,22 @@ releases held assignments and closes pending applications; a lift restores acces
 without verifying the account. The screen says which is which rather than
 presenting one "sanction" button.
 
-### The withdrawal queue is read-only, on purpose
+### The reconcile action asks for its evidence
 
-The only path that resolves a payout is `manage.py reconcile_withdrawals`, which
-reads the gateway. The contract's `POST …/{id}/reconcile` is a money movement
-that needs provider evidence, and the backend does not implement it — so the
-screen shows what an operator needs to decide *whether* to run the reconciliation
-and offers no button that would move money without it.
+`POST …/{id}/reconcile/` is the one route in this console that moves money on an
+operator's decision, so the form will not submit without the three facts that
+justify it: the outcome (`succeeded` / `failed`), the provider reference the
+decision was read from, and a reason of 10–500 characters. The reference and the
+reason are stored on the row and written into the audit entry — a refund that
+cannot be traced to a gateway dashboard is not reconcilable, it is a guess.
+
+Only a `processing` row can be resolved. A settled or refunded one answers `409`,
+because resolving it again is either a second refund or a settlement of money
+already returned, and the screen shows the row as resolved rather than offering
+the form.
+
+`manage.py reconcile_withdrawals` still reads the gateway and is still the
+routine path; this form is for the rows the gateway will not answer.
 
 ## Auth and session lifetime
 

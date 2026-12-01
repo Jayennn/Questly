@@ -7,8 +7,12 @@ import {
 
 import { request } from "@/lib/api";
 import type {
+  AdminDirectoryRow,
   AdminWithdrawalRow,
+  ReconciliationOutcome,
+  AuditLogRow,
   Page,
+  QuestEvidenceList,
   QuestModerationDetail,
   ReportDetail,
   ReportedQuestRow,
@@ -43,9 +47,21 @@ export const queryKeys = {
 
   reportedQuests: (page: number) => ["admin", "reported-quests", page] as const,
   reportedQuest: (id: string | null) => ["admin", "reported-quest", id] as const,
+  // The quest's completion photos, read with the admin's token. Its own key
+  // because removal invalidates the listing without touching the quest detail.
+  questEvidence: (id: string | null) => ["admin", "quest-evidence", id] as const,
 
   reportedUsers: (page: number) => ["admin", "reported-users", page] as const,
-  reportedUser: (id: string | null) => ["admin", "reported-user", id] as const,
+  // One key for the account detail, whichever screen opened it: the queue and the
+  // directory read the same `GET /admin/users/{id}/moderation/`, and two keys would
+  // be two copies of one account's state.
+  userModeration: (id: string | null) => ["admin", "user-moderation", id] as const,
+
+  auditLogs: (filters: AuditLogFilters) =>
+    ["admin", "audit-logs", filters] as const,
+
+  directory: (filters: DirectoryFilters) =>
+    ["admin", "directory", filters] as const,
 
   withdrawals: (filters: WithdrawalFilters) =>
     ["admin", "withdrawals", filters] as const,
@@ -68,6 +84,30 @@ export interface ReportFilters {
 export interface WithdrawalFilters {
   /** `""` lists every status, which is what an operator checking one payout needs. */
   status: string;
+  page: number;
+}
+
+/**
+ * The audit log's filters.
+ *
+ * The two id filters are free text rather than pickers: an operator arrives with
+ * an id from somewhere else — a support ticket, a quest screen — and the log is
+ * the place that answers "what happened to this". Empty means "any".
+ */
+export interface AuditLogFilters {
+  /** One value from the closed catalogue; `""` for every action. */
+  action: string;
+  objectType: string;
+  objectId: string;
+  actorId: string;
+  page: number;
+}
+
+export interface DirectoryFilters {
+  /** Matched server-side against username and email; empty lists everyone. */
+  search: string;
+  accountStatus: string;
+  verificationStatus: string;
   page: number;
 }
 
@@ -254,6 +294,46 @@ export function useDeleteQuest() {
   });
 }
 
+/**
+ * The quest's completion photos (E-35, read by an Admin).
+ *
+ * `enabled` only while a quest is open in the panel: the signed URLs expire in
+ * ten minutes, and a listing fetched for every row in the queue would be dead by
+ * the time an operator looked at it.
+ */
+export function useQuestEvidence(questId: string | null) {
+  return useQuery({
+    queryKey: queryKeys.questEvidence(questId),
+    queryFn: () =>
+      request<QuestEvidenceList>(`/quests/${questId}/evidence/`),
+    enabled: questId !== null,
+  });
+}
+
+/**
+ * Remove one completion photo.
+ *
+ * The reason is required by the API and is the point of the action: it is
+ * audited, and an operator removing a participant's material has to say why.
+ * The object is deleted from the bucket, so the listing is invalidated rather
+ * than patched.
+ */
+export function useRemoveQuestEvidence(questId: string | null) {
+  const queryClient = useQueryClient();
+  return useMutation({
+    mutationFn: ({ id, reason }: { id: string; reason: string }) =>
+      request(`/quests/${questId}/evidence/${id}/remove/`, {
+        method: "POST",
+        data: { reason },
+      }),
+    onSuccess: () => {
+      void queryClient.invalidateQueries({
+        queryKey: queryKeys.questEvidence(questId),
+      });
+    },
+  });
+}
+
 // ------------------------------------------------------------ user moderation
 
 export function useReportedUsers(page: number) {
@@ -266,9 +346,15 @@ export function useReportedUsers(page: number) {
   });
 }
 
-export function useReportedUser(id: string | null) {
+/**
+ * One account, as an Admin judging it sees it.
+ *
+ * Not restricted to reported accounts: the endpoint reads by id and refuses only
+ * an id that does not exist, so the directory opens the same panel the queue does.
+ */
+export function useUserModeration(id: string | null) {
   return useQuery({
-    queryKey: queryKeys.reportedUser(id),
+    queryKey: queryKeys.userModeration(id),
     queryFn: () => request<UserModerationDetail>(`/admin/users/${id}/moderation/`),
     enabled: id !== null,
   });
@@ -300,7 +386,14 @@ export function useBanUser() {
   });
 }
 
-/** E-64: restore operating access. Requires one of the five locked reason codes. */
+/**
+ * E-64: restore operating access. Requires one of the five locked reason codes.
+ *
+ * `confirmVerified` is the contract's acknowledgement that a lift is not a
+ * verification: the API refuses the request unless it is `true`, so the panel
+ * gates the button on the operator ticking it rather than sending `true` on their
+ * behalf. An acknowledgement this console invents is not one.
+ */
 export function useLiftSanction() {
   const queryClient = useQueryClient();
   return useMutation({
@@ -308,20 +401,116 @@ export function useLiftSanction() {
       id,
       reason,
       reasonCode,
+      confirmVerified,
     }: {
       id: string;
       reason: string;
       reasonCode: string;
+      confirmVerified: boolean;
     }) =>
       request(`/admin/users/${id}/sanction/lift/`, {
         method: "POST",
-        data: { reason, sanction_reason_code: reasonCode },
+        data: {
+          reason,
+          sanction_reason_code: reasonCode,
+          confirm_verified: confirmVerified,
+        },
       }),
     onSuccess: () => invalidate(queryClient, ["admin"]),
   });
 }
 
+// ----------------------------------------------------------------- audit log
+
+/**
+ * E-61: the log, newest first, page-numbered.
+ *
+ * Page numbers rather than a cursor because this is an operator's tool: an Admin
+ * looking for one event wants to jump to a page, and the log is append-only so an
+ * offset keeps meaning the same row.
+ */
+export function useAuditLogs(filters: AuditLogFilters) {
+  return useQuery({
+    queryKey: queryKeys.auditLogs(filters),
+    queryFn: () =>
+      request<Page<AuditLogRow>>("/admin/audit-logs/", {
+        params: params({
+          action: filters.action,
+          object_type: filters.objectType,
+          object_id: filters.objectId,
+          actor_id: filters.actorId,
+          page: filters.page,
+        }),
+      }),
+  });
+}
+
+// ------------------------------------------------------------ user directory
+
+/**
+ * Accounts, searched by username or email, filtered by standing.
+ *
+ * `GET /admin/users/`, not the public `GET /users/`: this is `IsAdmin` and returns
+ * `AdminAccountSerializer`, so a row carries the `account_status` and
+ * `verification_status` the filters select on. The public listing is unchanged and
+ * still returns the public shape — widening it is what the directory exists to
+ * avoid.
+ */
+export function useUserDirectory(filters: DirectoryFilters) {
+  return useQuery({
+    queryKey: queryKeys.directory(filters),
+    queryFn: () =>
+      request<Page<AdminDirectoryRow>>("/admin/users/", {
+        params: params({
+          search: filters.search.trim(),
+          account_status: filters.accountStatus,
+          verification_status: filters.verificationStatus,
+          page: filters.page,
+        }),
+      }),
+  });
+}
+
 // --------------------------------------------------------------- withdrawals
+
+/**
+ * E-66: resolve a payout from the operator's evidence.
+ *
+ * Three inputs and no defaults. The server refuses a request without a provider
+ * reference and a written reason, because a reconciliation is a money movement
+ * whose justification is the point — so the form requires them rather than
+ * filling anything in.
+ */
+export function useReconcileWithdrawal() {
+  const queryClient = useQueryClient();
+  return useMutation({
+    mutationFn: ({
+      id,
+      outcome,
+      providerReference,
+      reason,
+    }: {
+      id: string;
+      outcome: ReconciliationOutcome;
+      providerReference: string;
+      reason: string;
+    }) =>
+      request<{ withdrawal: AdminWithdrawalRow; refunded: unknown }>(
+        `/admin/withdrawals/${id}/reconcile/`,
+        {
+          method: "POST",
+          data: {
+            outcome,
+            provider_reference: providerReference,
+            reason,
+          },
+        },
+      ),
+    // A reconciliation changes the row, the owner's balance and the audit log, so
+    // every admin query is invalidated rather than the queue alone.
+    onSuccess: () => invalidate(queryClient, ["admin"]),
+  });
+}
 
 export function useAdminWithdrawals(filters: WithdrawalFilters) {
   return useQuery({
