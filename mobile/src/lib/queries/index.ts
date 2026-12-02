@@ -22,13 +22,26 @@ export {
   useApplyToQuest,
   useCompleteWork,
   useConfirmCompletion,
+  usePublishQuest,
+  useQuestRatings,
+  useSubmitRating,
   useGuild,
   useQuest,
   useQuestEvidence,
   useQuestHistory,
   type ApplyResult,
+  type PublishQuestDraft,
   type QuestHistoryScope,
+  type RatingSubmission,
 } from "./quests";
+
+export {
+  useMarkAllNotificationsRead,
+  useMarkNotificationRead,
+  useNotifications,
+  useUnreadNotifications,
+  type UnreadBadge,
+} from "./notifications";
 
 export { useGamification } from "./gamification";
 

@@ -63,6 +63,19 @@ export default function RootLayout() {
           */}
           <Stack.Screen name="statement" />
           {/*
+            The inbox. A pushed screen rather than a tab: the bell in each
+            header is the entry point, and a notification is read once and
+            acted on, not lived in.
+          */}
+          <Stack.Screen name="notifications" />
+          {/*
+            Publishing, and the full-screen map for one quest. Both are pushed
+            screens rather than tabs: a form and a map are things you finish,
+            not places you return to.
+          */}
+          <Stack.Screen name="publish" />
+          <Stack.Screen name="quest/[id]/route" />
+          {/*
             The quest sheet is a transparent modal: the screen that opened it
             stays visible behind the scrim, which is what makes it read as a
             drawer over the map rather than a page of its own.

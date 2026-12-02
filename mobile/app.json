@@ -42,6 +42,12 @@
           "cameraPermission": "Questly perlu akses kamera untuk memotret e-KTP kamu.",
           "microphonePermission": false
         }
+      ],
+      [
+        "expo-location",
+        {
+          "locationWhenInUsePermission": "Questly memakai lokasi kamu untuk menampilkan quest di sekitar dan menggambar rute. Lokasi tidak dilacak terus-menerus."
+        }
       ]
     ],
     "experiments": {

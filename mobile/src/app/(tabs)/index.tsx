@@ -1,3 +1,4 @@
+import { NotificationBell } from "@/components/notification-bell";
 import { QuestCard } from "@/components/quest-card";
 import { RunningMissionCard } from "@/components/running-mission-card";
 import { WalletBalance } from "@/components/wallet-balance";
@@ -13,7 +14,6 @@ import {
 } from "@/lib/format";
 import { currentPosition } from "@/lib/location";
 import { useGuild, useMe, useQuestHistory, useWallet } from "@/lib/queries";
-import { Ionicons } from "@expo/vector-icons";
 import { router } from "expo-router";
 import { useEffect, useState } from "react";
 import {
@@ -115,9 +115,7 @@ export default function HomeScreen() {
             </View>
           </View>
 
-          <Pressable style={styles.notificationBtn} hitSlop={8}>
-            <Ionicons name="notifications-outline" size={20} color="#1e1e1e" />
-          </Pressable>
+          <NotificationBell />
         </View>
 
         <WalletBalance
@@ -285,14 +283,6 @@ const styles = StyleSheet.create({
     fontWeight: "600",
     color: "#056DFF",
     fontFamily: Fonts?.sans,
-  },
-  notificationBtn: {
-    width: 40,
-    height: 40,
-    borderRadius: 20,
-    backgroundColor: "#f5f5f7",
-    alignItems: "center",
-    justifyContent: "center",
   },
   section: { gap: 12 },
   sectionHeader: {

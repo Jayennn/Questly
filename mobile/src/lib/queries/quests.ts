@@ -12,7 +12,10 @@ import type {
   Quest,
   QuestEvidence,
   QuestEvidenceList,
+  QuestCategory,
   QuestPage,
+  QuestRatings,
+  SubmitRatingResult,
 } from "../types";
 import { queryKeys } from "./keys";
 import { invalidateLedger } from "./ledger";
@@ -72,14 +75,30 @@ export function useQuestHistory(scope: QuestHistoryScope) {
  * The position is part of the key, so moving re-queries instead of serving rows
  * measured from somewhere else. Disabled until a position exists, because the
  * endpoint answers 400 without one.
+ *
+ * `category` is a server-side filter: the listing accepts a comma-separated list
+ * of category codes, and it belongs in the key for the same reason the position
+ * does. There is no free-text parameter on the listing, so the search box on the
+ * Guild filters the page it already holds — see `explore.tsx`.
  */
-export function useGuild(position: { latitude: number; longitude: number } | null) {
+export function useGuild(
+  position: { latitude: number; longitude: number } | null,
+  category: QuestCategory | null = null,
+) {
   return useQuery({
-    queryKey: queryKeys.guild(position?.latitude ?? 0, position?.longitude ?? 0),
+    queryKey: queryKeys.guild(
+      position?.latitude ?? 0,
+      position?.longitude ?? 0,
+      category,
+    ),
     queryFn: () =>
-      request<QuestPage>(
-        `/quests/?latitude=${position!.latitude}&longitude=${position!.longitude}`,
-      ),
+      request<QuestPage>("/quests/", {
+        params: {
+          latitude: position!.latitude,
+          longitude: position!.longitude,
+          ...(category ? { category } : {}),
+        },
+      }),
     enabled: position !== null,
     staleTime: 30_000,
   });
@@ -137,6 +156,60 @@ export function useApplyToQuest() {
       void queryClient.invalidateQueries({ queryKey: ["quests"] });
     },
   });
+}
+
+/**
+ * Publish a quest (E-21).
+ *
+ * The body is the create serializer's contract, nested `location` included, and
+ * the coordinates go out as numbers — the server coerces them to `Decimal` at
+ * six decimal places, so the picker rounds before it gets here.
+ *
+ * No optimistic update: publishing holds escrow, and a quest shown as open
+ * before the ledger agrees would be a quest that cannot pay. Every list is
+ * invalidated on success, because the new quest belongs in the caller's history
+ * and in everyone else's Guild.
+ */
+export function usePublishQuest() {
+  const queryClient = useQueryClient();
+
+  return useMutation({
+    mutationFn: (draft: PublishQuestDraft) =>
+      request<Quest>("/quests/", {
+        method: "POST",
+        body: {
+          title: draft.title,
+          description: draft.description,
+          category: draft.category,
+          location: {
+            latitude: draft.location.latitude,
+            longitude: draft.location.longitude,
+          },
+          payment_amount: draft.paymentAmount,
+          minimum_level: draft.minimumLevel,
+          start_by: draft.startBy,
+          expires_at: draft.expiresAt,
+        },
+      }),
+    onSuccess: () => {
+      void queryClient.invalidateQueries({ queryKey: ["quests"] });
+      void queryClient.invalidateQueries({ queryKey: queryKeys.wallet });
+    },
+  });
+}
+
+/** What the publish form collects, in the shape the screen holds it. */
+export interface PublishQuestDraft {
+  title: string;
+  description: string;
+  category: QuestCategory;
+  location: { latitude: number; longitude: number };
+  /** Whole rupiah. */
+  paymentAmount: number;
+  minimumLevel: number;
+  /** ISO timestamps, as the serializer expects. */
+  startBy: string;
+  expiresAt: string;
 }
 
 /**
@@ -244,6 +317,66 @@ export function useConfirmCompletion(questId: string | undefined) {
       });
       void queryClient.invalidateQueries({ queryKey: ["quests"] });
       invalidateLedger(queryClient);
+    },
+  });
+}
+
+/**
+ * The ratings on one quest (E-38), with the window.
+ *
+ * Read only while the quest is `paid`: before that the server answers an empty
+ * list and a null window, which is a true but useless answer, and after the
+ * window closes the two ratings never change again.
+ */
+export function useQuestRatings(questId: string | undefined) {
+  return useQuery({
+    queryKey: queryKeys.questRatings(questId ?? ""),
+    queryFn: () => request<QuestRatings>(`/quests/${questId}/ratings/`),
+    enabled: Boolean(questId),
+    // Immutable once submitted: one rating per reviewer per quest, no editing.
+    staleTime: 5 * 60_000,
+  });
+}
+
+/** What the rating form sends. The reviewee is never named — the server derives it. */
+export interface RatingSubmission {
+  score: number;
+  review: string;
+}
+
+/**
+ * Rate the counterparty on a paid quest (E-37).
+ *
+ * No optimistic update: the server decides eligibility — ownership, the window,
+ * one rating per reviewer — and it also moves the reviewee's Trust Score, which
+ * the caller cannot compute. A locally inserted rating would be a claim about
+ * money-adjacent reputation that the server has not made.
+ *
+ * The invalidation set is the point: the ratings list (so the form becomes the
+ * read-only state), the quest (its detail is what the sheet renders), the whole
+ * `["quests"]` prefix (history on both sides), `gamification` (the caller's own
+ * trust components are unchanged, but the reviewee's are not and the profile is
+ * shared code), and `me` (the trust_score column is written back server-side).
+ */
+export function useSubmitRating(questId: string | undefined) {
+  const queryClient = useQueryClient();
+
+  return useMutation({
+    mutationFn: ({ score, review }: RatingSubmission) =>
+      request<SubmitRatingResult>(`/quests/${questId}/rating/`, {
+        method: "POST",
+        body: { score, review },
+      }),
+    onSuccess: () => {
+      void queryClient.invalidateQueries({
+        queryKey: queryKeys.questRatings(questId ?? ""),
+      });
+      void queryClient.invalidateQueries({
+        queryKey: queryKeys.quest(questId ?? ""),
+      });
+      void queryClient.invalidateQueries({ queryKey: ["quests"] });
+      void queryClient.invalidateQueries({ queryKey: queryKeys.gamification });
+      void queryClient.invalidateQueries({ queryKey: queryKeys.me });
     },
   });
 }

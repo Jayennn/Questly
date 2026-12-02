@@ -66,7 +66,10 @@ The versions below are what `package.json` and `bun.lock` currently resolve. Tre
 | Native sheet | `@expo/ui` ~58.0.27 (`@expo/ui/community/bottom-sheet`) |
 | Forms | `react-hook-form` ^7.91 — used on `src/app/login.tsx` only |
 | Secure storage | `expo-secure-store` (tokens) |
-| Location | `expo-location` (Guild list) |
+| Location | `expo-location` ~58.0.20 (Guild radius, map recenter, pin picker) |
+| Maps (native) | `react-native-maps` 1.29.11 — iOS/Android only, never imported on web |
+| Maps (web) | `leaflet` 1.9.4 + `@types/leaflet`, over OpenStreetMap raster tiles — no API key |
+| Routing (ETA) | OSRM public demo server (`router.project-osrm.org`), no key, straight-line fallback |
 | Media | `expo-image`, `expo-image-picker` (e-KTP capture) |
 
 Two things this project does **not** have, despite being common in Expo templates:
@@ -94,17 +97,29 @@ mobile/
 │   │   │   ├── history.tsx         # Quest history (quests the caller published)
 │   │   │   └── profile.tsx         # Identity, standing, achievements, navigation
 │   │   ├── quest/[id].tsx          # Quest detail, presented as a transparent modal
+│   │   ├── quest/[id]/route.tsx    # Full-screen in-app map + route for one quest
+│   │   ├── publish.tsx             # Publish a quest, with the map pin picker
 │   │   ├── welcome.tsx             # Signed-out landing
 │   │   ├── login.tsx               # Sign in (react-hook-form)
 │   │   ├── top-up.tsx              # QRIS top-up
 │   │   ├── withdraw.tsx            # Withdrawal, bank accounts
 │   │   ├── verification.tsx        # e-KTP verification wizard
-│   │   └── statement.tsx           # Wallet statement (ledger postings), pushed from Profile
+│   │   ├── statement.tsx           # Wallet statement (ledger postings), pushed from Profile
+│   │   └── notifications.tsx       # The inbox: All/Unread, mark-all, deep links
 │   │
 │   ├── components/                 # Shared UI
 │   │   ├── ui/                     # button, input, collapsible
 │   │   ├── themed-text.tsx, themed-view.tsx
 │   │   ├── animated-icon.tsx, animated-icon.web.tsx, animated-icon.module.css
+│   │   ├── map/                    # In-app maps — platform-split, see §2.1
+│   │   │   ├── types.ts            # QuestMapProps/MapMarker/MapCircle, shared by both renderers
+│   │   │   ├── quest-map.native.tsx # react-native-maps (iOS/Android)
+│   │   │   ├── quest-map.tsx       # Leaflet + OSM raster tiles (web), plus quest-map.css
+│   │   │   ├── quest-discovery-map.tsx # Guild pins, fuzzy rings, preview card, recenter
+│   │   │   ├── location-picker-map.tsx # Pin picker for the publish form
+│   │   │   ├── quest-mini-map.tsx  # Read-only preview in the quest sheet
+│   │   │   └── quest-route-view.tsx # Full-screen map, route polyline, distance/ETA
+│   │   ├── notification-bell.tsx   # Bell + live unread badge (Home and Explore headers)
 │   │   ├── quest-card.tsx          # Domain components — see the note below
 │   │   ├── quest-detail-sheet.tsx
 │   │   ├── quest-evidence.tsx      # Completion photos: upload, listing, complete, confirm
@@ -129,6 +144,7 @@ mobile/
 │   │   │   ├── keys.ts             # The one queryKeys registry
 │   │   │   ├── account.ts          # useMe, useUpdateProfile
 │   │   │   ├── quests.ts           # the Guild, one quest, apply, evidence, confirm, rate
+│   │   │   ├── notifications.ts    # inbox pages, the badge poll, mark read / mark all
 │   │   │   ├── ledger.ts           # balance, statement, invalidateLedger
 │   │   │   ├── topups.ts           # create, poll, simulate
 │   │   │   ├── withdrawals.ts      # destinations, request, poll, simulate
@@ -140,7 +156,9 @@ mobile/
 │   │   ├── errorMessages.ts        # Backend error code -> Indonesian sentence
 │   │   ├── session.ts              # Token persistence (expo-secure-store)
 │   │   ├── session-provider.tsx    # SessionProvider / useSession
-│   │   └── location.ts             # Foreground position, with a fallback
+│   │   ├── location.ts             # Foreground position, with a fallback (Guild radius)
+│   │   ├── use-location.ts         # Foreground position as a hook; reports null, never a guess
+│   │   └── map.ts                  # Pure geo/privacy/routing helpers (tested)
 │   │
 │   └── global.css                  # Web font variables
 │
@@ -153,6 +171,41 @@ mobile/
 ├── tsconfig.json                   # extends expo/tsconfig.base, strict, @/* paths
 └── package.json
 ```
+
+### 2.1 The map platform split
+
+`src/components/map/` is the one place where a platform split is mandatory rather than
+stylistic. `react-native-maps` pulls native modules (`codegenNativeCommands`, `AirMap`) that
+do not exist in a browser, so importing it unconditionally breaks Metro's web bundle.
+
+| File | Bundled on | Renders with |
+|---|---|---|
+| `quest-map.native.tsx` | iOS, Android | `react-native-maps` (`MapView`, `Marker`, `Circle`, `Polyline`) |
+| `quest-map.tsx` | web | `leaflet` over `tile.openstreetmap.org` |
+
+Rules that keep the pair honest:
+
+- Both are written against `types.ts` (`QuestMapProps`). A prop added there must be honoured
+  by both, or the map behaves differently per platform — which is the bug this split is
+  meant to prevent.
+- **Leaflet is imported inside an effect, not at module scope.** It touches `window` at
+  import time and `app.json` sets `web.output: "server"`, so a static import breaks the
+  server render. This is the documented exception to "use static imports".
+- Leaflet's CSS (`leaflet/dist/leaflet.css`) and the pin chrome (`quest-map.css`) are
+  imported by `quest-map.tsx`; nothing outside the map uses those classes.
+- Every component above the renderer (`quest-discovery-map`, `location-picker-map`,
+  `quest-mini-map`, `quest-route-view`) imports `./quest-map` and stays platform-agnostic.
+
+**No API key is required.** iOS uses Apple Maps through `PROVIDER_DEFAULT`; web uses OSM
+tiles. Android's `react-native-maps` renderer is Google Maps and *does* need a key to show
+tiles in a real build — the app is fully usable on web and iOS without one.
+
+**Privacy is read from the payload, never recomputed.** `questMapTarget()` in
+`src/lib/map.ts` turns `QuestLocation` into either an exact point (server sent
+`precision: "precise"`) or a centre plus radius (server sent `"fuzzy"`). Do not branch on
+`my_role` to decide what to draw: the server is the authority, and a client that guessed
+could draw a coordinate the server withheld. The route polyline is drawn only for the exact
+case, because there is no address to route to otherwise.
 
 `types/globals.d.ts` exists because `expo-env.d.ts` — the file `expo start` generates and
 `.gitignore` excludes — is the only other thing that pulls `expo/types` into the program. A
@@ -226,7 +279,10 @@ One module per concern, all imported through `@/lib/*`:
 | `errorMessages.ts` | Backend error code → user-facing sentence |
 | `session.ts` | Token persistence |
 | `session-provider.tsx` | `SessionProvider` / `useSession` |
-| `location.ts` | Foreground position with a fallback |
+| `location.ts` | Foreground position with a fallback, for the Guild radius |
+| `use-location.ts` | The same fix as a hook, reporting `null` instead of a guess — for the maps |
+| `map.ts` | Pure geo helpers: validation, regions, privacy gating, OSRM parsing, external links |
+| `notifications.ts` | Badge label, the type→label/icon/tone map, payload→deep link, relative age |
 | `verification.ts` | NIK/birth-date masking and parsing, and the status label the wizard renders |
 
 **Where a type goes.** There are two homes, and which one depends on the direction of the data:
@@ -449,10 +505,26 @@ bunx expo lint
 
 What is covered, and what is not:
 
-- **Covered:** pure logic in `src/lib` — `format.ts` and `verification.ts` today.
+- **Covered:** pure logic in `src/lib` — `format.ts`, `verification.ts`, `completion.ts`,
+  `evidence.ts`, `ratings.ts`, `map.ts` and `notifications.ts` today. `map.test.ts` covers the parts of the
+  map that must not differ per platform: coordinate validation (including null island),
+  region framing, the precise-vs-fuzzy decision read from the payload, OSRM GeoJSON
+  parsing (the `[lng, lat]` flip), the straight-line fallback, and the external-maps URL.
   These are where a wrong answer is silent: a date rendered one day off, a
   `DD/MM/YYYY` accepted that is not a day, a rupiah amount grouped by the wrong
   locale.
+`notifications.test.ts` covers the inbox's decisions: the badge label (`0` hidden,
+`99+` past two digits), the total type→label map, the payload→deep-link resolution
+(including a payload with no usable id), the summary lines for every type, and the
+relative age with a pinned clock.
+
+**The inbox has no preference toggle, deliberately.** `E-47`…`E-51` define device
+registration, not a per-type opt-out, and a switch with no endpoint behind it would
+be a control that lies. The only setting the contract defines is which devices
+receive a push, and this client cannot mint an Expo token without
+`expo-notifications` and a development build — so the inbox is the surface, and the
+bell polls it.
+
 - **Not covered:** components and screens. There is no renderer
   (`@testing-library/react-native`) installed, and adding one to test a screen
   whose behaviour is mostly "call the API and show what came back" would buy a

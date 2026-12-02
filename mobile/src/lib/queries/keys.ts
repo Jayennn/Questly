@@ -30,8 +30,17 @@ export const queryKeys = {
   // and a fresh signed URL per read, and re-reading the quest to refresh a photo
   // would re-fetch the quest too.
   evidence: (questId: string) => ["quests", "evidence", questId] as const,
-  guild: (latitude: number, longitude: number) =>
-    ["quests", "guild", latitude, longitude] as const,
+  // The two directions of a paid quest's ratings, with the window. Its own key
+  // because submitting a rating invalidates it without re-reading the quest.
+  questRatings: (questId: string) => ["quests", "ratings", questId] as const,
+  guild: (latitude: number, longitude: number, category: string | null) =>
+    ["quests", "guild", latitude, longitude, category ?? "all"] as const,
+  // The inbox and the badge. Two keys rather than one: the list is paged and
+  // only refetched on demand, the badge is a one-row poll, and invalidating one
+  // must not force the other to re-read a page it already has.
+  notificationList: (unreadOnly: boolean) =>
+    ["notifications", "list", unreadOnly ? "unread" : "all"] as const,
+  notificationBadge: ["notifications", "badge"] as const,
   gamification: ["gamification", "me"] as const,
   verification: ["users", "me", "verification"] as const,
 };

@@ -68,6 +68,16 @@ const MESSAGES: Record<string, string> = {
   EVIDENCE_REQUIRED:
     "Unggah minimal satu foto hasil kerja sebelum menandai selesai.",
 
+  // Ratings (E-37). The three refusals the quest sheet can receive: a bad score
+  // or an overlong review, a second submission, and a window that ran out.
+  RATING_INVALID:
+    "Penilaian tidak valid. Pilih 1–5 bintang, ulasan maksimal 500 karakter.",
+  RATING_ALREADY_EXISTS: "Kamu sudah menilai misi ini. Penilaian tidak bisa diubah.",
+  RATING_WINDOW_CLOSED: "Waktu penilaian misi ini sudah berakhir.",
+  QUEST_NOT_RATEABLE: "Misi ini belum bisa dinilai. Penilaian dibuka setelah pembayaran.",
+  QUEST_NO_ASSIGNED_ADVENTURER:
+    "Misi ini tidak punya pelaksana untuk dinilai.",
+
   // Money
   INSUFFICIENT_BALANCE: "Saldo kamu tidak mencukupi.",
   AMOUNT_INVALID: "Nominal tidak valid.",
@@ -103,6 +113,12 @@ const MESSAGES: Record<string, string> = {
   PERMISSION_DENIED: "Kamu tidak punya akses ke ini.",
   RESOURCE_NOT_FOUND: "Yang kamu cari tidak ditemukan.",
   RATE_LIMITED: "Terlalu banyak percobaan. Tunggu sebentar.",
+
+  // Cursor listings (E-47). A cursor is opaque to the client, so neither of
+  // these is something a user can fix — but they mean different things: one says
+  // start the list again, the other that this cursor belongs to another view.
+  INVALID_CURSOR: "Daftar ini sudah kedaluwarsa. Muat ulang untuk melihat yang terbaru.",
+  CURSOR_FILTER_MISMATCH: "Daftar ini milik tampilan lain. Muat ulang dulu.",
   INTERNAL_ERROR: "Terjadi kesalahan di server. Coba lagi.",
 };
 

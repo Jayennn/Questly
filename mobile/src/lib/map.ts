@@ -1,0 +1,457 @@
+import type { Quest, QuestLocation } from "@/lib/types";
+
+/**
+ * Geospatial, privacy and routing helpers for the in-app maps.
+ *
+ * Everything here is pure: no React, no native module, no network at import
+ * time. That is deliberate — the map components differ per platform (native
+ * maps on a device, OpenStreetMap raster tiles on web) but the *decisions* they
+ * make must not, so the rules live in one tested module and both
+ * implementations render from it.
+ *
+ * The privacy rule is the important one. The server decides whether a viewer
+ * sees the exact point or a fuzzy area, and this module only *reads* that
+ * decision from the payload — it never recomputes it from `my_role`, because a
+ * client that guessed would be a client that could leak a coordinate the
+ * server withheld.
+ */
+
+export interface LatLng {
+  latitude: number;
+  longitude: number;
+}
+
+export interface MapRegion extends LatLng {
+  latitudeDelta: number;
+  longitudeDelta: number;
+}
+
+/**
+ * Campus reference — the same point the seed data and the API tests use.
+ *
+ * Used when there is no GPS fix and no pins: a map with no centre is a blank
+ * screen, and a blank screen looks like a broken app rather than a missing
+ * permission.
+ */
+export const FALLBACK_CENTER: LatLng = {
+  latitude: -7.771234,
+  longitude: 110.37789,
+};
+
+/** Tile size every raster map service uses, in CSS pixels. */
+export const TILE_SIZE = 256;
+
+/**
+ * The smallest span a region may have, in degrees.
+ *
+ * A single point produces a zero-size box, and a zero-size box is a map zoomed
+ * to infinity — or, on some renderers, a crash. Roughly 900 m across.
+ */
+const MIN_DELTA = 0.008;
+
+/** Default span when nothing is known: about 2.2 km, the Guild's radius. */
+const DEFAULT_DELTA = 0.02;
+
+/**
+ * Whether a pair of numbers can be drawn on a map.
+ *
+ * Rejects the three ways a coordinate arrives broken: `NaN` from a failed
+ * `Number()` parse, a value outside the legal range, and `(0, 0)` — which is
+ * the null island, what a geolocation API returns when it has no fix and what
+ * an uninitialised form field holds. Drawing any of them puts a pin in the
+ * Atlantic.
+ */
+export function isValidCoordinate(
+  latitude: unknown,
+  longitude: unknown,
+): boolean {
+  if (typeof latitude !== "number" || typeof longitude !== "number") {
+    return false;
+  }
+  if (!Number.isFinite(latitude) || !Number.isFinite(longitude)) {
+    return false;
+  }
+  if (latitude < -90 || latitude > 90 || longitude < -180 || longitude > 180) {
+    return false;
+  }
+  // Null island. No quest is published there and no phone reports it as a fix.
+  return !(latitude === 0 && longitude === 0);
+}
+
+/** A parsed point, or `null` when the pair is not drawable. */
+export function toLatLng(latitude: unknown, longitude: unknown): LatLng | null {
+  const lat = typeof latitude === "string" ? Number(latitude) : latitude;
+  const lng = typeof longitude === "string" ? Number(longitude) : longitude;
+  if (!isValidCoordinate(lat, lng)) {
+    return null;
+  }
+  return { latitude: lat as number, longitude: lng as number };
+}
+
+/**
+ * The map target for one quest, as the server authorized it.
+ *
+ * `precise` yields the exact destination — the pin and the route. `fuzzy`
+ * yields the published centre and the stated uncertainty, which is all an
+ * unaccepted viewer is entitled to. Returns `null` when the payload carries no
+ * drawable point, so the caller renders nothing rather than a pin at `0,0`.
+ */
+export type QuestMapTarget =
+  | { mode: "exact"; point: LatLng; label: string | null }
+  | { mode: "area"; center: LatLng; radiusM: number; label: string | null };
+
+export function questMapTarget(
+  quest: Pick<Quest, "location"> | QuestLocation,
+): QuestMapTarget | null {
+  const location = "location" in quest ? quest.location : quest;
+
+  if (location.precision === "precise") {
+    const point = toLatLng(location.point.latitude, location.point.longitude);
+    return point === null
+      ? null
+      : { mode: "exact", point, label: location.label };
+  }
+
+  const center = toLatLng(location.center.latitude, location.center.longitude);
+  if (center === null) {
+    return null;
+  }
+  return {
+    mode: "area",
+    center,
+    radiusM: location.radius_m,
+    label: location.label,
+  };
+}
+
+/** Whether this viewer is entitled to the exact point. */
+export function canSeeExactLocation(myRole: Quest["my_role"]): boolean {
+  return myRole === "quest_giver" || myRole === "accepted_adventurer";
+}
+
+/**
+ * A region that frames every point, with room around the edges.
+ *
+ * `padding` is a multiplier on the tighter axis, not a number of pixels: the
+ * caller does not know the viewport here, and a region expressed in degrees is
+ * what every renderer wants.
+ */
+export function computeMapRegion(
+  points: LatLng[],
+  userLocation: LatLng | null = null,
+  fallbackCenter: LatLng = FALLBACK_CENTER,
+  padding = 1.6,
+): MapRegion {
+  const all = [...points, ...(userLocation ? [userLocation] : [])].filter(
+    (point) => isValidCoordinate(point.latitude, point.longitude),
+  );
+
+  if (all.length === 0) {
+    const center = isValidCoordinate(
+      fallbackCenter.latitude,
+      fallbackCenter.longitude,
+    )
+      ? fallbackCenter
+      : FALLBACK_CENTER;
+    return {
+      ...center,
+      latitudeDelta: DEFAULT_DELTA,
+      longitudeDelta: DEFAULT_DELTA,
+    };
+  }
+
+  const latitudes = all.map((point) => point.latitude);
+  const longitudes = all.map((point) => point.longitude);
+  const minLat = Math.min(...latitudes);
+  const maxLat = Math.max(...latitudes);
+  const minLng = Math.min(...longitudes);
+  const maxLng = Math.max(...longitudes);
+
+  const latitudeDelta = Math.max((maxLat - minLat) * padding, MIN_DELTA);
+  const longitudeDelta = Math.max((maxLng - minLng) * padding, MIN_DELTA);
+
+  return {
+    latitude: (minLat + maxLat) / 2,
+    longitude: (minLng + maxLng) / 2,
+    latitudeDelta,
+    longitudeDelta,
+  };
+}
+
+/** Great-circle distance in metres. */
+export function haversineMeters(a: LatLng, b: LatLng): number {
+  const earthRadiusM = 6371008.8;
+  const toRad = (value: number) => (value * Math.PI) / 180;
+
+  const phi1 = toRad(a.latitude);
+  const phi2 = toRad(b.latitude);
+  const deltaPhi = toRad(b.latitude - a.latitude);
+  const deltaLambda = toRad(b.longitude - a.longitude);
+
+  const h =
+    Math.sin(deltaPhi / 2) ** 2 +
+    Math.cos(phi1) * Math.cos(phi2) * Math.sin(deltaLambda / 2) ** 2;
+  return 2 * earthRadiusM * Math.asin(Math.sqrt(h));
+}
+
+/** Web Mercator: latitude/longitude to pixel coordinates at a zoom level. */
+export function projectToWorld(
+  latitude: number,
+  longitude: number,
+  zoom: number,
+): { x: number; y: number } {
+  const scale = TILE_SIZE * 2 ** zoom;
+  const sinLat = Math.sin((latitude * Math.PI) / 180);
+  // Clamped because Mercator diverges at the poles, and a pin at ±90 would
+  // produce an infinite pixel offset rather than an off-screen one.
+  const clamped = Math.max(Math.min(sinLat, 0.9999), -0.9999);
+  return {
+    x: ((longitude + 180) / 360) * scale,
+    y:
+      (0.5 -
+        Math.log((1 + clamped) / (1 - clamped)) / (4 * Math.PI)) *
+      scale,
+  };
+}
+
+/** The inverse of `projectToWorld`. */
+export function unprojectFromWorld(
+  x: number,
+  y: number,
+  zoom: number,
+): LatLng {
+  const scale = TILE_SIZE * 2 ** zoom;
+  const longitude = (x / scale) * 360 - 180;
+  const n = Math.PI - (2 * Math.PI * y) / scale;
+  const latitude = (180 / Math.PI) * Math.atan(Math.sinh(n));
+  return { latitude, longitude };
+}
+
+/**
+ * The integer zoom at which `region` fits inside `width` x `height`.
+ *
+ * Integer because raster tiles only exist at integer zooms; a fractional zoom
+ * would need the tiles scaled, which is what a real map library does and what
+ * this web renderer deliberately does not.
+ */
+export function fitZoomForRegion(
+  region: MapRegion,
+  width: number,
+  height: number,
+): number {
+  if (width <= 0 || height <= 0) {
+    return 14;
+  }
+  const latitudeDelta = Math.max(region.latitudeDelta, MIN_DELTA / 10);
+  const longitudeDelta = Math.max(region.longitudeDelta, MIN_DELTA / 10);
+
+  // Longitude is linear in pixels; latitude is not, so the vertical span is
+  // measured by projecting both edges instead of dividing by 360.
+  const top = projectToWorld(
+    region.latitude + latitudeDelta / 2,
+    region.longitude,
+    0,
+  );
+  const bottom = projectToWorld(
+    region.latitude - latitudeDelta / 2,
+    region.longitude,
+    0,
+  );
+  const worldHeightPerZoom = Math.abs(bottom.y - top.y) || 1e-9;
+  const worldWidthPerZoom = (longitudeDelta / 360) * TILE_SIZE;
+
+  const zoomForHeight = Math.log2(height / worldHeightPerZoom);
+  const zoomForWidth = Math.log2(width / worldWidthPerZoom);
+  const zoom = Math.min(zoomForHeight, zoomForWidth);
+
+  if (!Number.isFinite(zoom)) {
+    return 14;
+  }
+  return Math.max(2, Math.min(18, Math.floor(zoom)));
+}
+
+/** One route between two points, ready to draw. */
+export interface RouteGeometry {
+  coordinates: LatLng[];
+  distanceMeters: number;
+  durationSeconds: number;
+  /** `osrm` when the router answered, `straight` when it did not. */
+  source: "osrm" | "straight";
+}
+
+/** The straight-line fallback: two points, Haversine distance. */
+export function straightLineRoute(from: LatLng, to: LatLng): RouteGeometry {
+  const distanceMeters = haversineMeters(from, to);
+  return {
+    coordinates: [from, to],
+    distanceMeters,
+    // 5 m/s is a conservative urban average; the number is only ever shown as
+    // an estimate next to the word "straight line", never as a promise.
+    durationSeconds: distanceMeters / 5,
+    source: "straight",
+  };
+}
+
+/**
+ * The OSRM public router. Free, no key, and explicitly meant for light use —
+ * which is what a demo needs and what a production deployment would replace
+ * with a keyed provider.
+ */
+export const OSRM_BASE = "https://router.project-osrm.org/route/v1/driving";
+
+export function buildRouteUrl(
+  from: LatLng,
+  to: LatLng,
+  base: string = OSRM_BASE,
+): string {
+  // OSRM takes `lon,lat` in that order — the reverse of every other API here.
+  const path = `${from.longitude},${from.latitude};${to.longitude},${to.latitude}`;
+  return `${base}/${path}?overview=full&geometries=geojson`;
+}
+
+/**
+ * Parse an OSRM response into a drawable route, or `null` if it is unusable.
+ *
+ * GeoJSON coordinates are `[longitude, latitude]`. Reading them as
+ * `[latitude, longitude]` is the classic bug and puts the route in the ocean,
+ * so the flip is done here, once, with a test.
+ */
+export function parseOsrmRoute(payload: unknown): RouteGeometry | null {
+  if (payload === null || typeof payload !== "object") {
+    return null;
+  }
+  const body = payload as {
+    code?: unknown;
+    routes?: {
+      distance?: unknown;
+      duration?: unknown;
+      geometry?: { coordinates?: unknown };
+    }[];
+  };
+  if (body.code !== "Ok" || !Array.isArray(body.routes) || body.routes.length === 0) {
+    return null;
+  }
+
+  const route = body.routes[0];
+  const raw = route?.geometry?.coordinates;
+  if (!Array.isArray(raw) || raw.length < 2) {
+    return null;
+  }
+
+  const coordinates: LatLng[] = [];
+  for (const pair of raw) {
+    if (!Array.isArray(pair) || pair.length < 2) {
+      return null;
+    }
+    const point = toLatLng(pair[1], pair[0]);
+    if (point === null) {
+      return null;
+    }
+    coordinates.push(point);
+  }
+
+  const distance = Number(route?.distance);
+  const duration = Number(route?.duration);
+  if (!Number.isFinite(distance) || !Number.isFinite(duration)) {
+    return null;
+  }
+
+  return {
+    coordinates,
+    distanceMeters: distance,
+    durationSeconds: duration,
+    source: "osrm",
+  };
+}
+
+/**
+ * Ask the router for a route, falling back to a straight line.
+ *
+ * The fallback is not a degradation to be hidden — it is the honest answer when
+ * the router is unreachable, and the caller labels it as such. A map that shows
+ * nothing because a third party is down is worse than a map that shows a
+ * dashed line and says "straight line".
+ */
+export async function fetchRoute(
+  from: LatLng,
+  to: LatLng,
+  options: { timeoutMs?: number; signal?: AbortSignal } = {},
+): Promise<RouteGeometry> {
+  if (
+    !isValidCoordinate(from.latitude, from.longitude) ||
+    !isValidCoordinate(to.latitude, to.longitude)
+  ) {
+    return straightLineRoute(from, to);
+  }
+
+  const timeoutMs = options.timeoutMs ?? 6000;
+  const controller = new AbortController();
+  const timer = setTimeout(() => controller.abort(), timeoutMs);
+  // An outer cancellation (the screen closing) must also stop the request.
+  const onOuterAbort = () => controller.abort();
+  options.signal?.addEventListener("abort", onOuterAbort);
+
+  try {
+    const response = await fetch(buildRouteUrl(from, to), {
+      signal: controller.signal,
+    });
+    if (!response.ok) {
+      return straightLineRoute(from, to);
+    }
+    const parsed = parseOsrmRoute(await response.json());
+    return parsed ?? straightLineRoute(from, to);
+  } catch {
+    return straightLineRoute(from, to);
+  } finally {
+    clearTimeout(timer);
+    options.signal?.removeEventListener("abort", onOuterAbort);
+  }
+}
+
+/**
+ * A universal maps link, for the one thing the in-app map cannot do: spoken
+ * turn-by-turn navigation.
+ *
+ * `google.com/maps/dir/?api=1` is the documented no-key URL form and opens the
+ * installed maps app on both platforms, so there is no per-platform branch and
+ * no API key to configure.
+ */
+export function buildExternalMapsUrl(
+  latitude: number,
+  longitude: number,
+  label?: string,
+): string {
+  const params = new URLSearchParams({
+    api: "1",
+    destination: `${latitude},${longitude}`,
+    travelmode: "driving",
+  });
+  if (label) {
+    params.set("destination_name", label);
+  }
+  return `https://www.google.com/maps/dir/?${params.toString()}`;
+}
+
+/** `1.2 km` / `850 m` — a distance a person reads, not a raw metre count. */
+export function formatDistance(meters: number): string {
+  if (!Number.isFinite(meters) || meters < 0) {
+    return "—";
+  }
+  if (meters < 1000) {
+    return `${Math.round(meters)} m`;
+  }
+  return `${(meters / 1000).toFixed(1)} km`;
+}
+
+/** `12 min` / `1 j 5 m` — rounded up, because "0 min" is never true. */
+export function formatDuration(seconds: number): string {
+  if (!Number.isFinite(seconds) || seconds < 0) {
+    return "—";
+  }
+  const minutes = Math.max(1, Math.round(seconds / 60));
+  if (minutes < 60) {
+    return `${minutes} min`;
+  }
+  const hours = Math.floor(minutes / 60);
+  return `${hours} j ${minutes % 60} m`;
+}

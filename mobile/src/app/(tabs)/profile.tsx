@@ -20,6 +20,7 @@ import {
   formatDate,
 } from "@/lib/format";
 import { useGamification, useMe } from "@/lib/queries";
+import { RATING_SCORES } from "@/lib/ratings";
 import { useSession } from "@/lib/session-provider";
 
 /**
@@ -41,6 +42,11 @@ export default function ProfileScreen() {
   const standing = useGamification();
 
   const user = me.data;
+  // `0.00` is the API's answer for an account nobody has rated; it is not a
+  // score to print. Anything above it is an average of real ratings.
+  const average = standing.data?.trust_score_components?.rating_average;
+  const ratingAverage =
+    average !== undefined && Number(average) > 0 ? average : null;
   const isPending = me.isPending || standing.isPending;
   const error = me.error ?? standing.error;
   const isRefreshing = me.isRefetching || standing.isRefetching;
@@ -109,6 +115,20 @@ export default function ProfileScreen() {
                     Trust {user.trust_score}
                   </Text>
                 </View>
+                {/*
+                  The average of the ratings received (E-38), from the same
+                  recomputation that produces the Trust Score. Hidden at `0.00`:
+                  that is what the API reports for an account nobody has rated,
+                  and "Rating 0.00" would read as a score somebody gave.
+                */}
+                {ratingAverage !== null ? (
+                  <View style={styles.standingRow}>
+                    <Ionicons name="star" size={14} color={colors.warning} />
+                    <Text style={styles.standingText}>
+                      Rating {ratingAverage} dari {RATING_SCORES.length}
+                    </Text>
+                  </View>
+                ) : null}
               </View>
             </View>
 

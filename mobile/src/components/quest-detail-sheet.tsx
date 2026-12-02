@@ -1,10 +1,14 @@
+import { QuestMiniMap } from "@/components/map/quest-mini-map";
 import { QuestEvidenceSection } from "@/components/quest-evidence";
+import { QuestRatingSection } from "@/components/quest-rating";
 import { Fonts, colors } from "@/constants/theme";
 import { describeError } from "@/lib/api";
 import { footerAction } from "@/lib/completion";
 import { formatLocation, formatRupiah, formatSchedule } from "@/lib/format";
+import { questMapTarget } from "@/lib/map";
 import { useApplyToQuest, useQuest } from "@/lib/queries";
 import { Ionicons } from "@expo/vector-icons";
+import { router } from "expo-router";
 import {
   default as BottomSheet,
   BottomSheetScrollView,
@@ -153,6 +157,20 @@ export function QuestDetailSheet({ questId, onClose }: QuestDetailSheetProps) {
 
               <View style={styles.locationBlock}>
                 <Text style={styles.sectionLabel}>Location</Text>
+
+                {/*
+                  The preview is read-only; the full-screen route view is where
+                  panning and the route line live. Rendered only when the payload
+                  carries a drawable point, which is the same condition the map
+                  itself checks.
+                */}
+                {questMapTarget(quest) ? (
+                  <QuestMiniMap
+                    quest={quest}
+                    onOpen={() => router.push(`/quest/${quest.id}/route`)}
+                  />
+                ) : null}
+
                 <View style={styles.locationTile}>
                   <Ionicons name="location" size={20} color={colors.primary} />
                   <Text style={styles.locationText}>
@@ -172,6 +190,14 @@ export function QuestDetailSheet({ questId, onClose }: QuestDetailSheetProps) {
               quest.status === "paid" ? (
                 <QuestEvidenceSection quest={quest} />
               ) : null}
+
+              {/*
+                The loop closes here (E-37/E-38): on a paid quest each
+                participant rates the other, once, inside the window. The
+                component renders nothing for a quest that is not paid or for a
+                viewer who is neither of the two people.
+              */}
+              <QuestRatingSection quest={quest} />
             </BottomSheetScrollView>
 
             <View

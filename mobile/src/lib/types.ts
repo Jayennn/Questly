@@ -189,6 +189,67 @@ export interface ConfirmCompletionResult {
   };
 }
 
+/**
+ * One rating on a quest (E-37/E-38).
+ *
+ * The reviewer is a name and an id and nothing else: a rating is visible to the
+ * two participants, and a profile's contact details are not part of that.
+ */
+export interface QuestRating {
+  id: string;
+  reviewer: { id: string; username: string };
+  /** 1–5. The server refuses anything else, including a numeric string. */
+  score: number;
+  /** Empty when the reviewer wrote nothing; never null. */
+  review: string;
+  created_at: string;
+}
+
+/**
+ * `GET quests/{id}/ratings/` — the two directions at most, plus the window.
+ *
+ * `window` is null on a quest that is not `paid`: nothing can have been rated
+ * before payment, and the read answers an empty list rather than refusing.
+ * `my_rating_submitted` is the server's own answer to "may I still rate", which
+ * is why the screen gates on it rather than on its own copy of the list.
+ */
+export interface QuestRatings {
+  results: QuestRating[];
+  window: {
+    opens_at: string;
+    closes_at: string;
+    is_open: boolean;
+    my_rating_submitted: boolean;
+  } | null;
+  bounded: boolean;
+  max_items: number;
+}
+
+/**
+ * `POST quests/{id}/rating/` — E-37.
+ *
+ * The reviewee is implied by who is calling, so the response names them along
+ * with the Trust Score before and after: the change is the point, and a client
+ * that only showed the new number would make it look like it had always been
+ * there.
+ */
+export interface SubmitRatingResult {
+  rating: {
+    id: string;
+    score: number;
+    review: string;
+    created_at: string;
+  };
+  reviewee: {
+    id: string;
+    trust_score_before: string;
+    trust_score_after: string;
+    rating_average: string;
+    completion_rate: string;
+  };
+  window: { closes_at: string; rating_submitted: boolean };
+}
+
 /** A local pick, before it is uploaded. Mirrors the KTP document shape. */
 export interface EvidenceDraft {
   uri: string;
@@ -324,6 +385,17 @@ export interface Gamification {
   level: number;
   /** Two decimals, as a string, like every other score the API prints. */
   trust_score: string;
+  /**
+   * The components behind `trust_score`, recomputed by the server on every read.
+   * `rating_average` is `0.00` until the account has been rated at least once —
+   * a real value, not a missing one, which is why the profile hides the line at
+   * zero rather than printing a score nobody gave.
+   */
+  trust_score_components?: {
+    rating_average: string;
+    rating_percentage: string;
+    completion_rate: string;
+  };
   /** Quests that reached `paid`: the only thing that awards XP. */
   completed_quests: number;
   /**
@@ -435,4 +507,65 @@ export interface StatementPage {
   page: number;
   page_size: number;
   results: StatementRow[];
+}
+
+/**
+ * One notification, from `GET /notifications/` (E-47).
+ *
+ * `payload` is a small object of identifiers and display strings — never a KTP
+ * reference, a coordinate, or a chat body. The client uses `type` to choose a
+ * deep link and `payload` to fill it, so an unknown key is safe to ignore and an
+ * unknown `type` is safe to render without a link.
+ */
+export interface NotificationItem {
+  id: string;
+  /** Monotonic per table; the polling watermark a client keeps. */
+  seq: number;
+  type: NotificationType;
+  payload: Record<string, string | number | boolean | null>;
+  read_at: string | null;
+  created_at: string;
+}
+
+/** Every value the contract's `notification_type` enum fixes (§3.12). */
+export type NotificationType =
+  | "new_application"
+  | "application_approved"
+  | "application_rejected"
+  | "assignment_timed_out"
+  | "quest_cancelled"
+  | "quest_reopened"
+  | "quest_expired"
+  | "evidence_uploaded"
+  | "funds_released"
+  | "new_rating"
+  | "verification_approved"
+  | "verification_rejected"
+  | "withdrawal_settled"
+  | "withdrawal_failed"
+  | "sanction_lifted"
+  | "new_message"
+  | "message_removed";
+
+/**
+ * One page of the inbox.
+ *
+ * `unread_count` is the badge and is independent of the filters; `latest_seq`
+ * is the inbox's maximum, so a client that has rendered up to it has missed
+ * nothing whatever filter it was reading.
+ */
+export interface NotificationPage {
+  results: NotificationItem[];
+  next_cursor: string | null;
+  has_more: boolean;
+  latest_seq: number;
+  unread_count: number;
+}
+
+/** One registered push device (E-50). */
+export interface PushDevice {
+  id: string;
+  expo_push_token: string;
+  platform: "android" | "ios";
+  last_seen_at: string;
 }
