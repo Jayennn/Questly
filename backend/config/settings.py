@@ -94,6 +94,7 @@ INSTALLED_APPS = [
     "apps.ratings",
     "apps.audit",
     "apps.moderation",
+    "apps.notifications",
     # The project's own settings package is an app for one reason: it holds the
     # cache table's model, and a table created by a migration is a table every
     # environment gets. It has no views, no urls and no admin registrations.
@@ -323,15 +324,32 @@ LOGGING = {
 
 STATIC_URL = "static/"
 
+# Where `collectstatic` writes. A deployment serves this directory (or the
+# object storage behind it) for the Django admin, which is the only thing in this
+# project with static assets: the API serves JSON, and the admin console in
+# `admin/` is a separate Vite build with its own output. Set explicitly so the
+# command has a destination rather than Django's unset default.
+STATIC_ROOT = os.environ.get("DJANGO_STATIC_ROOT", str(BASE_DIR / "staticfiles"))
+
 DEFAULT_AUTO_FIELD = "django.db.models.BigAutoField"
 
 
 # Email
 # https://docs.djangoproject.com/en/6.1/topics/email/#topic-email-configuration
 
+# The console backend prints a message to stdout, which is what a developer
+# wants and what a deployment must not have: `check --deploy` reports it as
+# `mail.E001`, because nothing is actually delivered. The backend is therefore a
+# variable rather than a constant, defaulting to the local one.
+#
+# The name is `DJANGO_EMAIL_BACKEND`, not `EMAIL_BACKEND`: Django 6 refuses to
+# start when the deprecated `EMAIL_BACKEND` is set beside `MAILERS`, so the value
+# is read here and handed to the `MAILERS` entry that replaced it.
 MAILERS = {
     "default": {
-        "BACKEND": "django.core.mail.backends.console.EmailBackend",
+        "BACKEND": os.environ.get(
+            "DJANGO_EMAIL_BACKEND", "django.core.mail.backends.console.EmailBackend"
+        ),
     },
 }
 
@@ -433,6 +451,10 @@ REST_FRAMEWORK = {
         # the useful count anyway — and the scope exists so a loop cannot fill the
         # bucket.
         "evidence": _throttle_rate("EVIDENCE", "60/hour"),
+        # E-50/E-51: device registration writes a row and is reachable by any
+        # signed-in account. A real client registers once per launch, so a
+        # generous ceiling is still far above ordinary use.
+        "device": _throttle_rate("DEVICE", "60/hour"),
     },
 }
 
@@ -493,6 +515,23 @@ def _flag(name: str, default: bool) -> bool:
     raise ImproperlyConfigured(
         f"{name}={raw!r} is not a boolean. Use 'true' or 'false'."
     )
+
+
+def _non_negative_int(name: str, default: int) -> int:
+    """A whole number of at least 0 from the environment.
+
+    Separate from `_positive_int` because 0 is a meaningful value here: it is how
+    Django spells "this protection is off", which is the default a local run
+    needs and a deployment overrides.
+    """
+    raw = os.environ.get(name, str(default))
+    try:
+        value = int(raw)
+    except ValueError as exc:
+        raise ImproperlyConfigured(f"{name}={raw!r} is not a whole number.") from exc
+    if value < 0:
+        raise ImproperlyConfigured(f"{name} must not be negative, not {value}.")
+    return value
 
 
 def _positive_int(name: str, default: int) -> int:
@@ -657,6 +696,23 @@ EVIDENCE_MODERATOR = os.environ.get(
     "EVIDENCE_MODERATOR", "apps.quests.services.moderation.LocalModerator"
 )
 
+# Push delivery (E-47 to E-51).
+#
+# The notification row is the durable record; the push is an optimisation on top
+# of it (API-CONTRACT §16.2). This build ships a dispatcher that makes no network
+# call, because there is no Expo credential to make one with and a test must not
+# dial out. A deployment that has credentials sets this to its own
+# `PushDispatcher` implementation and nothing else changes — the same seam
+# `EVIDENCE_MODERATOR` uses.
+PUSH_DISPATCHER = os.environ.get(
+    "PUSH_DISPATCHER", "apps.notifications.services.push.LocalDispatcher"
+)
+
+# Cursor listings (API-CONTRACT §3.7, rule 4). A cursor older than this is
+# refused rather than honoured: paging from a position whose rows may have been
+# deleted is how a client skips a row without ever seeing it.
+CURSOR_TTL_HOURS = _positive_int("CURSOR_TTL_HOURS", 24)
+
 REVIEW_CLAIM_TTL_MINUTES = _positive_int("REVIEW_CLAIM_TTL_MINUTES", 30)
 PENDING_MAX_AGE_HOURS = _positive_int("PENDING_MAX_AGE_HOURS", 168)
 KTP_RETENTION_YEARS = _positive_int("KTP_RETENTION_YEARS", 5)
@@ -727,3 +783,45 @@ SIMPLE_JWT = {
     "USER_ID_FIELD": "id",
     "USER_ID_CLAIM": "user_id",
 }
+
+# Deployment hardening
+#
+# Every switch below is off unless the deployment turns it on, so a local run
+# over plain HTTP needs no configuration at all: `http://127.0.0.1:8000` keeps
+# working with `DEBUG=true`, and the mobile web build keeps reaching it.
+#
+# `manage.py check --deploy` is the checklist this block answers; the variables
+# are named in `deploy/README.md` and `.env.example`. Setting them in a local
+# `.env` would break development — a secure-only cookie is never sent over
+# `http://`, and `SECURE_SSL_REDIRECT` turns the dev server into a redirect loop.
+
+# The deployment terminates TLS at a proxy and forwards the scheme. Without this
+# Django sees every request as plain HTTP, so `request.is_secure()` is false
+# behind a real HTTPS deployment — which makes `SECURE_SSL_REDIRECT` redirect
+# forever and a secure cookie never set. Only enabled when a trusted proxy really
+# sets the header: a client can send `X-Forwarded-Proto` itself otherwise.
+if _flag("DJANGO_BEHIND_TLS_PROXY", False):
+    SECURE_PROXY_SSL_HEADER = ("HTTP_X_FORWARDED_PROTO", "https")
+
+SECURE_SSL_REDIRECT = _flag("DJANGO_SECURE_SSL_REDIRECT", False)
+
+# Secure-only cookies. The app authenticates with a bearer token rather than a
+# cookie, so these guard the Django admin and the CSRF token rather than the API
+# session — still worth setting, and still off locally where the scheme is http.
+SESSION_COOKIE_SECURE = _flag("DJANGO_SECURE_COOKIES", False)
+CSRF_COOKIE_SECURE = SESSION_COOKIE_SECURE
+
+# HSTS. 0 is Django's "do not send the header", which is the only correct value
+# for a host that is not HTTPS-only: a browser that caches the header against a
+# plain-HTTP development host cannot be told to forget it.
+SECURE_HSTS_SECONDS = _non_negative_int("DJANGO_SECURE_HSTS_SECONDS", 0)
+SECURE_HSTS_INCLUDE_SUBDOMAINS = _flag("DJANGO_SECURE_HSTS_INCLUDE_SUBDOMAINS", False)
+SECURE_HSTS_PRELOAD = _flag("DJANGO_SECURE_HSTS_PRELOAD", False)
+
+# How long a database connection is reused between requests. 0 closes it every
+# time, which is right for tests and development; a deployment behind a pooler
+# sets this to the pooler's own idle timeout at most.
+CONN_MAX_AGE = _non_negative_int("DJANGO_CONN_MAX_AGE", 0)
+
+# Referrer policy and content-type sniffing are Django defaults (same-origin,
+# nosniff) and are left alone rather than restated.

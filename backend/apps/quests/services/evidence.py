@@ -50,6 +50,8 @@ from PIL import Image, UnidentifiedImageError
 
 from apps.audit import services as audit
 from apps.audit.models import AuditAction
+from apps.notifications.enums import NotificationType
+from apps.notifications.services import notify
 from apps.quests.enums import ApplicationStatus, QuestStatus
 from apps.quests.models import Quest, QuestApplication
 from apps.quests.models.evidence import EvidenceModeration, QuestEvidence
@@ -326,6 +328,19 @@ def add_evidence(adventurer: User, quest_id: uuid.UUID, raw_file: Any) -> QuestE
                 "byte_size": evidence.byte_size,
             },
         )
+
+        # FR-037 / story 71, and the contract's matrix says "E-34 approved": a
+        # flagged item is still visible to both participants in the evidence
+        # list, but it is not announced as proof the work is done.
+        if evidence.moderation_status == EvidenceModeration.APPROVED:
+            notify(
+                recipient=quest.quest_giver,
+                type=NotificationType.EVIDENCE_UPLOADED,
+                payload={
+                    "quest_id": quest.id,
+                    "evidence_id": evidence.id,
+                },
+            )
 
         return evidence
 

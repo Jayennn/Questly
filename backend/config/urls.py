@@ -32,21 +32,21 @@ saying so is one `path()` line.
 """
 
 from django.contrib import admin
-from django.http import JsonResponse
 from django.urls import include, path
+
+from config.health import liveness, readiness
 
 # Stated once. Every router below is mounted beneath it.
 API_VERSION = "v1"
 API_PREFIX = f"api/{API_VERSION}/"
 
 
-def health(_request: object) -> JsonResponse:
-    return JsonResponse({"status": "ok"})
-
-
 urlpatterns = [
     path("admin/", admin.site.urls),
-    path(f"{API_PREFIX}health/", health, name="health"),
+    # Liveness: the process is up, no dependency touched.
+    path(f"{API_PREFIX}health/", liveness, name="health"),
+    # Readiness: PostgreSQL and the shared cache both answer, or `503`.
+    path(f"{API_PREFIX}health/ready/", readiness, name="health-ready"),
     path(API_PREFIX, include("apps.users.urls")),
     path(API_PREFIX, include("apps.quests.urls")),
     path(API_PREFIX, include("apps.wallet.urls")),
@@ -54,4 +54,5 @@ urlpatterns = [
     path(API_PREFIX, include("apps.ratings.urls")),
     path(API_PREFIX, include("apps.audit.urls")),
     path(API_PREFIX, include("apps.moderation.urls")),
+    path(API_PREFIX, include("apps.notifications.urls")),
 ]

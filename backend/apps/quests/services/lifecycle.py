@@ -22,6 +22,8 @@ from django.utils import timezone
 
 from apps.audit import services as audit
 from apps.audit.models import AuditAction
+from apps.notifications.enums import NotificationType
+from apps.notifications.services import notify, notify_many
 from apps.quests.enums import ApplicationStatus, QuestStatus
 from apps.quests.models import Quest, QuestApplication
 from apps.quests.policy import auto_release_enabled, auto_release_window
@@ -203,6 +205,18 @@ def _release_and_pay(quest: Quest) -> LifecycleResult:
 
     state = record_quest_paid(quest, application.adventurer)
 
+    # FR-037 / story 72. The Adventurer is told the money moved, with the split
+    # they can check against their statement.
+    notify(
+        recipient=application.adventurer,
+        type=NotificationType.FUNDS_RELEASED,
+        payload={
+            "quest_id": quest.id,
+            "amount": int(release.net + release.commission),
+            "adventurer_net": int(release.net),
+        },
+    )
+
     return LifecycleResult(quest=quest, payout=release, gamification=state)
 
 
@@ -266,6 +280,11 @@ def cancel_quest(
             )
 
         now = timezone.now()
+        closed_rows = list(
+            QuestApplication.objects.filter(
+                quest=quest, status=ApplicationStatus.APPLIED
+            ).select_related("adventurer")
+        )
         closed = QuestApplication.objects.filter(
             quest=quest, status=ApplicationStatus.APPLIED
         ).update(status=ApplicationStatus.CANCELLED_BY_GIVER, decided_at=now)
@@ -284,6 +303,19 @@ def cancel_quest(
                 "cancellation_reason",
                 "updated_at",
             ]
+        )
+
+        # The applicants are told the quest was cancelled, not that they were
+        # rejected: the two outcomes mean different things (§3.12), and
+        # `cancelled_by` is what lets the client say which happened.
+        notify_many(
+            recipients=[row.adventurer for row in closed_rows],
+            type=NotificationType.QUEST_CANCELLED,
+            payload={
+                "quest_id": quest.id,
+                "quest_title": quest.title,
+                "cancelled_by": "quest_giver",
+            },
         )
 
         return LifecycleResult(quest=quest, closed_applications=closed)
@@ -447,6 +479,17 @@ def withdraw_assignment(
         # denominator, and the score is arithmetic over rows (§13.2).
         state = _recalculate(adventurer)
 
+        # Story 31: the Quest Giver has work to re-offer, and learns it without
+        # refreshing the board.
+        notify(
+            recipient=quest.quest_giver,
+            type=NotificationType.QUEST_REOPENED,
+            payload={
+                "quest_id": quest.id,
+                "quest_title": quest.title,
+            },
+        )
+
         return LifecycleResult(
             quest=quest,
             application=application,
@@ -513,6 +556,18 @@ def timeout_assignments(now: datetime | None = None) -> list[Quest]:
                     quest, application, moment, status=ApplicationStatus.TIMED_OUT
                 )
                 _recalculate(application.adventurer)
+                # T13: the Quest Giver learns the assignment lapsed, and whether
+                # the quest is re-offerable or already expired.
+                notify(
+                    recipient=quest.quest_giver,
+                    type=NotificationType.ASSIGNMENT_TIMED_OUT,
+                    payload={
+                        "quest_id": quest.id,
+                        "quest_title": quest.title,
+                        "application_id": application.id,
+                        "reopened": quest.status == QuestStatus.OPEN,
+                    },
+                )
             except ServiceError as exc:
                 logger.warning(
                     "Timing out the assignment on quest %s failed: %s", quest.id, exc
@@ -602,6 +657,12 @@ def expire_quests(now: datetime | None = None) -> list[Quest]:
 
             # Undecided applications are closed rather than left pending, so no
             # applicant waits on a quest that can no longer be decided.
+            closed_rows = list(
+                QuestApplication.objects.filter(
+                    quest=quest,
+                    status__in=[ApplicationStatus.APPLIED, ApplicationStatus.ACCEPTED],
+                ).select_related("adventurer")
+            )
             QuestApplication.objects.filter(
                 quest=quest, status=ApplicationStatus.APPLIED
             ).update(status=ApplicationStatus.EXPIRED, decided_at=moment)
@@ -612,10 +673,32 @@ def expire_quests(now: datetime | None = None) -> list[Quest]:
                 quest=quest, status=ApplicationStatus.ACCEPTED
             ).update(status=ApplicationStatus.EXPIRED, decided_at=moment)
 
-            escrow.refund_escrow(quest, quest.quest_giver)
+            refund = escrow.refund_escrow(quest, quest.quest_giver)
 
             quest.status = QuestStatus.EXPIRED
             quest.save(update_fields=["status", "updated_at"])
+
+            # T10/T14: the giver is told the quest ended and what came back; every
+            # closed applicant is told the quest was cancelled by the deadline,
+            # which is not the same as being rejected (§3.12, §16.2).
+            notify(
+                recipient=quest.quest_giver,
+                type=NotificationType.QUEST_EXPIRED,
+                payload={
+                    "quest_id": quest.id,
+                    "refunded_amount": int(refund.amount) if refund is not None else 0,
+                },
+            )
+            notify_many(
+                recipients=[row.adventurer for row in closed_rows],
+                type=NotificationType.QUEST_CANCELLED,
+                payload={
+                    "quest_id": quest.id,
+                    "quest_title": quest.title,
+                    "cancelled_by": "system_expiry",
+                },
+            )
+
             expired.append(quest)
 
     return expired

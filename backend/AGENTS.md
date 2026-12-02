@@ -276,6 +276,30 @@ A `BankAccount` foreign key may be retained for provenance, but deleting or edit
 - Avoid sensitive information in audit metadata.
 - Decide explicitly whether each audit event must roll back with its operation or persist after a failure, and test that behavior.
 
+### Notifications
+
+`apps/notifications/` holds the inbox (`NOTIFICATION`) and the delivery address
+(`PUSH_DEVICE`). Two rules are not optional:
+
+1. **Emit from the domain service, never from a view.** `notify(recipient=…,
+   type=…, payload=…)` is called inside the transition that produced the event,
+   after the state change it describes. A notification written from a view would
+   be a notification the sweeps and the management commands never send.
+2. **A notification never breaks its caller.** `notify` catches every failure and
+   returns `None`; the row is written in the caller's transaction, so a rollback
+   leaves none behind, and the push is scheduled with `transaction.on_commit`, so
+   a phone is never told about something that did not happen. Never open a
+   transaction in an emitter.
+
+Payloads carry identifiers and display strings only — never a KTP reference, a
+precise coordinate, a bank account number, or a chat body. The type vocabulary is
+fixed by `docs/API-CONTRACT.md` §3.12; `new_message` and `message_removed` are
+declared and unproduced because chat is not built.
+
+Push delivery is a seam, not a provider: `PUSH_DISPATCHER` resolves a
+`PushDispatcher`, and the shipped `LocalDispatcher` makes no network call. A test
+must never dial out — the same rule as `EVIDENCE_MODERATOR`.
+
 ## Xendit Integration
 
 Keep provider-specific code inside the integration boundary.

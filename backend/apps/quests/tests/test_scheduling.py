@@ -319,3 +319,33 @@ class CadenceTests(TestCase):
 
         self.assertIn("manage.py reconcile_top_ups", unit)
         self.assertIn("manage.py reconcile_withdrawals", unit)
+
+    def test_the_maintenance_unit_runs_both_storage_sweeps(self) -> None:
+        # Orphan objects and expired identity documents are the residue of a
+        # process dying mid-write and of a retention deadline passing. Neither is
+        # part of `sweep` — they touch S3, and a storage outage must not delay a
+        # quest from expiring — so a deployment that installs only the two quest
+        # timers leaves both to accumulate forever.
+        unit = (DEPLOY / "systemd" / "questly-maintenance.service").read_text()
+
+        self.assertIn("manage.py purge_orphan_objects", unit)
+        self.assertIn("manage.py purge_expired_documents", unit)
+        self.assertNotIn("manage.py sweep", unit)
+
+    def test_the_maintenance_timer_is_daily(self) -> None:
+        timer = (DEPLOY / "systemd" / "questly-maintenance.timer").read_text()
+
+        # `Persistent=true` so a host that was down at 03:17 still runs it on
+        # boot: a sweep missed every night is a bucket that grows forever.
+        self.assertIn("OnCalendar=", timer)
+        self.assertIn("Persistent=true", timer)
+
+    def test_the_cron_file_schedules_the_maintenance_sweeps(self) -> None:
+        cron = (DEPLOY / "cron" / "questly.cron").read_text()
+
+        daily = re.search(
+            r"^17 3 \* \* \* .*manage\.py purge_orphan_objects", cron, re.M
+        )
+
+        self.assertIsNotNone(daily, "the cron file has no daily orphan sweep")
+        self.assertIn("manage.py purge_expired_documents", cron)

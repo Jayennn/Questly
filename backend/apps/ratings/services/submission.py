@@ -9,6 +9,8 @@ from django.db import IntegrityError, transaction
 from django.utils import timezone
 
 from apps.gamification.services import GamificationState, recalculate
+from apps.notifications.enums import NotificationType
+from apps.notifications.services import notify
 from apps.quests.models import Quest
 from apps.ratings.models import MAX_REVIEW_LENGTH, MAX_SCORE, MIN_SCORE, Rating
 from apps.users.models import User
@@ -130,6 +132,19 @@ def submit(user: User, quest_id: uuid.UUID, data: Mapping[str, Any]) -> SubmitRe
             409,
             code=ErrorCode.RATING_ALREADY_EXISTS,
         ) from exc
+
+    # SD-013: the person being rated learns there is feedback. Written after the
+    # rating's own transaction block, so a rating that failed to store is never
+    # announced; the push still waits for any outer commit (`notify`).
+    notify(
+        recipient=reviewee,
+        type=NotificationType.NEW_RATING,
+        payload={
+            "quest_id": quest.id,
+            "rating_id": rating.id,
+            "score": rating.score,
+        },
+    )
 
     return SubmitResult(
         rating=rating,

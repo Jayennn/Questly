@@ -32,6 +32,8 @@ from django.utils import timezone
 from apps.audit.models import AuditAction
 from apps.audit.services import record
 from apps.moderation.models import ModerationActionType
+from apps.notifications.enums import NotificationType
+from apps.notifications.services import notify, notify_many
 from apps.users.enums import AccountStatus, Role
 from apps.users.models import User
 from config.errors import ErrorCode, ServiceError
@@ -416,6 +418,18 @@ def lift(
             },
         )
 
+        # Spec §4.5 item 3: restoring access is a separate decision and the
+        # account holder must learn it happened. `account_status` is read after
+        # the save, so the payload cannot describe a state that was not written.
+        notify(
+            recipient=user,
+            type=NotificationType.SANCTION_LIFTED,
+            payload={
+                "account_status": user.account_status,
+                "reason_code": reason_code,
+            },
+        )
+
         return SanctionResult(
             user=user,
             previous_status=previous,
@@ -470,6 +484,16 @@ def expire_suspensions(now: datetime | None = None) -> list[User]:
                 metadata={
                     "reason_code": SUSPENSION_ONLY_REASON,
                     "previous_status": AccountStatus.SUSPENDED,
+                },
+            )
+            # The sanction-expiry worker (§19) sends the same notification an
+            # Admin lift does, with the code that says which happened.
+            notify(
+                recipient=user,
+                type=NotificationType.SANCTION_LIFTED,
+                payload={
+                    "account_status": user.account_status,
+                    "reason_code": SUSPENSION_ONLY_REASON,
                 },
             )
             restored.append(user)
@@ -534,6 +558,14 @@ def _resolve_ban_side_effects(user: User, now: datetime) -> dict[str, int]:
         status__in=(QuestStatus.OPEN, QuestStatus.APPLIED),
     )
     for quest in owned:
+        # Read before the bulk update: the applicants are who the notification
+        # is for, and `.update()` returns a count.
+        closed_rows = list(
+            QuestApplication.objects.filter(
+                quest=quest,
+                status__in=(ApplicationStatus.APPLIED, ApplicationStatus.ACCEPTED),
+            ).select_related("adventurer")
+        )
         QuestApplication.objects.filter(
             quest=quest,
             status__in=(ApplicationStatus.APPLIED, ApplicationStatus.ACCEPTED),
@@ -549,6 +581,17 @@ def _resolve_ban_side_effects(user: User, now: datetime) -> dict[str, int]:
                 "cancellation_reason",
                 "updated_at",
             ]
+        )
+        # E-60 closes the quest, so every applicant is told it was cancelled —
+        # by an Admin, which is what `cancelled_by` distinguishes (§16.2).
+        notify_many(
+            recipients=[row.adventurer for row in closed_rows],
+            type=NotificationType.QUEST_CANCELLED,
+            payload={
+                "quest_id": quest.id,
+                "quest_title": quest.title,
+                "cancelled_by": "admin",
+            },
         )
         cancelled += 1
 

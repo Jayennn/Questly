@@ -41,6 +41,8 @@ from django.utils import timezone
 
 from apps.audit import services as audit
 from apps.audit.models import AuditAction
+from apps.notifications.enums import NotificationType
+from apps.notifications.services import notify
 from apps.users.models import User
 from apps.wallet.enums import (
     AccountType,
@@ -506,6 +508,18 @@ def settle(withdrawal_id: uuid.UUID) -> Withdrawal:
         withdrawal.save(
             update_fields=["status", "settled_at", "failure_code", "updated_at"]
         )
+
+        # FR-011: an asynchronous payout has no other way to reach its owner.
+        # `unknown` sends nothing (§7.5), which is why this sits on the terminal
+        # branch only.
+        notify(
+            recipient=withdrawal.user,
+            type=NotificationType.WITHDRAWAL_SETTLED,
+            payload={
+                "withdrawal_id": withdrawal.id,
+                "amount": int(withdrawal.amount),
+            },
+        )
         return withdrawal
 
 
@@ -562,6 +576,16 @@ def fail(
         )
         withdrawal.failure_code = code[:64]
         withdrawal.save(update_fields=["status", "failure_code", "updated_at"])
+
+        notify(
+            recipient=withdrawal.user,
+            type=NotificationType.WITHDRAWAL_FAILED,
+            payload={
+                "withdrawal_id": withdrawal.id,
+                "amount": int(withdrawal.amount),
+                "failure_reason": withdrawal.failure_code,
+            },
+        )
         return withdrawal
 
 
@@ -769,6 +793,28 @@ def reconcile_withdrawal(
                 "reason": withdrawal.reconciliation_note,
             },
         )
+
+        # E-66 is the second emitter of the terminal pair (§16.2): a decision
+        # made by hand reaches the owner the same way a callback's does.
+        if withdrawal.status == WithdrawalStatus.SUCCEEDED:
+            notify(
+                recipient=withdrawal.user,
+                type=NotificationType.WITHDRAWAL_SETTLED,
+                payload={
+                    "withdrawal_id": withdrawal.id,
+                    "amount": int(withdrawal.amount),
+                },
+            )
+        else:
+            notify(
+                recipient=withdrawal.user,
+                type=NotificationType.WITHDRAWAL_FAILED,
+                payload={
+                    "withdrawal_id": withdrawal.id,
+                    "amount": int(withdrawal.amount),
+                    "failure_reason": withdrawal.failure_code,
+                },
+            )
 
         return withdrawal
 

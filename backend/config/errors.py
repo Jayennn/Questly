@@ -119,6 +119,12 @@ class ErrorCode(StrEnum):
     INVALID_QUERY_PARAMETERS = "INVALID_QUERY_PARAMETERS"
     PAGE_OUT_OF_RANGE = "PAGE_OUT_OF_RANGE"
 
+    # Cursors (contract §3.7, rules 4 and 5). Two codes because a client fixes
+    # them differently: an invalid or expired cursor means "start the list
+    # again", a filter mismatch means "this cursor belongs to another view".
+    INVALID_CURSOR = "INVALID_CURSOR"
+    CURSOR_FILTER_MISMATCH = "CURSOR_FILTER_MISMATCH"
+
     # Sessions and credentials.
     INVALID_CREDENTIALS = "INVALID_CREDENTIALS"
     REFRESH_TOKEN_REQUIRED = "REFRESH_TOKEN_REQUIRED"

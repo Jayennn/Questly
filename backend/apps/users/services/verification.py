@@ -21,6 +21,8 @@ from django.utils import timezone
 
 from apps.audit import services as audit
 from apps.audit.models import AuditAction
+from apps.notifications.enums import NotificationType
+from apps.notifications.services import notify
 from apps.users.enums import VerificationDecision, VerificationStatus
 from apps.users.models import ReviewClaim, User, VerificationSubmission
 from apps.users.serializers import (
@@ -238,6 +240,18 @@ def approve(
         submission.user.save(update_fields=["verification_status", "updated_at"])
         _audit_decision(submission, reviewer, approved=True)
 
+        # Story 74 / SD-019. `account_status` travels with the approval because
+        # an approval never clears a sanction (§3.5): the sentence the client
+        # shows must be able to say "approved, suspension still in force".
+        notify(
+            recipient=submission.user,
+            type=NotificationType.VERIFICATION_APPROVED,
+            payload={
+                "verification_status": submission.user.verification_status,
+                "account_status": submission.user.account_status,
+            },
+        )
+
     return submission
 
 
@@ -300,6 +314,14 @@ def reject(
         _audit_decision(submission, reviewer, approved=False)
         submission.user.verification_status = VerificationStatus.REJECTED
         submission.user.save(update_fields=["verification_status", "updated_at"])
+
+        # Story 74: the refusal carries its reason, which is the only way the
+        # account holder learns what to correct.
+        notify(
+            recipient=submission.user,
+            type=NotificationType.VERIFICATION_REJECTED,
+            payload={"rejection_reason": submission.rejection_reason},
+        )
 
     return submission
 

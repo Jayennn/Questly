@@ -18,6 +18,8 @@ from typing import Any
 from django.db import transaction
 from django.utils import timezone
 
+from apps.notifications.enums import NotificationType
+from apps.notifications.services import notify, notify_many
 from apps.quests.enums import ApplicationStatus, QuestStatus
 from apps.quests.models import Quest, QuestApplication
 from apps.users.enums import AccountStatus, VerificationStatus
@@ -126,6 +128,19 @@ def apply_to_quest(
             quest.status = QuestStatus.APPLIED
             quest.save(update_fields=["status", "updated_at"])
 
+        # FR-036 / user story 69. Written in this transaction, so an application
+        # that rolls back leaves no notification behind, and the push is
+        # scheduled for after the commit (see `notify`).
+        notify(
+            recipient=quest.quest_giver,
+            type=NotificationType.NEW_APPLICATION,
+            payload={
+                "quest_id": quest.id,
+                "quest_title": quest.title,
+                "application_id": application.id,
+            },
+        )
+
         return ApplyResult(application=application, quest=quest)
 
 
@@ -182,6 +197,13 @@ def approve_application(
         application.decided_at = now
         application.save(update_fields=["status", "decided_at"])
 
+        # Read before the bulk update: `.update()` returns a count, and a
+        # notification needs the applicant it belongs to.
+        rejected_rows = list(
+            QuestApplication.objects.filter(
+                quest=quest, status=ApplicationStatus.APPLIED
+            ).select_related("adventurer")
+        )
         rejected = QuestApplication.objects.filter(
             quest=quest, status=ApplicationStatus.APPLIED
         ).update(status=ApplicationStatus.REJECTED, decided_at=now)
@@ -189,6 +211,27 @@ def approve_application(
         quest.status = QuestStatus.ACCEPTED
         quest.accepted_at = now
         quest.save(update_fields=["status", "accepted_at", "updated_at"])
+
+        # FR-037 / story 70: the accepted Adventurer learns they got it, and
+        # every other applicant learns they did not. Both in one transaction
+        # with the decision, so the two cannot disagree.
+        notify(
+            recipient=application.adventurer,
+            type=NotificationType.APPLICATION_APPROVED,
+            payload={
+                "quest_id": quest.id,
+                "quest_title": quest.title,
+                "application_id": application.id,
+            },
+        )
+        notify_many(
+            recipients=[row.adventurer for row in rejected_rows],
+            type=NotificationType.APPLICATION_REJECTED,
+            payload={
+                "quest_id": quest.id,
+                "quest_title": quest.title,
+            },
+        )
 
         return DecisionResult(
             application=application,
@@ -237,6 +280,16 @@ def reject_application(
         if remaining == 0 and quest.status == QuestStatus.APPLIED:
             quest.status = QuestStatus.OPEN
             quest.save(update_fields=["status", "updated_at"])
+
+        notify(
+            recipient=application.adventurer,
+            type=NotificationType.APPLICATION_REJECTED,
+            payload={
+                "quest_id": quest.id,
+                "quest_title": quest.title,
+                "application_id": application.id,
+            },
+        )
 
         return DecisionResult(
             application=application,

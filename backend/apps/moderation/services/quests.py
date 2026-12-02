@@ -29,6 +29,8 @@ from apps.moderation.params import (
     uuid_value,
 )
 from apps.moderation.services.reports import resolve_for_decision
+from apps.notifications.enums import NotificationType
+from apps.notifications.services import notify_many
 from apps.quests.enums import ApplicationStatus, QuestStatus
 from apps.quests.models import Quest, QuestApplication
 from apps.users.models import User
@@ -295,7 +297,13 @@ def _delete_quest_locked(
             }
 
     # Undecided applications are closed, so no applicant waits on a quest that
-    # can no longer be decided.
+    # can no longer be decided. Read before the bulk update: the notification is
+    # for the applicant, and `.update()` returns a count.
+    closed_rows = list(
+        QuestApplication.objects.filter(
+            quest=quest, status=ApplicationStatus.APPLIED
+        ).select_related("adventurer")
+    )
     QuestApplication.objects.filter(
         quest=quest, status=ApplicationStatus.APPLIED
     ).update(status=ApplicationStatus.CANCELLED_BY_ADMIN, decided_at=timezone.now())
@@ -329,6 +337,20 @@ def _delete_quest_locked(
             "reason": reason,
             "status_before": quest.status,
             "report_id": str(report.id) if report is not None else None,
+        },
+    )
+
+    # E-56 is an emitter of `quest_cancelled` (§16.2): an applicant whose
+    # application was closed by an Admin deletion is told the quest is gone, not
+    # that they were rejected. The reason is deliberately absent — a moderation
+    # decision is not the applicant's business.
+    notify_many(
+        recipients=[row.adventurer for row in closed_rows],
+        type=NotificationType.QUEST_CANCELLED,
+        payload={
+            "quest_id": quest.id,
+            "quest_title": quest.title,
+            "cancelled_by": "admin",
         },
     )
 

@@ -6,3 +6,6 @@ __pycache__/
 *.sqlite3
 .env
 .direnv/
+
+# `manage.py collectstatic` output. Built per deployment, never committed.
+staticfiles/

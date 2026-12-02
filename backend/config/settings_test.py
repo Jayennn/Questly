@@ -62,6 +62,7 @@ TEST_THROTTLE_RATES: dict[str, str] = {
     "withdrawal-reconcile": "60/hour",
     "report": "10/day",
     "evidence": "60/hour",
+    "device": "60/hour",
 }
 
 _configured = set(REST_FRAMEWORK["DEFAULT_THROTTLE_RATES"])  # type: ignore[index]
