@@ -1,0 +1,45 @@
+info:
+  name: Mark One Read
+  type: http
+  seq: 9
+
+http:
+  method: POST
+  url: "{{baseUrl}}/api/v1/notifications/{{notificationId}}/read/"
+  auth:
+    type: bearer
+    token: "{{notificationToken}}"
+
+runtime:
+  scripts:
+    - type: after-response
+      code: |-
+        const body = res.getBody();
+        if (body && body.success && body.data) {
+          bru.setVar("readAt", body.data.read_at);
+          bru.setVar("unreadAfterOne", body.data.unread_count);
+        }
+    - type: tests
+      code: |-
+        test("returns 200", function () {
+          expect(res.getStatus()).to.equal(200);
+        });
+        const data = res.getBody().data;
+        test("the notification is now read", function () {
+          expect(data.id).to.equal(bru.getVar("notificationId"));
+          expect(data.read_at).to.be.a("string");
+        });
+        test("the badge fell by exactly one", function () {
+          expect(data.unread_count).to.equal(Number(bru.getVar("unreadBefore")) - 1);
+        });
+
+docs: |-
+  E-48. The response carries the new `unread_count`, so a client can update the
+  badge without a second read.
+
+settings:
+  encodeUrl: true
+  timeout: 0
+  followRedirects: true
+  maxRedirects: 5
+  forwardAuthorizationHeader: false

@@ -1,0 +1,66 @@
+info:
+  name: Seed Quest
+  type: http
+  seq: 2
+  tags:
+    - setup
+
+http:
+  method: POST
+  url: "{{baseUrl}}/api/v1/quests/"
+  body:
+    type: json
+    data: |-
+      {
+        "title": "Notification smoke quest",
+        "description": "A quest published so that applying to it produces a new_application notification.",
+        "category": "deliver_or_collect",
+        "location": {
+          "latitude": "-7.771234",
+          "longitude": "110.377890"
+        },
+        "payment_amount": 50000,
+        "minimum_level": 1,
+        "start_by": "{{notificationStartBy}}",
+        "expires_at": "{{notificationExpiresAt}}"
+      }
+  auth:
+    type: bearer
+    token: "{{notificationToken}}"
+
+runtime:
+  scripts:
+    - type: before-request
+      code: |-
+        const now = Date.now();
+        bru.setVar("notificationStartBy", new Date(now + 6 * 3600 * 1000).toISOString());
+        bru.setVar("notificationExpiresAt", new Date(now + 24 * 3600 * 1000).toISOString());
+    - type: after-response
+      code: |-
+        const body = res.getBody();
+        if (body && body.success && body.data && body.data.id) {
+          bru.setVar("notificationQuestId", body.data.id);
+        }
+    - type: tests
+      code: |-
+        test("returns 201", function () {
+          expect(res.getStatus()).to.equal(201);
+        });
+        test("the quest id was captured", function () {
+          expect(bru.getVar("notificationQuestId")).to.be.a("string");
+        });
+
+docs: |-
+  SETUP FIXTURE. Publishes a quest as the notification owner, so the next
+  request has something to apply to.
+  
+  The account is credited by the documented run setup
+  (`credit_wallet alex.verified@questly.app 1000000`); publishing holds escrow, so
+  without that credit this answers `402 INSUFFICIENT_BALANCE`.
+
+settings:
+  encodeUrl: true
+  timeout: 0
+  followRedirects: true
+  maxRedirects: 5
+  forwardAuthorizationHeader: false

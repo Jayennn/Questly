@@ -2863,11 +2863,21 @@ Notifications are produced by the backend as a side effect of the transitions th
 | `withdrawal_failed` | E-62 payout callback, E-66 reconciliation | Withdrawal owner | `withdrawal_id`, `amount`, `failure_reason` | FR-011 |
 | `sanction_lifted` | E-64, sanction-expiry worker | The user | `account_status`, `reason_code` | Spec §4.5 item 3 |
 
+**Implementation note.** All five endpoints are live. The row is written in the
+caller's transaction, so a rolled-back transition leaves no notification, and the
+push is dispatched on `transaction.on_commit`, so a phone is never told about
+something that did not happen. Push delivery itself is a `PUSH_DISPATCHER` seam:
+the shipped implementation makes no network call because this build holds no Expo
+credential, and a deployment supplies its own. `new_message` and `message_removed`
+are declared and never produced — chat is not built. One matrix cell is
+deliberately unimplemented: a ban (E-60) reopens the quests the banned account was
+assigned, and no type in this matrix describes that to the Quest Giver.
+
 Delivery is a `NOTIFICATION` row plus a best-effort push through Expo Push to every `PUSH_DEVICE` of the recipient. A push failure never fails the originating request: the row is the durable record, the push is an optimisation (user stories 69 to 74 all survive one missed push because the in-app list is authoritative). Every notification carries a `seq` of its own, so the in-app list is pollable with `after_seq` and a client that reconnects after missing a push still learns about the change (§3.10.1).
 
 `cancelled_by` on `quest_cancelled` takes `quest_giver`, `admin`, or `system_expiry`. It describes who ended the quest; it is not the application status. An expired quest closes applications with `application_status: expired` while the notification carries `cancelled_by: system_expiry`, so a client never mistakes an expiry for a rejection or a giver cancellation.
 
-### 16.3 E-47 — List my notifications `[Post-MVP / Not Yet Implemented]`
+### 16.3 E-47 — List my notifications `[Implemented]`
 
 `GET /api/notifications` — authenticated — FR-036 to FR-038
 
@@ -2887,7 +2897,7 @@ Delivery is a `NOTIFICATION` row plus a best-effort push through Expo Push to ev
 
 **Errors** — `400 VALIDATION_ERROR`, `400 INVALID_CURSOR`, `401`.
 
-### 16.4 E-48 — Mark one notification as read `[Post-MVP / Not Yet Implemented]`
+### 16.4 E-48 — Mark one notification as read `[Implemented]`
 
 `POST /api/notifications/{id}/read` — authenticated owner — notification badge behaviour
 
@@ -2897,7 +2907,7 @@ Delivery is a `NOTIFICATION` row plus a best-effort push through Expo Push to ev
 
 **Side effects** — `NOTIFICATION.read_at` set once; a second call returns `200` with the original timestamp rather than an error, because marking read is naturally idempotent.
 
-### 16.5 E-49 — Mark all notifications as read `[Post-MVP / Not Yet Implemented]`
+### 16.5 E-49 — Mark all notifications as read `[Implemented]`
 
 `POST /api/notifications/read-all` — authenticated owner — bulk badge clear
 
@@ -2905,7 +2915,7 @@ Delivery is a `NOTIFICATION` row plus a best-effort push through Expo Push to ev
 
 **Errors** — `401`.
 
-### 16.6 E-50 — Register a push device `[Post-MVP / Not Yet Implemented]`
+### 16.6 E-50 — Register a push device `[Implemented]`
 
 `POST /api/devices` — authenticated — ERD `PUSH_DEVICE`, FR-036 to FR-038
 
@@ -2922,7 +2932,7 @@ Delivery is a `NOTIFICATION` row plus a best-effort push through Expo Push to ev
 
 **Side effects** — a new `PUSH_DEVICE` row, or, when the token already exists for another account, the row is **reassigned** to the caller (the device changed hands) and `last_seen_at` is refreshed. This is the only correct behaviour for a shared or second-hand phone and it prevents one user's notifications reaching another.
 
-### 16.7 E-51 — Remove a push device `[Post-MVP / Not Yet Implemented]`
+### 16.7 E-51 — Remove a push device `[Implemented]`
 
 `DELETE /api/devices/{expo_push_token}` — authenticated owner — logout cleanup
 
@@ -4024,6 +4034,7 @@ every field an operator needs.
 | 1.7 | 21 October 2026 | Gian Alharitz Ueldy Secondri | MVP XP thresholds locked as configuration levels 1–10 with total XP minimums 0, 30, 80, 150, 250, 400, 600, 850, 1150, and 1500 |
 | 1.8 | 21 October 2026 | Gian Alharitz Ueldy Secondri | Low Trust Score consequence locked: it affects applicant sorting and Quest Giver filtering but does not automatically block browsing, applying, or selection; serious violations use Admin sanctions |
 | 1.11 | 25 October 2026 | Gian Alharitz Ueldy Secondri | Assignment start grace locked at 2 hours and transition **T14** added: a deadline sweep for `accepted` and `in_progress`, closing a path where a started quest whose Adventurer disappeared held escrow indefinitely. The ERD amendment register is closed with D-10 |
+| 1.13 | 2 December 2026 | **§16 is implemented.** `E-47`…`E-51` are marked implemented, and §16.2 records the two implementation facts a client depends on: the row is written in the caller's transaction (a rollback leaves none) and the push waits for the commit. `seq` is assigned from a PostgreSQL sequence, so `after_seq` never skips a row created in the same second. `new_message` and `message_removed` remain declared-and-unproduced because chat is not built. |
 | 1.12 | 2 December 2026 | Gian Alharitz Ueldy Secondri | **Reconciled with the built system; the code is now the authority.** §2.3 reverses the "no version prefix" decision: every route is `/api/v1/…` with a trailing slash, and an unslashed `POST` answers `500` rather than redirecting. §12.4/§12.5 rewrite E-34/E-35 around what was built: multipart upload of up to 5 files (8 MB, 320×240, EXIF stripped, format decided from decoded bytes), synchronous moderation with `approved`/`flagged`/`removed` and no `pending`/retry, Admin removal with a required reason, and the separate `POST …/complete/` that refuses with `409 EVIDENCE_REQUIRED`. §25.6 records the routes the implementation added — saved payout destinations, dev-only `simulate`, the liveness/readiness probes, the account directory, and the payout detail read. E-21, E-32, E-33, E-39, E-40, E-46, E-47…E-51 and E-67 are tagged `[Post-MVP / Not Yet Implemented]` so no reader mistakes a tag for a route. The endpoint-by-endpoint map is `docs/IMPLEMENTATION-STATUS.md` |
 | 1.10 | 21 October 2026 | Gian Alharitz Ueldy Secondri | Fourth review corrections: retention, auto-release and the assignment-timeout transition made explicit; `timed_out` application status and `assignment_timed_out` notification added; sanction persistence fields written by E-59 and E-60; XP examples aligned to the locked table; sanction reason vocabulary unified |
 | 1.9 | 21 October 2026 | Gian Alharitz Ueldy Secondri | Sanction policy locked: suspension may carry `sanction_expires_at` with automatic expiry, ban never expires automatically, the imposing Admin cannot lift their own sanction unless they are the only active Admin, and lifts use a closed `sanction_reason_code` enum |

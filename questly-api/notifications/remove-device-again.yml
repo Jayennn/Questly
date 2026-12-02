@@ -1,0 +1,30 @@
+info:
+  name: Remove Device Again
+  type: http
+  seq: 19
+
+http:
+  method: DELETE
+  url: "{{baseUrl}}/api/v1/devices/{{deviceToken}}/"
+  auth:
+    type: bearer
+    token: "{{notificationToken}}"
+
+runtime:
+  scripts:
+    - type: tests
+      code: |-
+        test("returns 404", function () {
+          expect(res.getStatus()).to.equal(404);
+        });
+
+docs: |-
+  Removing a device twice is a 404, not a silent success: the second call names a
+  token that is not registered to the caller any more.
+
+settings:
+  encodeUrl: true
+  timeout: 0
+  followRedirects: true
+  maxRedirects: 5
+  forwardAuthorizationHeader: false

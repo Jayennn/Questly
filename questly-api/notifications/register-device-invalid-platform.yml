@@ -1,0 +1,41 @@
+info:
+  name: Register Device With A Bad Platform
+  type: http
+  seq: 16
+
+http:
+  method: POST
+  url: "{{baseUrl}}/api/v1/devices/"
+  body:
+    type: json
+    data: |-
+      {
+        "expo_push_token": "{{deviceToken}}",
+        "platform": "windows"
+      }
+  auth:
+    type: bearer
+    token: "{{notificationToken}}"
+
+runtime:
+  scripts:
+    - type: tests
+      code: |-
+        test("returns 400", function () {
+          expect(res.getStatus()).to.equal(400);
+        });
+        test("the platform field is named", function () {
+          const error = res.getBody().error;
+          expect(error.code).to.equal("VALIDATION_ERROR");
+          expect(error.details).to.have.property("platform");
+        });
+
+docs: |-
+  `platform` is `android` or `ios` — the two families Expo Push accepts.
+
+settings:
+  encodeUrl: true
+  timeout: 0
+  followRedirects: true
+  maxRedirects: 5
+  forwardAuthorizationHeader: false

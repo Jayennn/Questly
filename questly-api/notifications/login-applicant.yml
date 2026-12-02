@@ -1,0 +1,48 @@
+info:
+  name: Login Applicant
+  type: http
+  seq: 3
+  tags:
+    - setup
+
+http:
+  method: POST
+  url: "{{baseUrl}}/api/v1/auth/login/"
+  body:
+    type: json
+    data: |-
+      {
+        "email": "budi.verified@questly.app",
+        "password": "Password123!"
+      }
+
+runtime:
+  scripts:
+    - type: after-response
+      code: |-
+        const body = res.getBody();
+        if (body && body.success && body.data && body.data.tokens) {
+          bru.setVar("notificationApplicantToken", body.data.tokens.access);
+        }
+    - type: tests
+      code: |-
+        test("returns 200", function () {
+          expect(res.getStatus()).to.equal(200);
+        });
+        test("the applicant is verified, which applying requires", function () {
+          expect(res.getBody().data.user.verification_status).to.equal("verified");
+        });
+
+docs: |-
+  SETUP FIXTURE. Signs in as `budi.verified@questly.app` — a seeded verified
+  account, because applying requires verification and no HTTP path grants it.
+  
+  A separate variable from `quests/`'s `applicantOneToken`, so this folder cannot
+  be broken by a change to that one.
+
+settings:
+  encodeUrl: true
+  timeout: 0
+  followRedirects: true
+  maxRedirects: 5
+  forwardAuthorizationHeader: false

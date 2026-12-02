@@ -1,0 +1,42 @@
+info:
+  name: Register Device With A Bad Token
+  type: http
+  seq: 15
+
+http:
+  method: POST
+  url: "{{baseUrl}}/api/v1/devices/"
+  body:
+    type: json
+    data: |-
+      {
+        "expo_push_token": "not-an-expo-token",
+        "platform": "android"
+      }
+  auth:
+    type: bearer
+    token: "{{notificationToken}}"
+
+runtime:
+  scripts:
+    - type: tests
+      code: |-
+        test("returns 400", function () {
+          expect(res.getStatus()).to.equal(400);
+        });
+        test("the field is named in details", function () {
+          const error = res.getBody().error;
+          expect(error.code).to.equal("VALIDATION_ERROR");
+          expect(error.details).to.have.property("expo_push_token");
+        });
+
+docs: |-
+  The token must match Expo's format. Validated on the server: a client-side
+  check is a convenience, never the rule.
+
+settings:
+  encodeUrl: true
+  timeout: 0
+  followRedirects: true
+  maxRedirects: 5
+  forwardAuthorizationHeader: false

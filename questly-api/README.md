@@ -20,7 +20,7 @@ file:
 bunx @usebruno/cli@latest run -r --env questly --env-var baseUrl=http://127.0.0.1:8012
 ```
 
-All 95 requests and 320 tests pass against a clean database.
+All 117 requests and 374 tests pass against a clean database.
 
 | Request | Endpoint | Auth | Success |
 |---|---|---|---|
@@ -119,6 +119,28 @@ All 95 requests and 320 tests pass against a clean database.
 | `gamification/My Gamification` | `GET /api/v1/gamification/me/` | bearer | 200 xp, level, trust |
 | `gamification/Leaderboard` | `GET /api/v1/gamification/leaderboard/` | bearer | 200 ranked rows |
 | `session/Logout` | `POST /api/v1/auth/logout/` | bearer + refresh token in body | 200 |
+| `notifications/Login Notification Owner` | `POST /api/v1/auth/login/` | none | 200 owner token (setup) |
+| `notifications/Seed Quest` | `POST /api/v1/quests/` | bearer, verified | 201 quest (setup) |
+| `notifications/Login Applicant` | `POST /api/v1/auth/login/` | none | 200 applicant token (setup) |
+| `notifications/Seed Application` | `POST /api/v1/quests/{id}/apply/` | bearer, verified | 201 — emits `new_application` |
+| `notifications/List My Notifications` | `GET /api/v1/notifications/` | bearer | 200 rows, `next_cursor`, `has_more`, `latest_seq`, `unread_count` |
+| `notifications/List Unread Only` | `GET /api/v1/notifications/?unread_only=true` | bearer | 200 every row unread |
+| `notifications/List By Type` | `GET /api/v1/notifications/?type=new_application` | bearer | 200 filtered |
+| `notifications/List After Seq` | `GET /api/v1/notifications/?after_seq={seq}` | bearer | 200 only newer rows |
+| `notifications/Mark One Read` | `POST /api/v1/notifications/{id}/read/` | bearer | 200 `read_at`, badge -1 |
+| `notifications/Mark One Read Again` | `POST /api/v1/notifications/{id}/read/` | bearer | 200 same `read_at` |
+| `notifications/Another User Cannot Mark It Read` | `POST /api/v1/notifications/{id}/read/` | bearer (other user) | 404 `RESOURCE_NOT_FOUND` |
+| `notifications/Applicant Has No Self-Notification` | `GET /api/v1/notifications/` | bearer (applicant) | 200 no `new_application` for their own apply |
+| `notifications/Register Device` | `POST /api/v1/devices/` | bearer | 201 device |
+| `notifications/Register Device Again` | `POST /api/v1/devices/` | bearer | 201 same row |
+| `notifications/Register Device With A Bad Token` | `POST /api/v1/devices/` | bearer | 400 `VALIDATION_ERROR` |
+| `notifications/Register Device With A Bad Platform` | `POST /api/v1/devices/` | bearer | 400 `VALIDATION_ERROR` |
+| `notifications/Another User Cannot Remove The Device` | `DELETE /api/v1/devices/{token}/` | bearer (other user) | 404 |
+| `notifications/Remove Device` | `DELETE /api/v1/devices/{token}/` | bearer | 204 |
+| `notifications/Remove Device Again` | `DELETE /api/v1/devices/{token}/` | bearer | 404 |
+| `notifications/Mark All Read` | `POST /api/v1/notifications/read-all/` | bearer | 200 `marked_read`, badge 0 |
+| `notifications/List After Mark All` | `GET /api/v1/notifications/` | bearer | 200 `unread_count` 0 |
+| `notifications/List Notifications Unauthenticated` | `GET /api/v1/notifications/` | none | 401 |
 
 ## Prerequisites
 
@@ -205,6 +227,16 @@ The collection is stateful: tokens and ids are captured as it runs. The folder
 42. `wallet/Read My Wallet` — a derived balance
 43. `wallet/Read My Statement` — the entries behind it
 44. `session/Logout` — **last**: it revokes both tokens
+
+The notifications folder runs last. Its 22 requests log in their own tokens, so
+it does not matter whether `session/Logout` has already revoked the tokens the
+earlier folders used. It seeds one quest and one application so the read and
+mark-read assertions always have a notification to work on, then walks the
+contract: list (shape, ordering, counts), `unread_only`, `type`, `after_seq`, mark
+one read and mark it again (idempotent), another account's `404`, the applicant
+proving they were not notified about their own apply, device registration
+(create, re-register, two validation refusals, a cross-account `404`, `204`, then
+`404`), and finally mark-all plus a re-read that shows the badge stayed at zero.
 
 The sanction requests run in the `users/` folder (steps 14-17 in that folder's
 own ordering), against the second account. They must run after
@@ -1162,7 +1194,7 @@ paid `amount`, and the fee is the platform's own commission.
 | `state_history` | **cannot be represented** — no transition table. The audit log carries reserved/settled/failed but no `submitted`, and its actor is a `User`, not the contract's `user`/`gateway`/`admin`/`system` |
 | `reconciliation.{attempts, next_attempt_at, open_since}` | **cannot be represented** — no columns; `reconcile_withdrawals` is stateless |
 | `reconciliation.window_expires_at` | **cannot be represented** — no `RECONCILIATION_MAX_AGE_HOURS` setting |
-| cursor pagination (`cursor`, `limit`, `INVALID_CURSOR`) | **not implemented** — page numbers, as every listing here; a page past the end is `404 PAGE_OUT_OF_RANGE` |
+| cursor pagination (`cursor`, `limit`, `INVALID_CURSOR`) | **implemented for notifications (E-47) only** — the contract's cursor rules (§3.7) are enforced there, including `CURSOR_FILTER_MISMATCH`. Every other listing is page-numbered, and a page past the end is `404 PAGE_OUT_OF_RANGE` |
 
 A synthesised `state_history` would be worse than its absence: it would claim to
 know when the gateway answered, and nothing stored can support that claim.

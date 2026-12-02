@@ -595,9 +595,17 @@ Location access rules:
 
 | ID | Requirement |
 |---|---|
-| FR-036 | Push notification when a new application is received — `[Deferred to Post-MVP]` |
-| FR-037 | Push notification upon approval, evidence upload, and fund release — `[Deferred to Post-MVP]` |
-| FR-038 | Push notification when a new message is received — `[Deferred to Post-MVP]` |
+| FR-036 | Notification when a new application is received — **implemented** (in-app row `new_application`, emitted in the apply transaction) |
+| FR-037 | Notification upon approval, evidence upload, and fund release — **implemented** (in-app rows `application_approved` / `application_rejected`, `evidence_uploaded`, `funds_released`) |
+| FR-038 | Notification when a new message is received — `[Deferred to Post-MVP]`, with chat |
+
+**What "implemented" covers, and what it does not.** The in-app half is complete:
+every live transition writes a `NOTIFICATION` row in the caller's transaction, and
+`E-47`…`E-51` read and acknowledge them. Delivery to a phone is a `PUSH_DISPATCHER`
+seam whose shipped implementation makes no network call — this build holds no Expo
+credential — so "push" in the requirement text is satisfied by the inbox being
+authoritative and the transport being wired, not by a configured provider. FR-038
+stays deferred because there is no message to notify about.
 
 ### 8.9 Admin Moderation (FR-039 through FR-042)
 
@@ -885,4 +893,5 @@ Every product decision is now locked. Nothing in this specification depends on a
 | 2.9 | 21 October 2026 | Sanction policy locked: suspension may carry an automatic expiry while a ban never expires automatically; the Admin who imposed a sanction may not lift it unless they are the only active Admin; lift reasons use a closed enum |
 | 2.10 | 21 October 2026 | Fourth review corrections: retention stated as locked with no purge on decision; the full set of post-acceptance exits enumerated; `timed_out` added as an application outcome and to the state diagram; the gamification gaps closed; duplicate decision numbering disambiguated |
 | 2.11 | 25 October 2026 | Assignment start grace locked at two hours, and the missing deadline transition for `Accepted` and `In Progress` added, so a started quest whose Adventurer disappears cannot hold escrow indefinitely. Section 13.1 now carries every numeric limit the contract enforces, and Section 15 now lists delivery work instead of open decisions |
+| 2.13 | 2 December 2026 | **FR-036 and FR-037 are implemented.** §8.8 records the in-app notification rows each transition emits and states plainly that the push transport is a configured seam rather than a live provider. FR-038 remains deferred with chat. |
 | 2.12 | 2 December 2026 | **Aligned with the built system.** The tech-stack table now records what is actually used (PostgreSQL without PostGIS, Xendit, Django `TestCase`, PBKDF2) with the reason for each difference stated in §2.2–2.3. KTP retention gains a stated deadline: `KTP_RETENTION_YEARS` (5), `retention_until`, `document_state = purged`, enforced by `manage.py purge_expired_documents`, with the legal reasoning in §5.7. Unbuilt MVP-scope features — chat, notifications, periodic location updates, profile avatar, badges, terminal coordinate purge, gamification nightly reconciliation — are marked `[Deferred to Post-MVP]` in §8 and §9 rather than reading as delivered. `docs/IMPLEMENTATION-STATUS.md` added as the authoritative endpoint map |

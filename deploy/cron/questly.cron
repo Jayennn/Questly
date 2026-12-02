@@ -17,3 +17,12 @@ PATH=/usr/local/bin:/usr/bin:/bin
 # Every 30 minutes: the gateway reconciliation. Slower on purpose — each run makes
 # outbound calls, and a gateway outage must not delay a quest from expiring.
 */30 * * * * questly  cd /srv/questly/backend && .venv/bin/python manage.py reconcile_top_ups && .venv/bin/python manage.py reconcile_withdrawals
+
+# Daily at 03:17: storage maintenance. Both commands touch S3 rather than the
+# database, which is why they are not part of `sweep` — a storage outage must not
+# be able to delay a quest from expiring. Each is idempotent, so a missed run is
+# caught up by the next one.
+#
+#   purge_orphan_objects     an object whose row never committed
+#   purge_expired_documents  an identity document past its retention deadline
+17 3 * * * questly  cd /srv/questly/backend && .venv/bin/python manage.py purge_orphan_objects && .venv/bin/python manage.py purge_expired_documents

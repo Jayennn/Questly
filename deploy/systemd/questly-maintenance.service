@@ -1,0 +1,32 @@
+[Unit]
+Description=Questly storage maintenance (orphan sweep, retention purge)
+Documentation=file:///srv/questly/questly/deploy/README.md
+After=network-online.target
+Wants=network-online.target
+
+[Service]
+Type=oneshot
+User=questly
+Group=questly
+WorkingDirectory=/srv/questly/backend
+
+# Storage, not quest state. Kept out of `sweep` on purpose: both commands here
+# touch S3, and a storage outage must not be able to delay a quest from expiring.
+#
+#   purge_orphan_objects    an object whose row never committed — an identity
+#                           document or a completion photo with nothing
+#                           explaining why it exists
+#   purge_expired_documents an identity document past its five-year retention
+#                           deadline; the submission row survives, marked purged
+#
+# Each is idempotent, so a missed run is caught up by the next one.
+EnvironmentFile=/srv/questly/backend/.env
+ExecStart=/srv/questly/backend/.venv/bin/python manage.py purge_orphan_objects
+ExecStart=/srv/questly/backend/.venv/bin/python manage.py purge_expired_documents
+
+# Daily is the right cadence: the upload paths delete their own objects when a
+# row fails, so these sweeps only catch the residue of a process dying mid-write.
+TimeoutStartSec=600
+
+StandardOutput=journal
+StandardError=journal

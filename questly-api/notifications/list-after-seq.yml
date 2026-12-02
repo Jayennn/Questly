@@ -1,0 +1,39 @@
+info:
+  name: List After Seq
+  type: http
+  seq: 8
+
+http:
+  method: GET
+  url: "{{baseUrl}}/api/v1/notifications/?after_seq={{notificationSeq}}"
+  auth:
+    type: bearer
+    token: "{{notificationToken}}"
+
+runtime:
+  scripts:
+    - type: tests
+      code: |-
+        test("returns 200", function () {
+          expect(res.getStatus()).to.equal(200);
+        });
+        const data = res.getBody().data;
+        test("nothing at or below the watermark is returned", function () {
+          data.results.forEach(function (row) {
+            expect(row.seq).to.be.greaterThan(Number(bru.getVar("notificationSeq")));
+          });
+        });
+        test("latest_seq still describes the whole inbox", function () {
+          expect(data.latest_seq).to.equal(Number(bru.getVar("latestSeq")));
+        });
+
+docs: |-
+  `after_seq` is the polling watermark (§3.10.1): a client keeps the highest
+  `seq` it has rendered and asks for what is newer. It is exclusive.
+
+settings:
+  encodeUrl: true
+  timeout: 0
+  followRedirects: true
+  maxRedirects: 5
+  forwardAuthorizationHeader: false

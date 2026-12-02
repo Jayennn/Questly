@@ -1,0 +1,57 @@
+info:
+  name: Register Device
+  type: http
+  seq: 13
+
+http:
+  method: POST
+  url: "{{baseUrl}}/api/v1/devices/"
+  body:
+    type: json
+    data: |-
+      {
+        "expo_push_token": "{{deviceToken}}",
+        "platform": "android"
+      }
+  auth:
+    type: bearer
+    token: "{{notificationToken}}"
+
+runtime:
+  scripts:
+    - type: before-request
+      code: |-
+        // Unique per run: the token is unique across the platform, and a literal would
+        // make a second run against the same database a reassignment rather than a
+        // creation.
+        bru.setVar("deviceToken", "ExponentPushToken[bruno" + Date.now() + "]");
+    - type: after-response
+      code: |-
+        const body = res.getBody();
+        if (body && body.success && body.data) {
+          bru.setVar("deviceId", body.data.id);
+        }
+    - type: tests
+      code: |-
+        test("returns 201", function () {
+          expect(res.getStatus()).to.equal(201);
+        });
+        const data = res.getBody().data;
+        test("the device is registered for the caller", function () {
+          expect(data.platform).to.equal("android");
+          expect(data.last_seen_at).to.be.a("string");
+          expect(data.expo_push_token).to.equal(bru.getVar("deviceToken"));
+        });
+
+docs: |-
+  E-50. A new `PUSH_DEVICE` row.
+  
+  The token is generated per run so a second run against the same database is a
+  reassignment (the next request) rather than a duplicate-key failure.
+
+settings:
+  encodeUrl: true
+  timeout: 0
+  followRedirects: true
+  maxRedirects: 5
+  forwardAuthorizationHeader: false

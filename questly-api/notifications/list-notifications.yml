@@ -1,0 +1,87 @@
+info:
+  name: List My Notifications
+  type: http
+  seq: 5
+  tags:
+    - smoke
+
+http:
+  method: GET
+  url: "{{baseUrl}}/api/v1/notifications/?limit=20"
+  auth:
+    type: bearer
+    token: "{{notificationToken}}"
+
+runtime:
+  scripts:
+    - type: after-response
+      code: |-
+        const data = res.getBody().data;
+        if (data && data.results) {
+          const seeded = data.results.find(function (row) {
+            return row.type === "new_application" &&
+              row.payload.quest_id === bru.getVar("notificationQuestId");
+          });
+          if (seeded) {
+            bru.setVar("notificationId", seeded.id);
+            bru.setVar("notificationSeq", seeded.seq);
+          }
+          bru.setVar("unreadBefore", data.unread_count);
+          bru.setVar("latestSeq", data.latest_seq);
+        }
+    - type: tests
+      code: |-
+        test("returns 200", function () {
+          expect(res.getStatus()).to.equal(200);
+        });
+        const data = res.getBody().data;
+        test("the envelope carries the four cursor fields", function () {
+          expect(data).to.have.property("results");
+          expect(data).to.have.property("next_cursor");
+          expect(data).to.have.property("has_more");
+          expect(data).to.have.property("latest_seq");
+          expect(data).to.have.property("unread_count");
+          expect(data.results).to.be.an("array");
+          expect(data.latest_seq).to.be.a("number");
+          expect(data.unread_count).to.be.a("number");
+        });
+        test("each row has the notification shape", function () {
+          expect(data.results.length).to.be.greaterThan(0);
+          const row = data.results[0];
+          expect(row).to.have.property("id");
+          expect(row).to.have.property("seq");
+          expect(row).to.have.property("type");
+          expect(row).to.have.property("payload");
+          expect(row).to.have.property("read_at");
+          expect(row).to.have.property("created_at");
+        });
+        test("the application just made produced a new_application for the giver", function () {
+          const seeded = data.results.find(function (row) {
+            return row.type === "new_application" &&
+              row.payload.quest_id === bru.getVar("notificationQuestId");
+          });
+          expect(seeded).to.not.be.undefined;
+          expect(seeded.payload.application_id).to.equal(bru.getVar("notificationApplicationId"));
+        });
+        test("results are newest first by seq", function () {
+          const seqs = data.results.map(function (row) { return row.seq; });
+          const sorted = seqs.slice().sort(function (a, b) { return b - a; });
+          expect(seqs).to.deep.equal(sorted);
+        });
+        test("there is at least one unread row", function () {
+          expect(data.unread_count).to.be.greaterThan(0);
+        });
+
+docs: |-
+  E-47: the caller's inbox, newest first by `seq`.
+  
+  The `new_application` row is the one this folder caused, found by its
+  `payload.quest_id` rather than by position — a collection run against a database
+  that already has rows must not depend on being the only ones there.
+
+settings:
+  encodeUrl: true
+  timeout: 0
+  followRedirects: true
+  maxRedirects: 5
+  forwardAuthorizationHeader: false

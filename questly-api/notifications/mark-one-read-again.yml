@@ -1,0 +1,36 @@
+info:
+  name: Mark One Read Again
+  type: http
+  seq: 10
+
+http:
+  method: POST
+  url: "{{baseUrl}}/api/v1/notifications/{{notificationId}}/read/"
+  auth:
+    type: bearer
+    token: "{{notificationToken}}"
+
+runtime:
+  scripts:
+    - type: tests
+      code: |-
+        test("returns 200, not a conflict", function () {
+          expect(res.getStatus()).to.equal(200);
+        });
+        test("the original timestamp is kept", function () {
+          expect(res.getBody().data.read_at).to.equal(bru.getVar("readAt"));
+        });
+        test("the badge did not fall again", function () {
+          expect(res.getBody().data.unread_count).to.equal(Number(bru.getVar("unreadAfterOne")));
+        });
+
+docs: |-
+  Marking read is naturally idempotent: "when did I read this" is a fact, not a
+  last-touch time, so a second call returns the first answer.
+
+settings:
+  encodeUrl: true
+  timeout: 0
+  followRedirects: true
+  maxRedirects: 5
+  forwardAuthorizationHeader: false

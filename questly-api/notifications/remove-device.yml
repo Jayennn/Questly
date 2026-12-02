@@ -1,0 +1,31 @@
+info:
+  name: Remove Device
+  type: http
+  seq: 18
+
+http:
+  method: DELETE
+  url: "{{baseUrl}}/api/v1/devices/{{deviceToken}}/"
+  auth:
+    type: bearer
+    token: "{{notificationToken}}"
+
+runtime:
+  scripts:
+    - type: tests
+      code: |-
+        test("returns 204 with no body", function () {
+          expect(res.getStatus()).to.equal(204);
+          const body = res.getBody();
+          expect(body === null || body === "").to.equal(true);
+        });
+
+docs: |-
+  E-51. `204`, because there is nothing to return: the row is gone.
+
+settings:
+  encodeUrl: true
+  timeout: 0
+  followRedirects: true
+  maxRedirects: 5
+  forwardAuthorizationHeader: false

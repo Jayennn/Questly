@@ -1,8 +1,10 @@
 # Deployment
 
-Two scheduled units, and nothing else. Everything the product promises on a timer
-— a quest expiring, an assignment timing out, escrow auto-releasing, a suspension
-lapsing — depends on these running.
+Three scheduled units, the process commands, and the environment a production
+host has to set. Everything the product promises on a timer — a quest expiring,
+an assignment timing out, escrow auto-releasing, a suspension lapsing, an
+identity document being deleted at the end of its retention — depends on these
+running.
 
 ## Install (systemd)
 
@@ -10,7 +12,8 @@ lapsing — depends on these running.
 sudo cp deploy/systemd/questly-*.service /etc/systemd/system/
 sudo cp deploy/systemd/questly-*.timer   /etc/systemd/system/
 sudo systemctl daemon-reload
-sudo systemctl enable --now questly-sweep.timer questly-reconcile.timer
+sudo systemctl enable --now questly-sweep.timer questly-reconcile.timer \
+  questly-maintenance.timer
 ```
 
 Check them:
@@ -34,12 +37,82 @@ sudo cp deploy/cron/questly.cron /etc/cron.d/questly
 The cron file carries the same intervals as the timers. `/etc/cron.d` requires the
 user field, which is why the entries name one.
 
+## The API process
+
+`manage.py runserver` is a development server: single-threaded, no timeouts, and
+Django says so on every start. Production runs **gunicorn** (it is a dependency of
+`backend`, so `uv sync` installs it):
+
+```bash
+cd /srv/questly/backend
+uv sync --frozen
+uv run python manage.py migrate
+uv run python manage.py collectstatic --noinput
+
+# 4 workers is `2 x cores + 1` for a 2-vCPU host; the request work here is
+# database-bound, so more workers than that mostly adds connection pressure.
+uv run gunicorn config.wsgi:application \
+  --bind 127.0.0.1:8000 \
+  --workers 4 \
+  --timeout 30 \
+  --graceful-timeout 30 \
+  --access-logfile - \
+  --error-logfile -
+```
+
+- **`--timeout 30`** is above the slowest endpoint (an image upload with its
+  re-encode) and below a load balancer's patience. A worker that exceeds it is
+  killed and replaced, which is the behaviour a stuck request should get.
+- **`--bind 127.0.0.1`**, not `0.0.0.0`: the reverse proxy terminates TLS and is
+  the only thing that should reach the port.
+- **`collectstatic`** populates `STATIC_ROOT` (`backend/staticfiles` by default,
+  `DJANGO_STATIC_ROOT` to move it) for the Django admin. Nothing else in this
+  project serves static files; the console in `admin/` is a separate build.
+- **`CONN_MAX_AGE`** (`DJANGO_CONN_MAX_AGE`) is 0 by default, which opens and
+  closes a connection per request. Set it to 60 on a host with no pooler, or to
+  the pooler's idle timeout at most when there is one — a connection held longer
+  than the pooler allows is a connection the pooler has already closed.
+
+### The admin console
+
+`admin/` is a Vite build, not a Django app. It talks to the API through
+`/api/v1/` on its own origin, so the deployment serves it from the same host:
+
+```bash
+cd /srv/questly/admin
+bun install --frozen-lockfile
+bun run build          # tsc -b && vite build -> dist/
+```
+
+Serve `dist/` as static files from the reverse proxy, with a fallback to
+`index.html` for the client-side routes (`/verifications`, `/moderation`, …). The
+console's `src/lib/api.ts` uses a relative `/api/v1` prefix precisely so it needs
+no build-time URL: one origin, one proxy, no CORS preflight.
+
+### Health and readiness
+
+Two probes, both unauthenticated because the load balancer has no token:
+
+| Path | Answers | Wire it to |
+|---|---|---|
+| `GET /api/v1/health/` | `200 {"status":"ok"}` from memory, touching nothing | the liveness probe — a failure means restart the process |
+| `GET /api/v1/health/ready/` | `200` with `checks.database` and `checks.cache`, or `503` | the readiness probe — a failure means take it out of rotation |
+
+Readiness runs `SELECT 1` on the database and a write-then-read against the
+shared cache, because those are the two dependencies every request needs and the
+cache is where the throttle counters live. Its body names only the failing
+dependency — `{"status":"unavailable","checks":{"database":"unavailable",
+"cache":"ok"}}` — and never an exception, a hostname, a port or a stack trace:
+the endpoint is public by necessity, so the detail goes to the log with its
+traceback and a bare word goes over the wire.
+
 ## The two cadences
 
 | Unit | Interval | What it does |
 |---|---|---|
 | `questly-sweep` | 5 min | `manage.py sweep` — assignment timeout, quest expiry, auto-release, sanction expiry, in that order |
 | `questly-reconcile` | 30 min | `manage.py reconcile_top_ups`, then `reconcile_withdrawals` |
+| `questly-maintenance` | daily 03:17 | `manage.py purge_orphan_objects`, then `purge_expired_documents` |
 
 The split is not cosmetic. The sweep is internal and idempotent: every step is a
 no-op when nothing is due, so running it more often than necessary costs a few
@@ -80,6 +153,73 @@ manage.py sweep --dry-run          # all four, counts only
   reconciliation unit rather than the sweep.
 - The nightly gamification reconciliation the contract describes. `recalculate`
   is the function it would call; nothing schedules it, and it is not written.
+- `manage.py purge_orphan_objects` / `purge_expired_documents` — scheduled, but in
+  the maintenance unit rather than the sweep: they touch object storage.
+
+## Production environment
+
+Everything below is off by default, so a local run needs none of it: `DEBUG=true`
+over plain HTTP keeps working, the mobile web build keeps reaching the API, and
+the test suite is unaffected. A deployment sets them, and `manage.py check
+--deploy` is the check that they were set.
+
+| Variable | Production value | Why |
+|---|---|---|
+| `DJANGO_DEBUG` | `false` | A debug page prints settings, SQL and tracebacks |
+| `DJANGO_SECRET_KEY` | a generated 50+ char value | Signs every JWT; rotating it signs everyone out |
+| `DJANGO_ALLOWED_HOSTS` | the real hostnames, comma-separated | A wildcard lets a forged `Host` header through |
+| `DJANGO_BEHIND_TLS_PROXY` | `true` | Trusts `X-Forwarded-Proto` from the proxy — without it Django sees plain HTTP behind TLS |
+| `DJANGO_SECURE_SSL_REDIRECT` | `true` | Redirects HTTP to HTTPS |
+| `DJANGO_SECURE_COOKIES` | `true` | Secure-only session **and** CSRF cookies |
+| `DJANGO_SECURE_HSTS_SECONDS` | `31536000` | HSTS, one year. `0` (the default) sends no header — correct for a host that is not HTTPS-only |
+| `DJANGO_SECURE_HSTS_INCLUDE_SUBDOMAINS` | `true` | Only once every subdomain is HTTPS |
+| `DJANGO_SECURE_HSTS_PRELOAD` | `true` | Only once you intend to submit to the preload list |
+| `DJANGO_CONN_MAX_AGE` | `60` (or the pooler's idle timeout) | Reuse connections between requests |
+| `DJANGO_EMAIL_BACKEND` | `django.core.mail.backends.smtp.EmailBackend` | The default console backend delivers nothing; `check --deploy` reports it as `mail.E001` |
+| `CORS_ALLOWED_ORIGINS` | the console's origin(s) | Defaults are `localhost:8081` for the dev server |
+
+**`DJANGO_BEHIND_TLS_PROXY` and `DJANGO_SECURE_SSL_REDIRECT` travel together.**
+Enabling the redirect without the proxy header is a redirect loop: Django never
+learns the request was already HTTPS. Enabling the proxy header without a proxy
+that overwrites it is worse — a client can send `X-Forwarded-Proto: https` itself.
+
+The full check, as CI and a deployment run it:
+
+```bash
+DJANGO_DEBUG=false \
+DJANGO_SECRET_KEY="$(python -c 'import secrets; print(secrets.token_urlsafe(50))')" \
+DJANGO_ALLOWED_HOSTS=questly.example.com \
+DJANGO_BEHIND_TLS_PROXY=true DJANGO_SECURE_SSL_REDIRECT=true \
+DJANGO_SECURE_COOKIES=true DJANGO_SECURE_HSTS_SECONDS=31536000 \
+DJANGO_SECURE_HSTS_INCLUDE_SUBDOMAINS=true DJANGO_SECURE_HSTS_PRELOAD=true \
+DJANGO_CONN_MAX_AGE=60 \
+DJANGO_EMAIL_BACKEND=django.core.mail.backends.smtp.EmailBackend \
+uv run python manage.py check --deploy
+```
+
+Expected: `System check identified no issues (0 silenced).`
+
+### Push delivery
+
+`PUSH_DISPATCHER` defaults to `apps.notifications.services.push.LocalDispatcher`,
+which writes a DEBUG line and returns — no network call. Notifications are still
+written and readable through `E-47`…`E-51`, because the row is the durable record
+and the push is an optimisation on top of it. A deployment that wants delivery to
+devices sets the variable to its own `PushDispatcher` implementation:
+
+```bash
+PUSH_DISPATCHER=myproject.push.ExpoDispatcher
+```
+
+The class implements one method — `dispatch(*, tokens, notification)` — and is
+resolved per call, so a failure inside it never fails the request that produced
+the notification. Nothing else changes: the tokens come from `PUSH_DEVICE`, which
+`E-50` fills.
+
+`X-Request-ID` is exposed to browsers by `CORS_EXPOSE_HEADERS` and allowed on
+requests by `CORS_ALLOW_HEADERS`; both are set unconditionally, so a deployment
+gets the same correlation behaviour the dev proxy has. The header is on every
+response including the probes.
 
 ## Logs
 
@@ -152,31 +292,43 @@ must not write counters into a table a running server is reading.
 
 ## Object storage
 
-Identity documents live in a private S3-compatible bucket. Locally that is MinIO
-from `docker-compose.yml`; in a deployment it is S3, and the backend reaches both
-through the same client — only the endpoint differs.
+Two private S3-compatible buckets: identity documents, and quest completion
+photos. Locally they are MinIO from `docker-compose.yml`; in a deployment they are
+S3, and the backend reaches both through the same client — only the endpoint and
+the bucket names differ.
 
 ```bash
 docker compose up -d minio minio-init
 ```
 
-`minio-init` creates the bucket once and then exits. It is a separate service
-rather than a line in the README because a bucket that does not exist makes every
-upload answer `503`, and "run this curl by hand" is a setup step that gets
-forgotten.
+`minio-init` creates **both** buckets once and then exits. It is a separate
+service rather than a line in the README because a bucket that does not exist
+makes every upload answer `503 STORAGE_UNAVAILABLE`, and "run this curl by hand"
+is a setup step that gets forgotten.
 
-| Setting | Value locally |
-|---|---|
-| `KTP_BUCKET_NAME` | `questly-ktp` |
-| `AWS_ACCESS_KEY_ID` / `AWS_SECRET_ACCESS_KEY` | `questly` / `questly-secret` |
-| `AWS_S3_ENDPOINT_URL` | `http://127.0.0.1:9000` |
-| `AWS_S3_ADDRESSING_STYLE` | `path` — MinIO serves buckets path-style |
+| Setting | Value locally | What it holds |
+|---|---|---|
+| `KTP_BUCKET_NAME` | `questly-ktp` | identity documents (E-05) |
+| `EVIDENCE_BUCKET_NAME` | `questly-evidence` | completion photos (E-34) |
+| `AWS_ACCESS_KEY_ID` / `AWS_SECRET_ACCESS_KEY` | `questly` / `questly-secret` | — |
+| `AWS_S3_ENDPOINT_URL` | `http://127.0.0.1:9000` | — |
+| `AWS_S3_ADDRESSING_STYLE` | `path` — MinIO serves buckets path-style | — |
 
-**The bucket is private and nothing here can make it otherwise.** No ACL is set
-on upload, no custom domain is configured, and every read is a presigned URL that
-expires in `PRESIGNED_URL_TTL_SECONDS` (600). A signed URL is a bearer token for
-one identity document: it is never logged, never cached, and never embedded in a
-notification.
+**Two buckets, not one with two prefixes.** A prefix is a naming convention; a
+bucket is a policy. An IAM principal scoped to `KTP_BUCKET_NAME` cannot read the
+evidence bucket, so a mistake in one path cannot expose the other. A deployment
+gives the application exactly those two buckets and nothing else.
+
+**Both buckets are private and nothing here can make them otherwise.** No ACL is
+set on upload, no custom domain is configured, and every read is a presigned URL
+that expires in `PRESIGNED_URL_TTL_SECONDS` (600). A signed URL is a bearer token
+for one document or one photo: it is never logged, never cached, and never
+embedded in a notification.
+
+Completion photos are additionally bounded and re-encoded on the way in —
+`EVIDENCE_MAX_BYTES` (8 MB), `EVIDENCE_MIN_WIDTH`/`EVIDENCE_MIN_HEIGHT`
+(320x240), `EVIDENCE_MAX_ITEMS` (5 per quest). The re-encode is what strips EXIF,
+so a photo of a doorstep does not carry the coordinates of the doorstep.
 
 ### If the MinIO image is unavailable
 
@@ -207,6 +359,7 @@ c = boto3.client('s3', endpoint_url='http://127.0.0.1:9000',
                  region_name='us-east-1',
                  config=Config(s3={'addressing_style': 'path'}))
 c.create_bucket(Bucket='questly-ktp')
+c.create_bucket(Bucket='questly-evidence')
 "
 ```
 
@@ -240,9 +393,12 @@ direnv exec . .venv/bin/python manage.py purge_orphan_objects
 
 The upload path deletes its own object when the row fails to commit, so the sweep
 exists for the case that path cannot cover: the process dying between the write
-and the delete. It is not part of `sweep`, because it touches object storage
-rather than the database and a storage outage must not delay a quest from
-expiring — run it on its own timer, daily is enough.
+and the delete. **One run sweeps both buckets** — a deployment that remembered one
+timer and forgot the other would leave one of them growing forever.
+
+It is not part of `sweep`, because it touches object storage rather than the
+database and a storage outage must not delay a quest from expiring. It runs on
+`questly-maintenance` (daily, 03:17) together with the retention purge below.
 
 ### The retention purge
 
@@ -259,7 +415,8 @@ cleared. What expires is the identity document, not the record that a decision w
 made — an audit trail that forgets its decisions is not one. Each purge writes
 `ktp_document_purged` with the retention deadline and the key that was removed.
 
-Run it daily alongside the orphan sweep. It is deliberately not part of `sweep`:
+Run it daily alongside the orphan sweep — both live in the same unit
+(`questly-maintenance.service`, 03:17). It is deliberately not part of `sweep`:
 that command is about quest state, and a storage outage must not be able to delay
 a quest from expiring.
 

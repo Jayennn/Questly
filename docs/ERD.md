@@ -498,6 +498,8 @@ the real Django table names.
 | `REPORT` | `moderation_report` | |
 | — | `moderation_action` | **Added**: the recorded moderation decision |
 | `AUDIT_LOG` | `audit_audit_log` | Append-only |
+| `NOTIFICATION` | `notifications_notification` | Plus `seq`, a `bigint` drawn from `notifications_notification_seq` — the polling watermark and cursor key |
+| `PUSH_DEVICE` | `notifications_push_device` | `expo_push_token` unique across the platform, not per user: a device that changes hands is one row reassigned |
 | — | `questly_cache` | The database cache backend; created by `migrate`, not by a model |
 
 ### Tables in the diagram that were not built
@@ -506,7 +508,6 @@ the real Django table names.
 |---|---|
 | `CONVERSATION` | `[Post-MVP / Not Yet Implemented]` — chat is not built; invariant 13 is untestable |
 | `MESSAGE` | `[Post-MVP / Not Yet Implemented]` |
-| `NOTIFICATION` | `[Post-MVP / Not Yet Implemented]` |
 | `LOCATION_UPDATE` | `[Post-MVP / Not Yet Implemented]` — location is a static per-quest point |
 | `BADGE` | `[Post-MVP / Not Yet Implemented]` — no catalogue exists; `badges: []` |
 | `USER_BADGE` | `[Post-MVP / Not Yet Implemented]` |

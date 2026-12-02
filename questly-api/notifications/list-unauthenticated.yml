@@ -1,0 +1,31 @@
+info:
+  name: List Notifications Unauthenticated
+  type: http
+  seq: 22
+
+http:
+  method: GET
+  url: "{{baseUrl}}/api/v1/notifications/"
+
+runtime:
+  scripts:
+    - type: tests
+      code: |-
+        test("returns 401", function () {
+          expect(res.getStatus()).to.equal(401);
+        });
+        test("the envelope carries a code", function () {
+          expect(res.getBody().error.code).to.be.a("string");
+        });
+
+docs: |-
+  Every notification endpoint requires a session. An unauthenticated read is
+  `401`, never an empty list — an empty list would look like "you have no
+  notifications" to a client whose token expired.
+
+settings:
+  encodeUrl: true
+  timeout: 0
+  followRedirects: true
+  maxRedirects: 5
+  forwardAuthorizationHeader: false

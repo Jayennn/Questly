@@ -91,11 +91,11 @@ one. See §1.3 for that decision.
 | E-44 | Admin: forward a report | `/api/v1/admin/reports/{id}/forward/` | `POST` | ✅ Implemented |
 | E-45 | Admin: reject a report | `/api/v1/admin/reports/{id}/reject/` | `POST` | ✅ Implemented |
 | **E-46** | **Admin: delete a violating chat message** | — | — | ⛔ **Post-MVP / Not Implemented** |
-| **E-47** | **List my notifications** | — | — | ⛔ **Post-MVP / Not Implemented** |
-| **E-48** | **Mark one notification as read** | — | — | ⛔ **Post-MVP / Not Implemented** |
-| **E-49** | **Mark all notifications as read** | — | — | ⛔ **Post-MVP / Not Implemented** |
-| **E-50** | **Register a push device** | — | — | ⛔ **Post-MVP / Not Implemented** |
-| **E-51** | **Remove a push device** | — | — | ⛔ **Post-MVP / Not Implemented** |
+| E-47 | List my notifications | `/api/v1/notifications/` | `GET` | ✅ Implemented (cursor listing + `after_seq`) |
+| E-48 | Mark one notification as read | `/api/v1/notifications/{id}/read/` | `POST` | ✅ Implemented (idempotent) |
+| E-49 | Mark all notifications as read | `/api/v1/notifications/read-all/` | `POST` | ✅ Implemented |
+| E-50 | Register a push device | `/api/v1/devices/` | `POST` | ✅ Implemented (token reassigned when the device changed hands) |
+| E-51 | Remove a push device | `/api/v1/devices/{expo_push_token}/` | `DELETE` | ✅ Implemented (`204`) |
 | E-52 | Read my gamification profile | `/api/v1/gamification/me/` | `GET` | ✅ Implemented |
 | E-53 | Read the leaderboard | `/api/v1/gamification/leaderboard/` | `GET` | ✅ Implemented (weekly + monthly) |
 | E-54 | Admin: list reported quests | `/api/v1/admin/quests/reported/` | `GET` | ✅ Implemented |
@@ -112,18 +112,17 @@ one. See §1.3 for that decision.
 | E-66 | Admin: reconcile one withdrawal | `/api/v1/admin/withdrawals/{id}/reconcile/` | `POST` | ✅ Implemented |
 | **E-67** | **Read closed conversations of a quest** | — | — | ⛔ **Post-MVP / Not Implemented** |
 
-**Totals: 55 implemented, 12 not implemented.**
+**Totals: 60 implemented, 7 not implemented.**
 
 Deferred set, stated explicitly: `E-21`, `E-32`, `E-33`, `E-39`, `E-40`, `E-46`,
-`E-47`, `E-48`, `E-49`, `E-50`, `E-51`, `E-67`.
+`E-67`.
 
-The deferred twelve fall into three groups and are blocked on the same three
+The deferred seven fall into three groups and are blocked on the same three
 absent subsystems:
 
 | Group | Endpoints | Blocked on |
 |---|---|---|
 | Chat | `E-39`, `E-40`, `E-46`, `E-67` | No `CONVERSATION` / `MESSAGE` tables, no chat service, no moderation of messages |
-| Notifications | `E-47`…`E-51` | No `NOTIFICATION` table, no push adapter, no emitter |
 | Location tracking | `E-32`, `E-33` | No `LOCATION_UPDATE` table; location is static per quest |
 | Escrow read | `E-21` | No escrow read endpoint; escrow state is reachable only through the quest and the admin queue |
 
@@ -231,6 +230,48 @@ by id is the difference between "verified once" and "verified per request, if at
 all". The withdrawal row still copies the destination, so deleting a saved account
 never rewrites the history of money already sent.
 
+### 1.6 Notifications (E-47 … E-51) — the inbox is the record
+
+`apps/notifications/` holds `NOTIFICATION` and `PUSH_DEVICE`. Every endpoint the
+contract defines is implemented at the contract's path, with the project's
+trailing slash.
+
+| Concern | Contract | Implementation |
+|---|---|---|
+| Listing | `cursor`, `limit`, `after_seq`, `unread_only`, `type`, `latest_seq`, `unread_count` | All implemented. `cursor` is a signed, filter-fingerprinted payload with a 24-hour TTL (`CURSOR_TTL_HOURS`); a tampered one is `400 INVALID_CURSOR`, one from another filter set is `400 CURSOR_FILTER_MISMATCH` |
+| Ordering key | `seq`, monotonic per table | A PostgreSQL sequence behind a `bigint` column with `db_default=nextval(...)`, so `seq` is assigned by the database and read back on insert. It is not the primary key — the API identifies a row by UUID |
+| Mark read | `200` with the original timestamp on a repeat | Implemented; `read_at` is written once |
+| Another user's notification | `404 RESOURCE_NOT_FOUND` | Implemented; every queryset starts from `recipient=request.user` |
+| Device registration | token unique across the platform, reassigned when the device changes hands | Implemented; one row per token, `last_seen_at` refreshed |
+| Device removal | `204` | Implemented; another account's token is `404` |
+
+**Emitted types (15 of 17).** `new_application`, `application_approved`,
+`application_rejected`, `quest_cancelled`, `quest_reopened`, `quest_expired`,
+`assignment_timed_out`, `evidence_uploaded`, `funds_released`, `new_rating`,
+`verification_approved`, `verification_rejected`, `withdrawal_settled`,
+`withdrawal_failed`, `sanction_lifted`. `new_message` and `message_removed` are
+declared and never produced: chat is not built.
+
+**Transaction safety.** A row is written in the caller's transaction, so a
+rollback takes it with the transition that produced it. Push dispatch is
+scheduled with `transaction.on_commit`, so a phone is never told about something
+that did not happen. `notify()` catches every failure: a notification that cannot
+be stored never fails the quest, the payout, or the rating that produced it.
+
+**Push delivery is a seam, not a provider.** `PUSH_DISPATCHER` resolves
+`apps.notifications.services.push.PushDispatcher`; the shipped
+`LocalDispatcher` logs and returns. There is no Expo credential in this build, so
+the honest statement is: the in-app inbox is complete and authoritative, and
+delivery to a device is wired but not configured. The same shape as
+`EVIDENCE_MODERATOR`.
+
+**One deliberate gap.** A ban (E-60) releases the assignments the banned account
+held, which reopens those quests — but the contract's production matrix names no
+type for "your assignment ended because the other party was banned", and
+`quest_reopened` is attributed only to E-30. Rather than invent a type, the
+emitter is omitted: the Quest Giver sees the reopened quest on the board, and the
+notification gap is recorded here instead of papered over.
+
 ---
 
 ## 2. Functional & NFR Delta
@@ -240,7 +281,7 @@ never rewrites the history of money already sent.
 | Feature | Contract reference | State | Why deferred |
 |---|---|---|---|
 | **Chat** | E-39, E-40, E-46, E-67; FR-024–026; US 43–46 | Not built | Needs `CONVERSATION`/`MESSAGE`, a polling watermark, and message moderation. The largest remaining product gap. |
-| **Notifications** | E-47…E-51; FR-036–038; US 69–74 | Not built | Needs a `NOTIFICATION` table, an emitter at each state change, and a push adapter (Expo Push). Every state change today is discovered by refreshing. |
+| **Push transport** | FR-036–038 (the delivery half) | Built as a seam, not a provider | `E-47`…`E-51` are implemented and every live transition emits a `NOTIFICATION` row, so the in-app inbox is authoritative. Delivery to a phone is a `PushDispatcher` seam whose shipped implementation (`LocalDispatcher`) makes no network call: there is no Expo credential in this build. A deployment sets `PUSH_DISPATCHER` to its own implementation. |
 | **Periodic location updates** | E-32, E-33; FR-022/023; US 26/35 | Not built | Needs `LOCATION_UPDATE`. Location is a static per-quest point; fuzzy before acceptance, precise after. |
 | **Profile photo upload** | FR-005 ("name, photo, and phone number"); US 10 | Not built | `User` has no photo column; `PATCH /users/me/` accepts `username` and `phone_number`. |
 | **Badges** | FR-033; `BADGE`/`USER_BADGE` | Not built | No catalogue exists. `GET /gamification/me/` returns `badges: []` — the truthful answer rather than a placeholder award. |
@@ -317,10 +358,13 @@ it exists. `manage.py purge_orphan_objects` sweeps both buckets in one run.
 | Welcome | `/welcome` | ✅ Built |
 | Login | `/login` | ✅ Built (email + password; "Continue with Google" is a disabled placeholder) |
 | Home | `/(tabs)/index` | ✅ Built — wallet card, running mission, quest board teaser |
-| **Explore** | `/(tabs)/explore` | ⚠️ **Stub** — renders the title only. The Guild list and the map are not built. |
+| **Explore** | `/(tabs)/explore` | ✅ Built — Guild list + **Map** toggle, category chips, on-page search, pin preview card, recenter; notification bell in the header |
+| **Notifications** | `/notifications` | ✅ Built — All/Unread filters, mark-all, unread dot, deep link per type, pull-to-refresh, pagination. Bell with a live unread badge on Home and Explore |
+| **Publish** | `/publish` | ✅ Built — quest form with an interactive **map pin picker** (`LocationPickerMap`), plus "use current location" |
 | History | `/(tabs)/history` | ✅ Built — both scopes (`mine`, `assigned`) |
 | Profile | `/(tabs)/profile` | ✅ Built — trust score, rating average, verification state, navigation |
-| Quest detail sheet | `/quest/[id]` | ✅ Built — apply, evidence, complete, confirm payout, two-way rating |
+| Quest detail sheet | `/quest/[id]` | ✅ Built — apply, evidence, complete, confirm payout, two-way rating, **Location mini-map** |
+| **Quest map & route** | `/quest/[id]/route` | ✅ Built — full-screen in-app map, exact pin vs fuzzy ring, OSRM route polyline + distance/ETA, external-maps link as a secondary action |
 | Top-up | `/top-up` | ✅ Built — QRIS |
 | Withdraw | `/withdraw` | ✅ Built — saved destinations, payout status |
 | Statement | `/statement` | ✅ Built — paginated ledger |
@@ -333,8 +377,10 @@ working features):
 |---|---|---|
 | **"Chat" button** | `components/running-mission-card.tsx:61` fires `onChat` | `app/(tabs)/index.tsx:138` never passes the prop, and there is no chat route, no chat hook, and no chat API. The button does nothing. |
 | **"Continue with Google"** | `app/login.tsx` | `disabled` with an explanatory footer. No OAuth flow exists. |
-| **Map UI** | `app/(tabs)/explore.tsx` | No map library is installed; the screen is a title. Location is shown as text in the quest sheet. |
 | **Quest photo on the sheet** | `components/quest-detail-sheet.tsx` | Renders an `image-outline` placeholder: quests carry no media field. |
+| **Periodic live location** | — | `E-32`/`E-33` live location tracking stays deferred (no `LOCATION_UPDATE` table, no endpoint). The map reads a single foreground fix; it does not stream positions. |
+| **Guild search** | `app/(tabs)/explore.tsx` | The listing has no free-text parameter, so the search box filters the page already fetched. It says "Search on this page" rather than implying a server-side search. |
+| **Guild radius** | `app/(tabs)/explore.tsx` | Displayed, not adjustable: `radius_km` is fixed at 2 km server-side and any other value is a `400`. |
 
 ### 3.2 Admin console (`admin/`, React + Vite + TypeScript)
 
@@ -401,4 +447,5 @@ See [`ERD.md`](ERD.md) §"Implementation alignment" for the table-level markers.
 
 | Version | Date | Change |
 |---|---|---|
+| 1.1 | 2 Dec 2026 | In-app notifications (`E-47`…`E-51`) implemented: `NOTIFICATION` and `PUSH_DEVICE`, a cursor listing with `after_seq`, owner-scoped read/read-all, device registration and removal, and an emitter at each live transition (15 of the contract's 17 types). Endpoint totals move from 55/12 to 60/7. Push delivery is a `PUSH_DISPATCHER` seam whose shipped implementation makes no network call. §1.6 records the subsystem, its transaction rules, and the one emitter the contract does not name. |
 | 1.0 | 2 Dec 2026 | First version. Created to reconcile `SPECIFICATION.md` v2.11, `API-CONTRACT.md` v1.11, `IMPLEMENTATION.md` and `ERD.md` with the built system. Records 55 implemented / 12 deferred endpoints, the `/api/v1/` decision, the evidence and withdrawal shape evolutions, the 5-year KTP retention policy, and the client surface gaps. |

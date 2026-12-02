@@ -1,0 +1,48 @@
+info:
+  name: Seed Application
+  type: http
+  seq: 4
+  tags:
+    - smoke
+
+http:
+  method: POST
+  url: "{{baseUrl}}/api/v1/quests/{{notificationQuestId}}/apply/"
+  body:
+    type: json
+    data: |-
+      {
+        "message": "I can deliver this within the hour."
+      }
+  auth:
+    type: bearer
+    token: "{{notificationApplicantToken}}"
+
+runtime:
+  scripts:
+    - type: after-response
+      code: |-
+        const body = res.getBody();
+        if (body && body.success && body.data && body.data.application) {
+          bru.setVar("notificationApplicationId", body.data.application.id);
+        }
+    - type: tests
+      code: |-
+        test("returns 201", function () {
+          expect(res.getStatus()).to.equal(201);
+        });
+        test("the quest moved to applied", function () {
+          expect(res.getBody().data.quest.status).to.equal("applied");
+        });
+
+docs: |-
+  The domain event. Applying is what emits `new_application` to the Quest Giver
+  (FR-036, story 69) — nothing in this folder writes a notification directly,
+  because no endpoint does (API-CONTRACT §16.2).
+
+settings:
+  encodeUrl: true
+  timeout: 0
+  followRedirects: true
+  maxRedirects: 5
+  forwardAuthorizationHeader: false

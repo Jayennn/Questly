@@ -1,0 +1,78 @@
+info:
+  name: Readiness Check
+  type: http
+  seq: 3
+  tags:
+    - smoke
+
+http:
+  method: GET
+  url: "{{baseUrl}}/api/v1/health/ready/"
+
+runtime:
+  scripts:
+    - type: tests
+      code: |-
+        test("returns 200", function () {
+          expect(res.getStatus()).to.equal(200);
+        });
+        test("both dependencies answer", function () {
+          const body = res.getBody();
+          expect(body.status).to.equal("ok");
+          expect(body.checks.database).to.equal("ok");
+          expect(body.checks.cache).to.equal("ok");
+        });
+        test("the probe names no infrastructure", function () {
+          // The endpoint is public — the load balancer that calls it has no
+          // token — so a failure must say which dependency is down and nothing
+          // about why: no host, no port, no driver message, no traceback.
+          const text = JSON.stringify(res.getBody());
+          expect(text).to.not.include("Traceback");
+          expect(text).to.not.include("psycopg");
+          expect(text).to.not.include("5432");
+        });
+        test("the readiness path is versioned like every other route", function () {
+          expect(res.getBody()).to.not.have.property("data");
+        });
+
+docs: |-
+  Readiness probe (`GET /api/v1/health/ready/`). Public, and it **does** touch
+  its dependencies.
+
+  Liveness answers "is this process alive" — a failure means restart it.
+  Readiness answers "can this process serve traffic right now" — a failure means
+  take it out of the load balancer, because every replica shares the fault.
+
+  Two checks, both of which every request needs:
+
+  | Check | What it does |
+  |---|---|
+  | `database` | `SELECT 1` on the Django connection — the ledger lives here |
+  | `cache` | a write and a read of a short-lived key — the throttle counters live here |
+
+  `SELECT 1` rather than a count over a real table: the probe runs every few
+  seconds forever, and a counting query would be permanent load to answer a
+  question about a socket.
+
+  **A degraded dependency answers `503`**, with the failing check named and
+  nothing else:
+
+  ```json
+  {"status": "unavailable", "checks": {"database": "unavailable", "cache": "ok"}}
+  ```
+
+  No exception text, no SQL, no host or port, no stack trace. The exception is
+  logged with its traceback instead, where an operator can read it and an
+  anonymous caller cannot — the endpoint is unauthenticated by necessity, so
+  anything in the body is public.
+
+  Expected: 200 with both checks `ok`. On a healthy stack this request passes;
+  run it after `system/Health Check` to prove the server can also reach its
+  dependencies.
+
+settings:
+  encodeUrl: true
+  timeout: 0
+  followRedirects: true
+  maxRedirects: 5
+  forwardAuthorizationHeader: false

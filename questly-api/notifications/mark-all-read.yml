@@ -1,0 +1,38 @@
+info:
+  name: Mark All Read
+  type: http
+  seq: 20
+
+http:
+  method: POST
+  url: "{{baseUrl}}/api/v1/notifications/read-all/"
+  auth:
+    type: bearer
+    token: "{{notificationToken}}"
+
+runtime:
+  scripts:
+    - type: tests
+      code: |-
+        test("returns 200", function () {
+          expect(res.getStatus()).to.equal(200);
+        });
+        const data = res.getBody().data;
+        test("it reports how many rows it cleared", function () {
+          expect(data.marked_read).to.be.a("number");
+          expect(data.marked_read).to.be.greaterThan(0);
+        });
+        test("the badge is empty", function () {
+          expect(data.unread_count).to.equal(0);
+        });
+
+docs: |-
+  E-49. The count is the rows this call changed, not the total: a second call
+  reports `0` and the badge stays at zero.
+
+settings:
+  encodeUrl: true
+  timeout: 0
+  followRedirects: true
+  maxRedirects: 5
+  forwardAuthorizationHeader: false

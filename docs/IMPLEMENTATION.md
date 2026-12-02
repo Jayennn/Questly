@@ -174,7 +174,7 @@ can find the code.
 | `gamification` | **`apps.gamification`** | XP, level, Trust Score, leaderboard (weekly and monthly). No badges. |
 | `ratings` | **`apps.ratings`** | two-way ratings and the closing window |
 | `reports` | **`apps.moderation`** | reports **and** the moderation flow: quest deletion, user sanctions, reported-quest and reported-user queues |
-| `notifications` | — | `[Deferred to Post-MVP]` |
+| `notifications` | **`apps.notifications`** | the inbox (`NOTIFICATION`), push devices (`PUSH_DEVICE`), and a `PUSH_DISPATCHER` seam whose shipped implementation makes no network call |
 | `audit` | **`apps.audit`** | the append-only log of Admin actions and transactions, plus request-id correlation and the liveness/readiness probes |
 
 ### Key Technical Decisions
@@ -262,7 +262,8 @@ In addition to the entities already implied by the DFD (users, quests, wallet, c
 | `ASSIGNMENT_START_GRACE_HOURS=2`, `AUTO_RELEASE_ENABLED=true`, `AUTO_RELEASE_HOURS=24` | ✅ All three, environment-overridable |
 | KTP retention in private storage | ✅ Retained, but **with a 5-year deadline** rather than forever — `KTP_RETENTION_YEARS`, `retention_until`, `manage.py purge_expired_documents` (see SPEC §5.7) |
 | — | **Added:** `wallet_bank_account` (saved payout destinations), `quests_quest_evidence` (completion photos), `wallet_withdrawal` reconciliation columns |
-| — | **Not built:** `CONVERSATION`, `MESSAGE`, `NOTIFICATION`, `LOCATION_UPDATE`, `BADGE`, `USER_BADGE` |
+| `notifications_notification`, `notifications_push_device` | **Added:** the inbox and the delivery addresses. `seq` comes from a PostgreSQL sequence (`notifications_notification_seq`) via `db_default` |
+| — | **Not built:** `CONVERSATION`, `MESSAGE`, `LOCATION_UPDATE`, `BADGE`, `USER_BADGE` |
 
 ## Testing Decisions
 

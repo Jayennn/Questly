@@ -1,0 +1,39 @@
+info:
+  name: List By Type
+  type: http
+  seq: 7
+
+http:
+  method: GET
+  url: "{{baseUrl}}/api/v1/notifications/?type=new_application&limit=20"
+  auth:
+    type: bearer
+    token: "{{notificationToken}}"
+
+runtime:
+  scripts:
+    - type: tests
+      code: |-
+        test("returns 200", function () {
+          expect(res.getStatus()).to.equal(200);
+        });
+        const data = res.getBody().data;
+        test("every row is the requested type", function () {
+          expect(data.results.length).to.be.greaterThan(0);
+          data.results.forEach(function (row) {
+            expect(row.type).to.equal("new_application");
+          });
+        });
+
+docs: |-
+  The `type` filter accepts a comma-separated list and is case-insensitive. An
+  unknown value answers `400 VALIDATION_ERROR` naming the parameter, rather than
+  silently returning everything — see `users/`'s error-shape requests for the
+  envelope.
+
+settings:
+  encodeUrl: true
+  timeout: 0
+  followRedirects: true
+  maxRedirects: 5
+  forwardAuthorizationHeader: false

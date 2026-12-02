@@ -4,6 +4,45 @@ Open decisions and the state of the work around them. Sections marked done
 record what exists in the codebase today; anything under "still missing" is not
 implemented.
 
+## Where this stands
+
+The product loop is complete end to end: publish → apply → accept → start →
+upload proof → complete → confirm → pay → rate, with escrow, withdrawals,
+verification, moderation, sanctions, audit and the two clients over it.
+
+**Pre-launch operational blockers.** None in code. What is left is a deployment
+doing what `deploy/README.md` says:
+
+| Item | Why it blocks a launch |
+|---|---|
+| Set the production environment | `DJANGO_DEBUG=false`, a real `SECRET_KEY`, `DJANGO_ALLOWED_HOSTS`, and the hardening block (`DJANGO_SECURE_SSL_REDIRECT`, `DJANGO_SECURE_COOKIES`, `DJANGO_SECURE_HSTS_SECONDS`, `DJANGO_BEHIND_TLS_PROXY`, `DJANGO_CONN_MAX_AGE`). `manage.py check --deploy` passes with them and fails without them. |
+| Real gateway credentials | `XENDIT_MODE=live` refuses to start with a development key, and a development key in live mode is refused too. |
+| Two private buckets | `KTP_BUCKET_NAME` and `EVIDENCE_BUCKET_NAME`, created by `minio-init` locally and by the deployment's own provisioning elsewhere. An absent bucket answers `503` on every upload. |
+| Three timers | `questly-sweep` (5 min), `questly-reconcile` (30 min), `questly-maintenance` (daily). Without the first, no quest ever expires or auto-releases. |
+| A real WSGI server | `manage.py runserver` is not one; the deployment runs gunicorn (a dependency) behind a TLS-terminating proxy. |
+
+**Post-launch enhancements**, in rough order of value:
+
+1. **Account-owner inquiry** — `name_checked_by: provider` needs a bank API that
+   answers "who owns this number". Today the check is a string comparison against
+   a KTP, and the field says `identity` rather than pretending otherwise.
+2. **Automated content classification for evidence.** `EvidenceModerator` is an
+   interface with a deterministic local implementation; a real provider is one
+   class. A person is the judge until then, which is why removal exists.
+3. **Chat** (`E-39`/`E-40`/`E-46`/`E-67`) — the largest remaining product gap,
+   and the reason message deletion has nowhere to live.
+4. **Configured push delivery** — the inbox (`E-47`…`E-51`) is built and every live
+   transition writes a notification, but `PUSH_DISPATCHER` ships as a local
+   implementation that makes no network call. A deployment with an Expo
+   credential supplies its own `PushDispatcher`; see the section below.
+5. **Badges** — a `BADGE` catalogue and the awards behind it; `badges: []` is the
+   honest answer until one exists.
+6. **Location updates** (`E-32`/`E-33`) and **escrow read** (`E-21`).
+7. **XP history cursor** — 20 awards and `has_more`, no cursor.
+8. **`AUTH_USER_MODEL`** — until it is set, `/admin/` logs in against Django's own
+   `auth.User` and cannot reach the accounts the API creates. The console in
+   `admin/` is the real moderation surface, so this is tidying rather than a gap.
+
 ## Admin — sanctions and audit now exist
 
 `account_status` was enforced by authentication and the apply gate from the first
@@ -62,11 +101,11 @@ Still missing:
   API that answers "who owns this account number". Until then the platform's claim
   is a string comparison against a KTP, and the field says so.
 
-One caveat, not a gap: MinIO's images are refused by this environment's
-registries, so the storage access model was proved against `versitygw` instead —
-bare URL `403`, tampered signature `403`, expired URL `403`, signed URL
-`200 image/jpeg`. The code path is identical and `docker-compose.yml` is
-unchanged, but no run here used the exact container it names.
+The storage access model was proved twice: against `versitygw` (bare URL `403`,
+tampered signature `403`, expired URL `403`, signed URL `200 image/jpeg`) and,
+since the MinIO image became pullable here, against the `docker-compose.yml`
+container itself — `minio-init` creates both buckets and an upload through the API
+is readable only through its presigned URL.
 
 ## Reports and moderation — done
 
@@ -152,9 +191,10 @@ against Django's own `auth.User`, so the accounts the API creates cannot reach i
    capability.
 
 5. ~~**Django admin or a separate SPA?**~~ A separate SPA: `admin/` is a React +
-   Vite console (the design contract's choice) and is scaffolded but not built
-   out. Django admin stays enabled but is disconnected from this project's
-   `User` while `AUTH_USER_MODEL` is unset.
+   Vite console (the design contract's choice) and it is built — login, the
+   verification queue, moderation, the account directory, withdrawals, the audit
+   log and a health dashboard. Django admin stays enabled but is disconnected from
+   this project's `User` while `AUTH_USER_MODEL` is unset.
 
 ### Not decided, recorded so they are not forgotten
 
@@ -204,7 +244,7 @@ Still missing:
   `accepted` quest whose start window has closed to T13 so the two sweeps cannot
   record different application statuses for the same event.
 
-## Money — next, now that the triggers exist
+## Money — implemented, end to end
 
 Escrow needed three triggers and all three now exist:
 
@@ -260,18 +300,12 @@ What is missing is everything between the trigger and the money:
   unit, so an Xendit outage cannot delay a quest from expiring. The intervals are
   settings and a test fails if the deployed timers disagree with them.
 
-## Known defects, not yet fixed
+## Known defects
 
-Found during review of the error-contract change, left out of it deliberately so
-that a cross-cutting API change does not also carry a UI fix.
-
-- **`mobile/src/hooks/use-color-scheme.web.ts:11` fails the repo's ESLint.** The
-  web branch calls `setState` synchronously inside an effect
-  (`react-hooks/set-state-in-effect`), which cascades renders on first paint.
-  Pre-existing since the monorepo restructure (`5b53f48`), not caused by the
-  error-contract work; `eslint src/lib src/app` is clean, `eslint .` is not. The
-  fix is to read the media query through `useSyncExternalStore` instead of
-  mirroring it into state.
+None open. The one recorded here — `use-color-scheme.web.ts` calling `setState`
+inside an effect — was fixed by reading the media query through
+`useSyncExternalStore`; `bunx expo lint` is clean, and `bunx eslint .` reports
+nothing outside a generated `.expo/types` file.
 
 ## Request correlation — implemented
 
@@ -371,3 +405,55 @@ carries the action, beside the photos it is being asked to accept.
 Known limit: the payout amount shown before confirming is the quest's
 `payment_amount`; the commission split is only known after the server computes it,
 so it is shown in the success panel rather than predicted.
+
+## Two-way ratings on mobile (`E-37` / `E-38`)
+
+The loop's last step had an API and no screen. A `paid` quest now carries a
+rating section in the quest sheet, below the completion photos — the evidence of
+the work being rated.
+
+| Concern | Decision |
+|---|---|
+| Gating | `canRateQuest` in `mobile/src/lib/ratings.ts`: participant, `paid`, window open, not yet rated. Every one of those is a server fact — `window.is_open` and `window.my_rating_submitted` come from the read, not from arithmetic on the device clock. |
+| Placement | The form replaces itself with the submitted rating once the server reports it, and never comes back: a second submission is `409`, not an edit. |
+| Received feedback | Shown in every state. A rating is visible to both participants as soon as it is submitted; hiding the counterparty's until you write yours would invent a double-blind delay the specification does not have. |
+| Comment | Optional, `maxLength` at the server's 500, live counter, and the same trimmed length the server stores. |
+| Localisation | `RATING_INVALID`, `RATING_ALREADY_EXISTS`, `RATING_WINDOW_CLOSED`, `QUEST_NOT_RATEABLE`, `QUEST_NO_ASSIGNED_ADVENTURER`. |
+| Profile | The rating average from `trust_score_components` is shown beside the Trust Score, hidden at `0.00` — that is the API's answer for an account nobody has rated, and printing it would read as a score somebody gave. |
+
+## In-app map & route UI on mobile
+
+The map was the last client gap on the quest lifecycle: the Guild had no
+pins, publishing took coordinates from nowhere, and the sheet showed a
+coordinate string. All three now run inside Questly, with no paid map key.
+
+| Concern | Decision |
+|---|---|
+| Platform split | `src/components/map/quest-map.native.tsx` (`react-native-maps`) and `quest-map.tsx` (Leaflet + OSM raster tiles), both against `QuestMapProps`. `react-native-maps` is never imported on web — its native modules break the Metro web bundle. |
+| Leaflet import | Loaded inside an effect, not at module scope: it touches `window` at import, and `app.json` sets `web.output: "server"`. The documented exception to static imports. |
+| Privacy | `questMapTarget()` reads `location.precision` from the payload. Precise → exact pin + route; fuzzy → published centre + the server's `radius_m` ring. Nothing branches on `my_role`; the client cannot draw a coordinate the server withheld. |
+| Route | OSRM public demo server (`router.project-osrm.org`, no key) parsed from GeoJSON with the `[lng, lat]` flip; a straight line plus Haversine distance when it fails or times out, labelled as such rather than hidden. |
+| External maps | Google's keyless `maps/dir/?api=1` link, offered as the secondary action for voice turn-by-turn only. |
+| Guild | List/Map toggle over one query. Category chips are server filters; radius is displayed, not adjustable (`radius_km` is fixed at 2 km); the search box filters the fetched page because the listing has no text parameter. |
+| Publish | New `/publish` screen with `LocationPickerMap`; coordinates come only from the picker, rounded to six decimals, and submit stays disabled until a pin exists. |
+| Sheet | Read-only mini-map under Location; tapping it or its badge opens `/quest/[id]/route`. |
+| Deferred | `E-32`/`E-33` live location tracking. The map reads one foreground fix; it does not stream positions. |
+| Unverified on device | Neither renderer has been run on an iOS or Android build here. The web renderer is verified end to end; the native one is type-checked and linted only. Android needs a Google Maps API key for tiles in a real build. |
+
+## In-app notifications (`E-47`…`E-51`)
+
+The inbox exists. What follows is what it does, what it deliberately does not, and
+the one emitter the contract does not name.
+
+| Concern | Decision |
+|---|---|
+| Storage | `NOTIFICATION` (recipient, type, `payload` JSON, `read_at`, `created_at`, `seq`) and `PUSH_DEVICE` (one row per token, unique across the platform). `seq` comes from a PostgreSQL sequence via `db_default`, so the database assigns the watermark and returns it on insert. |
+| Listing | Cursor pagination exactly as §3.7 specifies: a signed payload carrying the last `seq` and a fingerprint of the filter set, `CURSOR_TTL_HOURS` (24), `400 INVALID_CURSOR` for a tampered or expired cursor, `400 CURSOR_FILTER_MISMATCH` for one from another view. `after_seq` is the polling watermark and composes with it. |
+| Ownership | Every queryset starts from `recipient=request.user`. Another account's id is `404 RESOURCE_NOT_FOUND`, never `403`. |
+| Emission | `notify()` is called inside the domain service, in the caller's transaction. A rollback leaves no row; the push waits for `transaction.on_commit`. `notify` never raises, so a notification cannot fail a quest, a payout, or a rating. |
+| Types emitted | 15 of the contract's 17. `new_message` and `message_removed` are declared and unproduced because chat is not built. |
+| Push | `PUSH_DISPATCHER` resolves a `PushDispatcher`; `LocalDispatcher` logs at DEBUG and returns. No network call in a test or a local run. Same seam shape as `EVIDENCE_MODERATOR`. |
+| Mobile | A bell with a live badge on Home and Explore, an inbox at `/notifications` with All/Unread filters and mark-all, and a deep link per type. The badge is a one-row poll (`limit=1`) every 60 seconds; there is no server-push transport for API state, by design. |
+| Not built | A per-type preference toggle. `E-47`…`E-51` define device registration, not opt-outs, and a switch with no endpoint would be a control that lies. |
+| Known gap | A ban (E-60) releases the assignments the banned account held, which reopens those quests, but §16.2 names no type for "your assignment ended because the other party was banned". No type was invented; the Quest Giver sees the quest on the board. |
+| Unverified | Push delivery against a real Expo project. The seam, the device rows and the dispatch path are tested with a recording dispatcher; no credential exists here to test the provider itself. |

@@ -1,0 +1,37 @@
+info:
+  name: Another User Cannot Mark It Read
+  type: http
+  seq: 11
+
+http:
+  method: POST
+  url: "{{baseUrl}}/api/v1/notifications/{{notificationId}}/read/"
+  auth:
+    type: bearer
+    token: "{{notificationApplicantToken}}"
+
+runtime:
+  scripts:
+    - type: tests
+      code: |-
+        test("returns 404", function () {
+          expect(res.getStatus()).to.equal(404);
+        });
+        test("the code is RESOURCE_NOT_FOUND, not FORBIDDEN", function () {
+          expect(res.getBody().error.code).to.equal("RESOURCE_NOT_FOUND");
+        });
+        test("the error carries a request id", function () {
+          expect(res.getBody().error.request_id).to.be.a("string");
+        });
+
+docs: |-
+  A notification belonging to somebody else is indistinguishable from one that
+  does not exist (API-CONTRACT §16.4). Answering `403` would tell a stranger the id
+  is real.
+
+settings:
+  encodeUrl: true
+  timeout: 0
+  followRedirects: true
+  maxRedirects: 5
+  forwardAuthorizationHeader: false

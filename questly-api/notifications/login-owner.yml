@@ -1,0 +1,54 @@
+info:
+  name: Login Notification Owner
+  type: http
+  seq: 1
+  tags:
+    - setup
+
+http:
+  method: POST
+  url: "{{baseUrl}}/api/v1/auth/login/"
+  body:
+    type: json
+    data: |-
+      {
+        "email": "alex.verified@questly.app",
+        "password": "Password123!"
+      }
+
+runtime:
+  scripts:
+    - type: after-response
+      code: |-
+        const body = res.getBody();
+        if (body && body.success && body.data && body.data.tokens) {
+          bru.setVar("notificationToken", body.data.tokens.access);
+          bru.setVar("notificationUserId", body.data.user.id);
+        }
+    - type: tests
+      code: |-
+        test("returns 200", function () {
+          expect(res.getStatus()).to.equal(200);
+        });
+        test("the account is the seeded verified giver", function () {
+          expect(res.getBody().data.user.verification_status).to.equal("verified");
+        });
+        test("the token was captured", function () {
+          expect(bru.getVar("notificationToken")).to.be.a("string");
+        });
+
+docs: |-
+  SETUP FIXTURE. Signs in as `alex.verified@questly.app` and captures
+  `notificationToken`.
+  
+  This folder runs last (seq 10), after `quests/` and `wallet/` have already
+  produced notifications for this account. The first two requests below add one
+  more through a real domain event, so the read and mark-read assertions do not
+  depend on how many earlier folders happened to emit.
+
+settings:
+  encodeUrl: true
+  timeout: 0
+  followRedirects: true
+  maxRedirects: 5
+  forwardAuthorizationHeader: false

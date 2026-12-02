@@ -1,0 +1,34 @@
+info:
+  name: Another User Cannot Remove The Device
+  type: http
+  seq: 17
+
+http:
+  method: DELETE
+  url: "{{baseUrl}}/api/v1/devices/{{deviceToken}}/"
+  auth:
+    type: bearer
+    token: "{{notificationApplicantToken}}"
+
+runtime:
+  scripts:
+    - type: tests
+      code: |-
+        test("returns 404", function () {
+          expect(res.getStatus()).to.equal(404);
+        });
+        test("the code is RESOURCE_NOT_FOUND", function () {
+          expect(res.getBody().error.code).to.equal("RESOURCE_NOT_FOUND");
+        });
+
+docs: |-
+  Deletion is owner-scoped, and a token that belongs to somebody else is a 404 —
+  the same rule as reading a notification. The next request proves the row survived
+  this attempt.
+
+settings:
+  encodeUrl: true
+  timeout: 0
+  followRedirects: true
+  maxRedirects: 5
+  forwardAuthorizationHeader: false

@@ -1,0 +1,38 @@
+info:
+  name: List After Mark All
+  type: http
+  seq: 21
+
+http:
+  method: GET
+  url: "{{baseUrl}}/api/v1/notifications/?limit=5"
+  auth:
+    type: bearer
+    token: "{{notificationToken}}"
+
+runtime:
+  scripts:
+    - type: tests
+      code: |-
+        test("returns 200", function () {
+          expect(res.getStatus()).to.equal(200);
+        });
+        test("the badge stays empty", function () {
+          expect(res.getBody().data.unread_count).to.equal(0);
+        });
+        test("no unread row remains", function () {
+          res.getBody().data.results.forEach(function (row) {
+            expect(row.read_at).to.be.a("string");
+          });
+        });
+
+docs: |-
+  The mark-all persisted: a fresh read sees the same zero, which is what a reload
+  of the mobile inbox does.
+
+settings:
+  encodeUrl: true
+  timeout: 0
+  followRedirects: true
+  maxRedirects: 5
+  forwardAuthorizationHeader: false

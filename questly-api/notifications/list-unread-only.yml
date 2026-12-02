@@ -1,0 +1,40 @@
+info:
+  name: List Unread Only
+  type: http
+  seq: 6
+
+http:
+  method: GET
+  url: "{{baseUrl}}/api/v1/notifications/?unread_only=true&limit=20"
+  auth:
+    type: bearer
+    token: "{{notificationToken}}"
+
+runtime:
+  scripts:
+    - type: tests
+      code: |-
+        test("returns 200", function () {
+          expect(res.getStatus()).to.equal(200);
+        });
+        const data = res.getBody().data;
+        test("every returned row is unread", function () {
+          expect(data.results.length).to.be.greaterThan(0);
+          data.results.forEach(function (row) {
+            expect(row.read_at).to.equal(null);
+          });
+        });
+        test("unread_count is unchanged by the filter", function () {
+          expect(data.unread_count).to.equal(Number(bru.getVar("unreadBefore")));
+        });
+
+docs: |-
+  `unread_only=true` filters the page but not the badge: `unread_count` is a
+  fact about the inbox, not about the view being read.
+
+settings:
+  encodeUrl: true
+  timeout: 0
+  followRedirects: true
+  maxRedirects: 5
+  forwardAuthorizationHeader: false
