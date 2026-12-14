@@ -21,6 +21,8 @@ import {
   preserve,
   project,
   service,
+  type VariableConfig,
+  type VariableValue,
 } from "railway/iac";
 
 /**
@@ -57,14 +59,16 @@ export default defineRailway(() => {
    * A fresh object per service: the graph compiler consumes these nodes, and one
    * shared object would be the same node in four places.
    *
-   * `DJANGO_SECRET_KEY` is generated once per environment and kept. The three
-   * scheduled commands never mint a token, so their copies differ from the API's
-   * without consequence — the key is there because the settings module refuses
-   * to load without one.
+   * `DJANGO_SECRET_KEY` is generated once, on `api`, and the three scheduled
+   * commands reference that one rather than generating their own. They never
+   * mint a token today — the key is only there because the settings module
+   * refuses to load without one — but four different signing keys would make a
+   * cron that ever does sign something (a reset link, a one-off export) produce
+   * a token the API cannot verify. One key, referenced, cannot drift.
    */
-  const sharedEnv = () => ({
+  const sharedEnv = (secretKey: VariableConfig | VariableValue) => ({
     DATABASE_URL: db.env.DATABASE_URL,
-    DJANGO_SECRET_KEY: { generator: "${{secret(64)}}", isSealed: true },
+    DJANGO_SECRET_KEY: secretKey,
 
     // `DEBUG` off is also the default; stated because a deployment that flips it
     // prints the settings — including this key — on any 500.
@@ -108,6 +112,13 @@ export default defineRailway(() => {
     XENDIT_MODE: "test",
   });
 
+  // The one generated value. `isSealed` means Railway stores it and nobody —
+  // including this CLI — can read it back; later applies keep it.
+  const secretKey: VariableConfig = {
+    generator: "${{secret(64)}}",
+    isSealed: true,
+  };
+
   const api = service("api", {
     source,
     build: build(),
@@ -126,7 +137,7 @@ export default defineRailway(() => {
     healthcheckTimeout: 120,
     replicas: { [REGION]: 1 },
     env: {
-      ...sharedEnv(),
+      ...sharedEnv(secretKey),
       // Railway's healthcheck requests carry `healthcheck.railway.app` as the
       // Host header, and Django answers 400 to a host it does not know — which
       // the healthcheck reads as an unhealthy deployment. The generated
@@ -150,7 +161,7 @@ export default defineRailway(() => {
       cronSchedule: "*/5 * * * *",
       restartPolicyType: "NEVER",
     },
-    env: sharedEnv(),
+    env: sharedEnv(api.env.DJANGO_SECRET_KEY),
   });
 
   const reconcile = service("reconcile", {
@@ -164,7 +175,7 @@ export default defineRailway(() => {
       cronSchedule: "*/30 * * * *",
       restartPolicyType: "NEVER",
     },
-    env: sharedEnv(),
+    env: sharedEnv(api.env.DJANGO_SECRET_KEY),
   });
 
   const maintenance = service("maintenance", {
@@ -179,7 +190,7 @@ export default defineRailway(() => {
       cronSchedule: "17 3 * * *",
       restartPolicyType: "NEVER",
     },
-    env: sharedEnv(),
+    env: sharedEnv(api.env.DJANGO_SECRET_KEY),
   });
 
   return project("questly", {
