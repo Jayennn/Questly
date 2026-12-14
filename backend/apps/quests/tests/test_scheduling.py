@@ -296,6 +296,34 @@ class CadenceTests(TestCase):
         self.assertEqual(int(sweep.group(1)), settings.SWEEP_INTERVAL_MINUTES)
         self.assertEqual(int(reconcile.group(1)), settings.RECONCILE_INTERVAL_MINUTES)
 
+    def test_the_railway_schedules_match_the_settings(self) -> None:
+        # The IaC file is the third place the cadence is written down, and the
+        # one a Railway deployment actually runs. Railway schedules in UTC and
+        # refuses intervals closer than five minutes, so a setting that is not a
+        # multiple of five cannot be expressed there — which is why this fails
+        # here rather than shipping a schedule that silently differs from the
+        # documented one.
+        iac = (DEPLOY.parent / ".railway" / "railway.ts").read_text()
+
+        def interval(service_name: str) -> int:
+            block = re.search(
+                rf'service\("{service_name}".*?cronSchedule: "\*/(\d+) \* \* \* \*"',
+                iac,
+                re.DOTALL,
+            )
+            self.assertIsNotNone(block, f"no cron schedule for {service_name}")
+            assert block is not None
+            return int(block.group(1))
+
+        self.assertEqual(interval("sweep"), settings.SWEEP_INTERVAL_MINUTES)
+        self.assertEqual(interval("reconcile"), settings.RECONCILE_INTERVAL_MINUTES)
+
+        # The maintenance sweep is daily, at the same time the systemd timer and
+        # the cron file use.
+        self.assertIn('cronSchedule: "17 3 * * *"', iac)
+        self.assertIn("manage.py purge_orphan_objects", iac)
+        self.assertIn("manage.py purge_expired_documents", iac)
+
     def test_the_interval_cannot_be_zero(self) -> None:
         # `_positive_int` refuses it at startup: a zero-minute schedule is a
         # busy loop, and every sweep would run constantly.

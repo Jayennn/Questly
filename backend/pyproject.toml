@@ -12,6 +12,7 @@ dependencies = [
     "pillow>=11",
     "psycopg[binary]>=3.3.8",
     "segno>=1.6.6",
+    "whitenoise>=6.9",
 ]
 
 [tool.pyright]

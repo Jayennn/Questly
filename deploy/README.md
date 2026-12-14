@@ -37,6 +37,95 @@ sudo cp deploy/cron/questly.cron /etc/cron.d/questly
 The cron file carries the same intervals as the timers. `/etc/cron.d` requires the
 user field, which is why the entries name one.
 
+## Railway
+
+Railway runs the same image four times instead of installing units on a host:
+`api` serves HTTP, and `sweep`, `reconcile` and `maintenance` are cron services
+running the commands the systemd units run. The project is defined in
+[`../.railway/railway.ts`](../.railway/railway.ts) — Railway's Infrastructure as
+Code — and applied through the CLI (5.42.1 or newer, because the IaC engine
+ships in it):
+
+```bash
+railway login
+railway init                 # a new project, or `railway link` for an existing one
+bun install                  # the `railway` package: the authoring file imports it
+railway config plan          # what would be added, changed or removed
+railway config apply
+```
+
+`railway config plan` reads the repository, not the working tree: it builds the
+GitHub source named in the file, so the repository must be committed and pushed,
+and Railway's GitHub App must have access to it. To deploy an uncommitted change,
+`railway up --service api` from `backend/` builds the local directory instead.
+
+Railway's older Config as Code (`railway.json`, `railway.toml`) is deprecated and
+closed to new services. Do not add one; a service may be managed by only one of
+the two systems.
+
+### What the file creates
+
+| Service | Start command | Schedule |
+|---|---|---|
+| `api` | gunicorn on `$PORT` | — |
+| `sweep` | `manage.py sweep` | `*/5 * * * *` |
+| `reconcile` | `manage.py reconcile_top_ups`, then `reconcile_withdrawals` | `*/30 * * * *` |
+| `maintenance` | `manage.py purge_orphan_objects`, then `purge_expired_documents` | `17 3 * * *` |
+
+All four build `backend/Dockerfile`, run in the Singapore region, and read the
+same `DATABASE_URL` from the Postgres service. The API's `preDeploy` command is
+`manage.py migrate`, so a failed migration stops the deploy instead of leaving
+old code on a new schema. The healthcheck is `/api/v1/health/` — liveness, since
+Railway has no load balancer to ask the readiness probe.
+
+Railway refuses cron schedules closer than five minutes apart and schedules in
+UTC. The intervals here are the ones in `SWEEP_INTERVAL_MINUTES` and
+`RECONCILE_INTERVAL_MINUTES`, and `apps/quests/tests/test_scheduling.py` fails if
+any of the three schedules (timers, cron file, IaC file) drifts from them.
+
+### After the first apply
+
+- **Generate the address.** `railway domain --service api` creates the
+  `*.up.railway.app` host. `config/settings.py` appends Railway's
+  `RAILWAY_PUBLIC_DOMAIN` to `ALLOWED_HOSTS`, so the generated host needs no
+  variable of its own; if the service was already running, redeploy it once
+  (`railway redeploy --service api`) for the variable to reach the container, and
+  a custom domain goes into `DJANGO_ALLOWED_HOSTS`. Railway's healthcheck arrives
+  with `healthcheck.railway.app` as the `Host` header, which is why the IaC file
+  sets that one.
+- **Object storage.** Set `AWS_ACCESS_KEY_ID`, `AWS_SECRET_ACCESS_KEY`,
+  `AWS_S3_ENDPOINT_URL`, `AWS_S3_REGION_NAME`, `AWS_S3_ADDRESSING_STYLE` and the
+  three bucket names in the dashboard — the IaC file marks them `preserve()`, so
+  an `apply` will not delete them. Railway Buckets cannot back this app: they
+  issue one credential pair per bucket, while `config/storage.py` signs all three
+  buckets with one pair. Use an S3-compatible account (AWS S3, Cloudflare R2)
+  whose key is scoped to the three buckets. Until then every upload answers
+  `503 STORAGE_UNAVAILABLE`, which blocks identity verification.
+- **Payment gateway.** `XENDIT_SECRET_KEY` (a `xnd_development_` key while
+  `XENDIT_MODE=test`; the settings refuse a live key in test mode) and
+  `XENDIT_WEBHOOK_TOKEN`. Point Xendit's callbacks at
+  `https://<host>/api/v1/wallet/top-ups/webhook/` and
+  `https://<host>/api/v1/wallet/withdrawals/webhook/`.
+- **Admin account.** `railway run --service api python manage.py createsuperuser`
+  creates the first Django admin login.
+
+### Two things the image does differently from a host install
+
+- **Static files are collected at build time**, not at startup, and served by
+  WhiteNoise from `STATIC_ROOT`; there is no separate static host. `STATIC_URL`
+  is `/static/` so the admin's assets resolve below `/admin/`.
+- **`SECURE_SSL_REDIRECT` is on, with the probes exempt.** Railway's healthcheck
+  is plain HTTP and requires a 2xx; without `SECURE_REDIRECT_EXEMPT` it would get
+  a `301` and the deploy would fail before any traffic arrived.
+
+Email is the one production item this deployment cannot finish, and the reason is
+narrower than it looks: nothing in `apps/` sends mail today, so the console
+backend only means that `manage.py check --deploy` reports `mail.E001` and
+`DJANGO_EMAIL_BACKEND` has no transport to point at — Django 6 keeps the
+transport in `MAILERS["default"]["OPTIONS"]`, and the settings module exposes
+neither that block nor an `EMAIL_HOST`. Wiring it is part of building the first
+feature that sends a message, not part of this deployment.
+
 ## The API process
 
 `manage.py runserver` is a development server: single-threaded, no timeouts, and
@@ -177,6 +266,12 @@ the test suite is unaffected. A deployment sets them, and `manage.py check
 | `DJANGO_CONN_MAX_AGE` | `60` (or the pooler's idle timeout) | Reuse connections between requests |
 | `DJANGO_EMAIL_BACKEND` | `django.core.mail.backends.smtp.EmailBackend` | The default console backend delivers nothing; `check --deploy` reports it as `mail.E001` |
 | `CORS_ALLOWED_ORIGINS` | the console's origin(s) | Defaults are `localhost:8081` for the dev server |
+| `DATABASE_URL` | `postgresql://…` | One URL instead of `POSTGRES_*`, which is what a managed platform hands over. It wins when both are set; `sslmode` in its query string is passed to psycopg |
+| `RAILWAY_PUBLIC_DOMAIN` | set by Railway | Appended to `ALLOWED_HOSTS`, because the generated `*.up.railway.app` host does not exist when the deployment is configured |
+
+`SECURE_REDIRECT_EXEMPT` is not a variable: the two health probes are exempt from
+`SECURE_SSL_REDIRECT` in `config/settings.py`, because a platform healthcheck is
+plain HTTP and requires a 2xx.
 
 **`DJANGO_BEHIND_TLS_PROXY` and `DJANGO_SECURE_SSL_REDIRECT` travel together.**
 Enabling the redirect without the proxy header is a redirect loop: Django never

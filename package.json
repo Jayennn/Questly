@@ -1,0 +1,8 @@
+{
+  "name": "questly",
+  "private": true,
+  "description": "Railway Infrastructure as Code: the API, its database and the three scheduled commands.",
+  "devDependencies": {
+    "railway": "^3.22.0"
+  }
+}

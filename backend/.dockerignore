@@ -1,0 +1,19 @@
+# Everything the image builds or reads for itself.
+.venv/
+staticfiles/
+__pycache__/
+*.py[cod]
+
+# Local configuration and state. The image is configured by the environment it
+# runs in; a baked `.env` would shadow every variable the platform sets.
+.env
+.env.*
+db.sqlite3
+.direnv/
+
+# Development tooling and caches.
+.ruff_cache/
+.pytest_cache/
+.mypy_cache/
+.git/
+.gitignore

@@ -14,6 +14,7 @@ import os
 from datetime import timedelta
 from decimal import Decimal
 from pathlib import Path
+from urllib.parse import parse_qs, unquote, urlsplit
 
 from corsheaders.defaults import default_headers
 from django.core.exceptions import ImproperlyConfigured
@@ -65,13 +66,25 @@ DEBUG = os.environ.get("DJANGO_DEBUG", "false").strip().lower() in (
 # behaviour: a deployment that forgot to set hosts should fail loudly rather than
 # accept every Host header.
 ALLOWED_HOSTS = [
-    host
+    host.strip()
     for host in os.environ.get(
         "DJANGO_ALLOWED_HOSTS",
         "localhost,127.0.0.1,[::1],testserver",
     ).split(",")
     if host.strip()
 ]
+
+# The hostname the platform routed to, when it tells us.
+#
+# Railway generates the service's `*.up.railway.app` address after the service
+# exists, so it cannot be written into `DJANGO_ALLOWED_HOSTS` ahead of time; it
+# injects `RAILWAY_PUBLIC_DOMAIN` into the container instead. Appending it keeps
+# that variable for what only a human knows — a custom domain — and a
+# deployment that sets neither still starts, because the defaults above are
+# non-empty and `DEBUG` is off.
+_platform_public_host = os.environ.get("RAILWAY_PUBLIC_DOMAIN", "").strip()
+if _platform_public_host:
+    ALLOWED_HOSTS.append(_platform_public_host)
 
 
 # Application definition
@@ -107,6 +120,12 @@ MIDDLEWARE = [
     # by middleware that runs before the view.
     "config.middleware.RequestIDMiddleware",
     "django.middleware.security.SecurityMiddleware",
+    # Serves the Django admin's assets out of STATIC_ROOT. The API and the admin
+    # share one container: there is no separate static host, and `manage.py
+    # collectstatic` is what fills the directory (at image build time, see
+    # `backend/Dockerfile`). It sits directly after SecurityMiddleware because
+    # that is the position the middleware expects.
+    "whitenoise.middleware.WhiteNoiseMiddleware",
     # Before CommonMiddleware, so a CORS preflight is answered without reaching
     # the view or the authentication layer.
     "corsheaders.middleware.CorsMiddleware",
@@ -141,11 +160,43 @@ WSGI_APPLICATION = "config.wsgi.application"
 # Database
 # https://docs.djangoproject.com/en/6.1/ref/settings/#databases
 #
-# PostgreSQL is used when POSTGRES_DB is set; docker-compose.yml provisions a
-# matching server and .env.example lists the variables. Without it the project
-# falls back to a local SQLite file, so the app still runs with no server up.
+# PostgreSQL is used when DATABASE_URL or POSTGRES_DB is set; a platform that
+# provisions the database hands one URL, docker-compose.yml hands the parts.
+# `DATABASE_URL` wins when both are present, so moving a deployment's database
+# is one variable rather than six. Without either the project falls back to a
+# local SQLite file, so the app still runs with no server up.
 
-if os.environ.get("POSTGRES_DB"):
+# `postgresql://user:password@host:port/name?sslmode=require`, as Railway, Heroku
+# and the rest of them hand it over. The password is percent-encoded by every
+# one of them, so it is decoded here rather than passed through, and `sslmode`
+# is the one query parameter psycopg acts on.
+_database_url = os.environ.get("DATABASE_URL", "").strip()
+
+if _database_url:
+    _url = urlsplit(_database_url)
+    if _url.scheme not in ("postgres", "postgresql"):
+        raise ImproperlyConfigured(
+            f"DATABASE_URL must be a postgresql:// URL, not {_url.scheme!r}."
+        )
+    _database_name = unquote(_url.path.lstrip("/"))
+    if not _database_name:
+        raise ImproperlyConfigured("DATABASE_URL names no database in its path.")
+    _options: dict[str, str] = {}
+    _sslmode = parse_qs(_url.query).get("sslmode")
+    if _sslmode:
+        _options["sslmode"] = _sslmode[0]
+    DATABASES = {
+        "default": {
+            "ENGINE": "django.db.backends.postgresql",
+            "NAME": _database_name,
+            "USER": unquote(_url.username or ""),
+            "PASSWORD": unquote(_url.password or ""),
+            "HOST": _url.hostname or "",
+            "PORT": str(_url.port or 5432),
+            "OPTIONS": _options,
+        }
+    }
+elif os.environ.get("POSTGRES_DB"):
     DATABASES = {
         "default": {
             "ENGINE": "django.db.backends.postgresql",
@@ -322,7 +373,10 @@ LOGGING = {
 # Static files (CSS, JavaScript, Images)
 # https://docs.djangoproject.com/en/6.1/howto/static-files/
 
-STATIC_URL = "static/"
+# The leading slash is load-bearing: a relative URL resolves against the current
+# path, so `/admin/login/` would look for `/admin/static/admin/css/base.css` and
+# the admin would render unstyled on every page below the root.
+STATIC_URL = "/static/"
 
 # Where `collectstatic` writes. A deployment serves this directory (or the
 # object storage behind it) for the Django admin, which is the only thing in this
@@ -804,6 +858,14 @@ if _flag("DJANGO_BEHIND_TLS_PROXY", False):
     SECURE_PROXY_SSL_HEADER = ("HTTP_X_FORWARDED_PROTO", "https")
 
 SECURE_SSL_REDIRECT = _flag("DJANGO_SECURE_SSL_REDIRECT", False)
+
+# Paths the redirect leaves alone. A platform healthchecks the deployment from
+# its own hostname over plain HTTP and requires a 2xx, so a `301` to HTTPS fails
+# the deploy before any traffic arrives. The two probes are the exemption
+# because they are the only routes that must answer a request TLS was not
+# terminated for, and they return nothing a plain-HTTP caller could not already
+# read.
+SECURE_REDIRECT_EXEMPT = [r"^api/v1/health(/ready)?/?$"]
 
 # Secure-only cookies. The app authenticates with a bearer token rather than a
 # cookie, so these guard the Django admin and the CSRF token rather than the API

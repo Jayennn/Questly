@@ -43,7 +43,7 @@ a bug. See [`../AGENTS.md`](../AGENTS.md) for the full working agreement.
 |---|---|
 | [`../backend/docs/API-STANDARD.md`](../backend/docs/API-STANDARD.md) | API design rules: response envelope, error contract, status codes, validation, financial requirements, versioning. |
 | [`../questly-api/README.md`](../questly-api/README.md) | The Bruno collection: every request, its assertions, the run order, and the prerequisites. |
-| [`../deploy/README.md`](../deploy/README.md) | Deployment: production environment variables, the WSGI server, health and readiness probes, scheduled units, object storage, and the maintenance runbooks. |
+| [`../deploy/README.md`](../deploy/README.md) | Deployment: production environment variables, the WSGI server, health and readiness probes, scheduled units, object storage, and the maintenance runbooks. Includes the Railway project definition in [`../.railway/railway.ts`](../.railway/railway.ts). |
 | [`../TODO.md`](../TODO.md) | Open decisions, the pre-launch operational checklist, and the post-launch roadmap. |
 | [`../backend/AGENTS.md`](../backend/AGENTS.md) | Backend conventions for AI agents and contributors. |
 | [`../mobile/AGENTS.md`](../mobile/AGENTS.md) | Mobile conventions for AI agents and contributors. |

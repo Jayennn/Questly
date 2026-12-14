@@ -18,6 +18,7 @@ through XP, level and a Trust Score derived from ratings and completion rate.
 | `admin/` | React + Vite console for Admins |
 | `questly-api/` | Bruno collection: every request with assertions |
 | `deploy/` | systemd units, cron file, and the production runbook |
+| `.railway/` | Railway Infrastructure as Code: the API, its database, and the three scheduled commands as one project |
 | `docs/` | Specification, API contract, ERD, implementation notes, and status |
 
 ## Start here

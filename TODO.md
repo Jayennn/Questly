@@ -17,8 +17,8 @@ doing what `deploy/README.md` says:
 |---|---|
 | Set the production environment | `DJANGO_DEBUG=false`, a real `SECRET_KEY`, `DJANGO_ALLOWED_HOSTS`, and the hardening block (`DJANGO_SECURE_SSL_REDIRECT`, `DJANGO_SECURE_COOKIES`, `DJANGO_SECURE_HSTS_SECONDS`, `DJANGO_BEHIND_TLS_PROXY`, `DJANGO_CONN_MAX_AGE`). `manage.py check --deploy` passes with them and fails without them. |
 | Real gateway credentials | `XENDIT_MODE=live` refuses to start with a development key, and a development key in live mode is refused too. |
-| Two private buckets | `KTP_BUCKET_NAME` and `EVIDENCE_BUCKET_NAME`, created by `minio-init` locally and by the deployment's own provisioning elsewhere. An absent bucket answers `503` on every upload. |
-| Three timers | `questly-sweep` (5 min), `questly-reconcile` (30 min), `questly-maintenance` (daily). Without the first, no quest ever expires or auto-releases. |
+| Three private buckets | `KTP_BUCKET_NAME`, `EVIDENCE_BUCKET_NAME` and `AVATAR_BUCKET_NAME`, created by `minio-init` locally and by the deployment's own provisioning elsewhere. An absent bucket answers `503` on every upload. |
+| Three timers | `questly-sweep` (5 min), `questly-reconcile` (30 min), `questly-maintenance` (daily). Without the first, no quest ever expires or auto-releases. `deploy/README.md` has the Railway equivalent: three cron services running the same commands. |
 | A real WSGI server | `manage.py runserver` is not one; the deployment runs gunicorn (a dependency) behind a TLS-terminating proxy. |
 
 **Post-launch enhancements**, in rough order of value:
