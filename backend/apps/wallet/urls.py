@@ -27,6 +27,14 @@ urlpatterns = [
     # Saved destinations. Before the withdrawals block because a withdrawal
     # points at one of these, so it reads in the order it is used.
     path("wallet/bank-accounts/", views.bank_accounts, name="wallet-bank-accounts"),
+    # The payout directory is a wallet-wide read, not a subresource of one saved
+    # account, so it sits beside the collection rather than under it.
+    path("wallet/banks/", views.banks, name="wallet-banks"),
+    path(
+        "wallet/bank-accounts/<uuid:account_id>/default/",
+        views.bank_account_default,
+        name="wallet-bank-account-default",
+    ),
     path(
         "wallet/bank-accounts/<uuid:account_id>/",
         views.bank_account_detail,

@@ -1,96 +1,89 @@
-import { Fonts } from "@/constants/theme";
+import { HStack } from "@/components/ui/hstack";
+import { Pressable } from "@/components/ui/pressable";
+import { Text } from "@/components/ui/text";
+import { colors } from "@/constants/theme";
 import { Ionicons } from "@expo/vector-icons";
-import { LinearGradient } from "expo-linear-gradient";
-import { Pressable, StyleSheet, Text, View } from "react-native";
+import { StyledLinearGradient } from "@/components/ui/interop";
 
 export interface WalletBalanceProps {
-  balance?: string;
+  /** Required: a fabricated placeholder amount is worse than an em dash. */
+  balance: string;
   label?: string;
   onTopUp?: () => void;
   onWithdraw?: () => void;
 }
 
+/**
+ * The balance card.
+ *
+ * The gradient is the one place in the app that paints its own background rather
+ * than taking a token: `LinearGradient` needs the stops as a prop, not a
+ * className. Its two stops are `colors.primary` and `colors.primaryVariant`, so
+ * it still follows the palette — and everything on top of it is a semantic token
+ * (`text-primary-foreground`), which is what keeps the card readable if the
+ * brand blue ever changes.
+ */
 export function WalletBalance({
-  balance = "Rp 1.450.000",
+  balance,
   label = "Balance",
   onTopUp,
   onWithdraw,
 }: WalletBalanceProps) {
   return (
-    <LinearGradient
-      colors={["#056DFF", "#3884FF"]}
+    <StyledLinearGradient
+      colors={[colors.primary, colors.primaryVariant]}
       start={{ x: 0, y: 1 }}
       end={{ x: 0, y: 0 }}
-      style={styles.card}
+      className="w-full gap-4 rounded-2xl p-5"
     >
       {/* Header: Label & Wallet Icon */}
-      <View style={styles.header}>
-        <Text style={styles.label}>{label}</Text>
-        <Ionicons name="wallet-outline" size={18} color="#ffffff" />
-      </View>
+      <HStack className="items-center justify-between">
+        <Text size="xs" className="text-primary-foreground/80">
+          {label}
+        </Text>
+        <Ionicons name="wallet-outline" size={18} color={colors.background} />
+      </HStack>
 
       {/* Main Balance Display */}
-      <Text style={styles.balance}>{balance}</Text>
+      <Text
+        size="2xl"
+        bold
+        className="tracking-tight text-primary-foreground"
+        numberOfLines={1}
+        adjustsFontSizeToFit
+        minimumFontScale={0.7}
+      >
+        {balance}
+      </Text>
 
       {/* Actions Row: Isi Saldo & Tarik Dana */}
-      <View style={styles.actionsRow}>
-        <Pressable style={styles.actionPill} onPress={onTopUp} hitSlop={4}>
-          <Ionicons name="add-circle-outline" size={14} color="#ffffff" />
-          <Text style={styles.actionText}>Isi Saldo</Text>
+      <HStack className="flex-wrap items-center gap-2.5">
+        <Pressable
+          className="flex-row items-center gap-1.5 rounded-full bg-primary-foreground/20 px-3.5 py-1.5"
+          onPress={onTopUp}
+          hitSlop={4}
+        >
+          <Ionicons
+            name="add-circle-outline"
+            size={14}
+            color={colors.background}
+          />
+          <Text size="xs" className="text-primary-foreground">
+            Isi Saldo
+          </Text>
         </Pressable>
 
-        <Pressable style={styles.actionPill} onPress={onWithdraw} hitSlop={4}>
-          <Ionicons name="arrow-up-outline" size={14} color="#ffffff" />
-          <Text style={styles.actionText}>Tarik Dana</Text>
+        <Pressable
+          className="flex-row items-center gap-1.5 rounded-full bg-primary-foreground/20 px-3.5 py-1.5"
+          onPress={onWithdraw}
+          hitSlop={4}
+        >
+          <Ionicons name="arrow-up-outline" size={14} color={colors.background} />
+          <Text size="xs" className="text-primary-foreground">
+            Tarik Dana
+          </Text>
         </Pressable>
-      </View>
-    </LinearGradient>
+      </HStack>
+    </StyledLinearGradient>
   );
 }
-
-const styles = StyleSheet.create({
-  card: {
-    width: "100%",
-    borderRadius: 18,
-    padding: 20,
-    gap: 16,
-  },
-  header: {
-    flexDirection: "row",
-    alignItems: "center",
-    justifyContent: "space-between",
-  },
-  label: {
-    fontSize: 12,
-    fontWeight: "500",
-    color: "rgba(255, 255, 255, 0.8)",
-    fontFamily: Fonts?.sans,
-  },
-  balance: {
-    fontSize: 24,
-    fontWeight: "700",
-    color: "#ffffff",
-    fontFamily: Fonts?.sans,
-    letterSpacing: -0.5,
-  },
-  actionsRow: {
-    flexDirection: "row",
-    alignItems: "center",
-    gap: 10,
-  },
-  actionPill: {
-    flexDirection: "row",
-    alignItems: "center",
-    gap: 6,
-    backgroundColor: "rgba(255, 255, 255, 0.18)",
-    paddingVertical: 6,
-    paddingHorizontal: 14,
-    borderRadius: 999,
-  },
-  actionText: {
-    fontSize: 12,
-    fontWeight: "500",
-    color: "#ffffff",
-    fontFamily: Fonts?.sans,
-  },
-});

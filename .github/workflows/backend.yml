@@ -59,6 +59,26 @@ jobs:
       - name: Django system checks
         run: uv run python manage.py check
 
+      # The deployment checks, with the environment a deployment sets. Every
+      # hardening switch is off by default so local development needs no
+      # configuration, which means the only thing that can catch a missing one is
+      # this step — `check --deploy` reports each as a `security.W*` warning.
+      # `deploy/README.md` documents the block and the expected output.
+      - name: Deployment checks
+        env:
+          DJANGO_DEBUG: "false"
+          DJANGO_SECRET_KEY: ci-only-not-a-real-secret-and-long-enough-for-deploy
+          DJANGO_ALLOWED_HOSTS: questly.example.com
+          DJANGO_BEHIND_TLS_PROXY: "true"
+          DJANGO_SECURE_SSL_REDIRECT: "true"
+          DJANGO_SECURE_COOKIES: "true"
+          DJANGO_SECURE_HSTS_SECONDS: "31536000"
+          DJANGO_SECURE_HSTS_INCLUDE_SUBDOMAINS: "true"
+          DJANGO_SECURE_HSTS_PRELOAD: "true"
+          DJANGO_CONN_MAX_AGE: "60"
+          DJANGO_EMAIL_BACKEND: django.core.mail.backends.smtp.EmailBackend
+        run: uv run python manage.py check --deploy
+
       - name: No unapplied model changes
         run: uv run python manage.py makemigrations --check --dry-run
 

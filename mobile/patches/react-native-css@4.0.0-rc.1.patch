@@ -1,0 +1,56 @@
+diff --git a/dist/commonjs/babel/import-plugin.js b/dist/commonjs/babel/import-plugin.js
+index 3690c16c7d76c01f0321ded4e51b39c5919ccd34..3a37bbf5659bd7661e3f623b589079427731dcf6 100644
+--- a/dist/commonjs/babel/import-plugin.js
++++ b/dist/commonjs/babel/import-plugin.js
+@@ -16,7 +16,7 @@ function _default({
+   const thisModuleDist = (0, _path.resolve)(packageRoot, "dist") + _path.sep;
+   const thisModuleSrc = (0, _path.resolve)(packageRoot, "src") + _path.sep;
+   function isFromThisModule(filename) {
+-    return filename.startsWith(thisModuleDist) || filename.startsWith(thisModuleSrc);
++    return filename.startsWith(thisModuleDist) || filename.startsWith(thisModuleSrc) || filename.includes(`${_path.sep}react-native-web${_path.sep}`);
+   }
+   return {
+     name: "Rewrite react-native to react-native-css",
+diff --git a/dist/commonjs/metro/resolver.js b/dist/commonjs/metro/resolver.js
+index 314ffa133698239ffe1bbdab5efd576828ee2e7a..b4a85d125b32ca06d034e1c8308fbc647ab806f9 100644
+--- a/dist/commonjs/metro/resolver.js
++++ b/dist/commonjs/metro/resolver.js
+@@ -37,6 +37,10 @@ function webResolver(resolver, context, moduleName, platform) {
+   if (
+   // Don't include our internal files
+   isFromThisModule(context.originModulePath) ||
++  // Don't rewrite react-native-web's own imports: its index requires a
++  // component, the wrapper requires `react-native` (which is react-native-web
++  // on web), and the cycle leaves the component undefined.
++  context.originModulePath.includes(`${_nodePath.sep}react-native-web${_nodePath.sep}`) ||
+   // Only operate on source files
+   resolution.type !== "sourceFile" ||
+   // Skip anything that isn't importing from `react-native-web`
+diff --git a/dist/module/babel/import-plugin.js b/dist/module/babel/import-plugin.js
+index 7b58a13ed5cb9ad422388224e016c606f0826083..71ce978ffe4c75da17d289f71bb43774344415d7 100644
+--- a/dist/module/babel/import-plugin.js
++++ b/dist/module/babel/import-plugin.js
+@@ -12,7 +12,7 @@ export default function ({
+   const thisModuleDist = resolve(packageRoot, "dist") + sep;
+   const thisModuleSrc = resolve(packageRoot, "src") + sep;
+   function isFromThisModule(filename) {
+-    return filename.startsWith(thisModuleDist) || filename.startsWith(thisModuleSrc);
++    return filename.startsWith(thisModuleDist) || filename.startsWith(thisModuleSrc) || filename.includes(`${sep}react-native-web${sep}`);
+   }
+   return {
+     name: "Rewrite react-native to react-native-css",
+diff --git a/dist/module/metro/resolver.js b/dist/module/metro/resolver.js
+index 8d1c73b0d67600a2216653f80df26de59e791675..3158ed2d12f6a72fa1496fed9988befafef5132e 100644
+--- a/dist/module/metro/resolver.js
++++ b/dist/module/metro/resolver.js
+@@ -32,6 +32,10 @@ export function webResolver(resolver, context, moduleName, platform) {
+   if (
+   // Don't include our internal files
+   isFromThisModule(context.originModulePath) ||
++  // Don't rewrite react-native-web's own imports: its index requires a
++  // component, the wrapper requires `react-native` (which is react-native-web
++  // on web), and the cycle leaves the component undefined.
++  context.originModulePath.includes(`${sep}react-native-web${sep}`) ||
+   // Only operate on source files
+   resolution.type !== "sourceFile" ||
+   // Skip anything that isn't importing from `react-native-web`

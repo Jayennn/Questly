@@ -12,7 +12,7 @@ http:
     type: json
     data: |-
       {
-        "username": "fajri",
+        "username": "{{username}}",
         "email": "{{email}}",
         "phone_number": "{{phone}}",
         "password": "{{password}}"
@@ -22,12 +22,16 @@ runtime:
   scripts:
     - type: before-request
       code: |-
-        // email and phone_number are unique account identifiers, so a fixed
-        // literal would let this request pass exactly once. Generating them per
-        // run keeps the collection re-runnable instead of leaving a 400 behind.
-        // phone_number is capped at 15 characters by the model, so the tail is
-        // sized to stay inside it: "+6281" + 10 digits = 15.
+        // username, email and phone_number are unique account identifiers, so a
+        // fixed literal would let this request pass exactly once. Generating all
+        // three per run keeps the collection re-runnable instead of leaving a
+        // 400 behind — and `username` is checked case-insensitively, so the
+        // literal it used to send collided on the second run.
+        // phone_number must already be stored form ("+62…") and is capped at 15
+        // characters by the model, so the tail is sized to stay inside it:
+        // "+6281" + 10 digits = 15.
         const tail = String(Date.now()).slice(-8) + String(Math.floor(Math.random() * 90) + 10);
+        bru.setVar("username", "doc" + tail);
         bru.setVar("email", "doc." + tail + "@example.com");
         bru.setVar("phone", "+6281" + tail);
         bru.setVar("password", "Password123!");

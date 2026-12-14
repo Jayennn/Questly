@@ -1,6 +1,7 @@
 import uuid
 
 from django.db import models
+from django.db.models.functions import Lower
 
 from apps.users.enums import AccountStatus, Role, VerificationStatus
 
@@ -57,12 +58,30 @@ class User(models.Model):
     sanctioned_at = models.DateTimeField(null=True, blank=True)
     sanction_expires_at = models.DateTimeField(null=True, blank=True)
 
+    # The public half of a profile: what another account reads on an applicant
+    # list or a quest card. `avatar_key` is the object key, never a URL — a
+    # signed URL is minted per read and would be stale the moment it was stored.
+    avatar_key = models.CharField(max_length=255, blank=True, default="")
+    bio = models.CharField(max_length=160, blank=True, default="")
+    social_media = models.CharField(max_length=100, blank=True, default="")
+
     level = models.PositiveSmallIntegerField(default=1)
     experience = models.PositiveIntegerField(default=0)
     trust_score = models.DecimalField(max_digits=5, decimal_places=2, default=0.00)
 
     created_at = models.DateTimeField(auto_now_add=True)
     updated_at = models.DateTimeField(auto_now=True)
+
+    class Meta:
+        # Case-insensitive uniqueness. `verified_sarah` and `Verified_Sarah`
+        # would be two accounts a person cannot tell apart on a quest card, and
+        # the display name is the only identity a reader has.
+        constraints = [
+            models.UniqueConstraint(
+                Lower("username"),
+                name="user_username_ci_unique",
+            )
+        ]
 
     def __str__(self) -> str:
         return str(self.username)

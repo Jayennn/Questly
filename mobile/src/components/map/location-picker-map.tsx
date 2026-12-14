@@ -2,11 +2,12 @@ import { Fonts, colors } from "@/constants/theme";
 import {
   computeMapRegion,
   isValidCoordinate,
+  pickerPlacement,
   type LatLng,
   type MapRegion,
 } from "@/lib/map";
 import { Ionicons } from "@expo/vector-icons";
-import { useMemo, useState } from "react";
+import { useEffect, useMemo, useRef, useState } from "react";
 import {
   ActivityIndicator,
   Pressable,
@@ -30,6 +31,10 @@ export interface LocationPickerMapProps {
    * pin appears when the fix does rather than on the next render.
    */
   onLocate: () => Promise<LatLng | null>;
+  /** Why the last attempt produced no fix, if it produced none. */
+  locationNotice?: string | null;
+  /** Hide the notice until the next attempt. */
+  onDismissNotice?: () => void;
   height?: number;
 }
 
@@ -43,8 +48,11 @@ export interface LocationPickerMapProps {
  * rather than a number the server silently truncates.
  *
  * Before a pin exists the camera sits on the caller's fix (or the campus
- * fallback) but no point is reported: an untouched picker must not claim the
- * user chose a location they never looked at.
+ * fallback). The fix usually arrives *after* this mounts, so it is applied by an
+ * effect rather than read once in `useState`: a picker that stayed on campus
+ * while the user stood in Banjarmasin was the bug this replaced. An untouched
+ * picker adopts the fix as its pin — that is the location the user would have
+ * tapped anyway — but the moment they tap or drag, their point wins for good.
  */
 export function LocationPickerMap({
   value,
@@ -52,14 +60,21 @@ export function LocationPickerMap({
   userLocation,
   locating = false,
   onLocate,
+  locationNotice = null,
+  onDismissNotice,
   height = 220,
 }: LocationPickerMapProps) {
-  // The camera is set once from whatever is known, then left alone: re-centring
-  // on every value change would fight the user's pan, since the pin is what
-  // moves when they tap.
+  // The camera follows `cameraToken`, not `value`: re-centring on every pin move
+  // would fight the user's pan, since the pin is what moves when they tap.
   const [camera, setCamera] = useState<MapRegion>(() =>
     computeMapRegion(value ? [value] : [], userLocation),
   );
+  const [cameraToken, setCameraToken] = useState(0);
+
+  // The user has taken the pin. Set on a tap or a drag, and never cleared: an
+  // automatic placement must not overwrite a location they chose.
+  const touched = useRef(false);
+  const autoPlacedFor = useRef<string | null>(null);
 
   const markers = useMemo<MapMarker[]>(
     () =>
@@ -79,11 +94,33 @@ export function LocationPickerMap({
     });
   };
 
+  // The first real fix, adopted as the pin — once per fix, and only while the
+  // user has not chosen a point themselves. `pickerPlacement` is the decision;
+  // this effect only carries it out, so the rule is unit-tested rather than
+  // buried in a component.
+  useEffect(() => {
+    const placement = pickerPlacement(value, userLocation, touched.current);
+    if (!placement.auto || !placement.point) {
+      return;
+    }
+    const key = `${placement.point.latitude}:${placement.point.longitude}`;
+    if (autoPlacedFor.current === key) {
+      return;
+    }
+    autoPlacedFor.current = key;
+    setCamera(computeMapRegion([placement.point], placement.point));
+    setCameraToken((token) => token + 1);
+    commit(placement.point);
+    // `commit` is stable in behaviour and the guard refs make this idempotent.
+    // eslint-disable-next-line react-hooks/exhaustive-deps
+  }, [userLocation, value]);
+
   const useCurrent = () => {
     void onLocate().then((point) => {
       if (point) {
         commit(point);
         setCamera((current) => ({ ...current, ...point }));
+        setCameraToken((token) => token + 1);
       }
     });
   };
@@ -92,10 +129,17 @@ export function LocationPickerMap({
     <View style={[styles.container, { height }]}>
       <QuestMap
         region={camera}
+        cameraToken={cameraToken}
         markers={markers}
         userLocation={userLocation}
-        onPress={commit}
-        onMarkerDragEnd={(_id, point) => commit(point)}
+        onPress={(point) => {
+          touched.current = true;
+          commit(point);
+        }}
+        onMarkerDragEnd={(_id, point) => {
+          touched.current = true;
+          commit(point);
+        }}
         onRegionChange={setCamera}
       />
 
@@ -113,6 +157,23 @@ export function LocationPickerMap({
         )}
         <Text style={styles.locateText}>Use current location</Text>
       </Pressable>
+
+      {locationNotice ? (
+        <View style={styles.notice}>
+          <Ionicons name="information-circle" size={13} color="#ffffff" />
+          <Text style={styles.noticeText}>{locationNotice}</Text>
+          {onDismissNotice ? (
+            <Pressable
+              onPress={onDismissNotice}
+              hitSlop={6}
+              accessibilityRole="button"
+              accessibilityLabel="Dismiss the location notice"
+            >
+              <Ionicons name="close" size={12} color="#ffffff" />
+            </Pressable>
+          ) : null}
+        </View>
+      ) : null}
 
       <View style={styles.readout}>
         <Ionicons name="pin" size={13} color={colors.primary} />
@@ -155,6 +216,26 @@ const styles = StyleSheet.create({
     fontSize: 11,
     fontWeight: "600",
     color: colors.primary,
+    fontFamily: Fonts?.sans,
+  },
+  // Below the locate button, so it never covers the control that retries.
+  notice: {
+    position: "absolute",
+    top: 52,
+    left: 10,
+    right: 10,
+    flexDirection: "row",
+    alignItems: "center",
+    gap: 5,
+    backgroundColor: "rgba(30,30,30,0.82)",
+    borderRadius: 999,
+    paddingHorizontal: 9,
+    paddingVertical: 5,
+  },
+  noticeText: {
+    flex: 1,
+    color: "#ffffff",
+    fontSize: 10,
     fontFamily: Fonts?.sans,
   },
   readout: {

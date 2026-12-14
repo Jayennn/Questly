@@ -1,0 +1,68 @@
+info:
+  name: Register (invalid fields)
+  type: http
+  seq: 5
+  tags:
+    - auth
+
+http:
+  method: POST
+  url: "{{baseUrl}}/api/v1/auth/register/"
+  body:
+    type: json
+    data: |-
+      {
+        "username": "{{invalidUsername}}",
+        "email": "{{invalidEmail}}",
+        "phone_number": "081234567890",
+        "password": "abcdefgh"
+      }
+
+runtime:
+  scripts:
+    - type: before-request
+      code: |-
+        // Fresh identifiers, so the two refusals this request is about are the
+        // only ones it can earn: a reused name or address would add a third
+        // field to `details` and hide whether these two fired.
+        const tail = String(Date.now()).slice(-8) + String(Math.floor(Math.random() * 90) + 10);
+        bru.setVar("invalidUsername", "inv." + tail);
+        bru.setVar("invalidEmail", "inv." + tail + "@example.com");
+    - type: tests
+      code: |-
+        test("returns 400", function () {
+          expect(res.getStatus()).to.equal(400);
+        });
+        test("the local-format phone number is named", function () {
+          const details = res.getBody().error.details;
+          expect(details).to.have.property("phone_number");
+        });
+        test("the password without a digit is named", function () {
+          const details = res.getBody().error.details;
+          expect(details).to.have.property("password");
+        });
+        test("no account was created", function () {
+          expect(res.getBody()).to.not.have.property("data");
+        });
+
+settings:
+  encodeUrl: true
+  timeout: 0
+  followRedirects: true
+  maxRedirects: 5
+  forwardAuthorizationHeader: false
+
+docs: |-
+  Two rules E-01 states that the model column cannot express, refused together.
+  Public.
+
+  - `081234567890` is the form people type and not the form the platform stores.
+    Every stored number is `+62…`; nothing else formats a number for display, so
+    a local-format row would be a contact detail no client can dial.
+  - `abcdefgh` is eight characters and no digit. E-01 requires at least one
+    letter and one digit, and at most 72 **bytes** (the hash's ceiling), so the
+    floor is counted in characters and the ceiling in bytes.
+
+  Expected: 400 `VALIDATION_ERROR` naming both `phone_number` and `password`,
+  with no `data`. A 201 here means the server-side rules were dropped — the
+  mobile form checks them too, but a form is not an enforcement point.

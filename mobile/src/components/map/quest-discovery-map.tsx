@@ -11,7 +11,7 @@ import {
 } from "@/lib/map";
 import type { Quest } from "@/lib/types";
 import { Ionicons } from "@expo/vector-icons";
-import { useMemo } from "react";
+import { useMemo, useState } from "react";
 import {
   ActivityIndicator,
   Pressable,
@@ -32,11 +32,21 @@ export interface QuestDiscoveryMapProps {
   selectedId: string | null;
   onSelect: (id: string | null) => void;
   onOpen: (quest: Quest) => void;
+  /** Ask for a fix again, and re-request permission if it was refused. */
   onRecenter: () => void;
   locating?: boolean;
-  /** Why the last recenter produced no fix, if it produced none. */
+  /** Why the last attempt produced no fix, if it produced none. */
   locationNotice?: string | null;
+  /** Hide the notice until the next attempt. */
+  onDismissNotice?: () => void;
+  /**
+   * Fixed height, or omitted to fill the flex parent. The Explore screen omits
+   * it: a fixed 420px map overflows a small phone once the header and chips are
+   * drawn above it.
+   */
   height?: number;
+  /** What the empty overlay says, so a filter miss is not called "this area". */
+  emptyMessage?: string;
 }
 
 /**
@@ -62,7 +72,9 @@ export function QuestDiscoveryMap({
   onRecenter,
   locating = false,
   locationNotice = null,
-  height = 380,
+  onDismissNotice,
+  height,
+  emptyMessage = "No quests with map coordinates in this area.",
 }: QuestDiscoveryMapProps) {
   const targets = useMemo(
     () =>
@@ -126,10 +138,21 @@ export function QuestDiscoveryMap({
 
   const selected = quests.find((quest) => quest.id === selectedId) ?? null;
 
+  // Bumped on every press so the camera moves even when the fix — and therefore
+  // the region — is exactly what the map already shows. Without it, "Locate me"
+  // after a pan is a button that does nothing.
+  const [cameraToken, setCameraToken] = useState(0);
+
+  const recenter = () => {
+    setCameraToken((token) => token + 1);
+    onRecenter();
+  };
+
   return (
-    <View style={[styles.container, { height }]}>
+    <View style={[styles.container, height === undefined ? styles.fill : { height }]}>
       <QuestMap
         region={region}
+        cameraToken={cameraToken}
         markers={markers}
         circles={circles}
         userLocation={userLocation}
@@ -140,7 +163,7 @@ export function QuestDiscoveryMap({
       <View style={styles.controls}>
         <Pressable
           style={styles.controlButton}
-          onPress={onRecenter}
+          onPress={recenter}
           disabled={locating}
           accessibilityRole="button"
           accessibilityLabel="Center the map on my location"
@@ -157,6 +180,25 @@ export function QuestDiscoveryMap({
         <View style={styles.notice}>
           <Ionicons name="information-circle" size={14} color="#ffffff" />
           <Text style={styles.noticeText}>{locationNotice}</Text>
+          <Pressable
+            onPress={recenter}
+            disabled={locating}
+            hitSlop={6}
+            accessibilityRole="button"
+            accessibilityLabel="Retry getting my location"
+          >
+            <Text style={styles.noticeAction}>Retry</Text>
+          </Pressable>
+          {onDismissNotice ? (
+            <Pressable
+              onPress={onDismissNotice}
+              hitSlop={6}
+              accessibilityRole="button"
+              accessibilityLabel="Dismiss the location notice"
+            >
+              <Ionicons name="close" size={13} color="#ffffff" />
+            </Pressable>
+          ) : null}
         </View>
       ) : null}
 
@@ -168,9 +210,7 @@ export function QuestDiscoveryMap({
               size={20}
               color={colors.textSecondary}
             />
-            <Text style={styles.emptyText}>
-              No quests with map coordinates in this area.
-            </Text>
+            <Text style={styles.emptyText}>{emptyMessage}</Text>
           </View>
         </View>
       ) : null}
@@ -236,7 +276,9 @@ const styles = StyleSheet.create({
     backgroundColor: "#e8eef5",
     borderWidth: 1,
     borderColor: colors.border,
+    minHeight: 240,
   },
+  fill: { flex: 1 },
   controls: { position: "absolute", top: 10, right: 10 },
   controlButton: {
     width: 36,
@@ -270,15 +312,25 @@ const styles = StyleSheet.create({
     fontSize: 11,
     fontFamily: Fonts?.sans,
   },
+  noticeAction: {
+    color: "#ffffff",
+    fontSize: 11,
+    fontWeight: "700",
+    textDecorationLine: "underline",
+    fontFamily: Fonts?.sans,
+  },
+  // Bottom-aligned, not centred: with no pins the caller's own dot sits at the
+  // centre of the frame, and a card over it hides the one marker the map does
+  // have. Nothing else occupies the bottom in that state — a preview needs a
+  // selected quest, and a selection needs a pin.
   emptyOverlay: {
     position: "absolute",
-    top: 0,
     right: 0,
     bottom: 0,
     left: 0,
     alignItems: "center",
-    justifyContent: "center",
-    padding: 24,
+    justifyContent: "flex-end",
+    padding: 12,
   },
   emptyCard: {
     flexDirection: "row",

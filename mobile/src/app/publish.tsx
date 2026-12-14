@@ -1,5 +1,13 @@
 import { LocationPickerMap } from "@/components/map/location-picker-map";
-import { colors, Fonts } from "@/constants/theme";
+import { Box } from "@/components/ui/box";
+import { Button } from "@/components/ui/button";
+import { HStack } from "@/components/ui/hstack";
+import { Heading } from "@/components/ui/heading";
+import { Input } from "@/components/ui/input";
+import { Pressable } from "@/components/ui/pressable";
+import { Text } from "@/components/ui/text";
+import { VStack } from "@/components/ui/vstack";
+import { colors } from "@/constants/theme";
 import { ApiError, describeError } from "@/lib/api";
 import { CATEGORY_LABELS, formatRupiah } from "@/lib/format";
 import { type LatLng } from "@/lib/map";
@@ -8,19 +16,12 @@ import { useCurrentLocation } from "@/lib/use-location";
 import type { QuestCategory } from "@/lib/types";
 import { Ionicons } from "@expo/vector-icons";
 import { router } from "expo-router";
-import { useMemo, useState, type ReactNode } from "react";
+import { useMemo, useState } from "react";
 import {
   ActivityIndicator,
   KeyboardAvoidingView,
   Platform,
-  Pressable,
   ScrollView,
-  StyleSheet,
-  Text,
-  TextInput,
-  View,
-  type StyleProp,
-  type ViewStyle,
 } from "react-native";
 import { SafeAreaView } from "react-native-safe-area-context";
 
@@ -70,7 +71,8 @@ export default function PublishScreen() {
   const [windowHours, setWindowHours] = useState("24");
   const [point, setPoint] = useState<LatLng | null>(null);
 
-  const { location, locating, locate } = useCurrentLocation();
+  const { location, locating, notice, locate, dismissNotice } =
+    useCurrentLocation();
   const publish = usePublishQuest();
 
   const paymentAmount = Number(payment.replace(/\D/g, "")) || 0;
@@ -114,6 +116,8 @@ export default function PublishScreen() {
   // coordinate pair — so the two paths are looked up separately.
   const serverError = publish.error instanceof ApiError ? publish.error : null;
   const fieldError = (path: string) => serverError?.fieldError(path);
+  const locationError =
+    problems.location ?? fieldError("location") ?? fieldError("location.latitude");
 
   const submit = () => {
     if (!valid || !point || publish.isPending) {
@@ -142,14 +146,14 @@ export default function PublishScreen() {
   };
 
   return (
-    <SafeAreaView style={styles.safeArea} edges={["top", "bottom"]}>
+    <SafeAreaView className="flex-1 bg-background" edges={["top", "bottom"]}>
       <KeyboardAvoidingView
-        style={styles.flex}
-        behavior={Platform.OS === "ios" ? "padding" : undefined}
+        className="flex-1"
+        behavior={Platform.OS === "ios" ? "padding" : "height"}
       >
-        <View style={styles.header}>
+        <HStack className="items-center gap-2.5 px-5 py-3">
           <Pressable
-            style={styles.backButton}
+            className="h-8 w-8 items-center justify-center"
             onPress={() => (router.canGoBack() ? router.back() : router.replace("/explore"))}
             hitSlop={8}
             accessibilityRole="button"
@@ -157,276 +161,172 @@ export default function PublishScreen() {
           >
             <Ionicons name="close" size={22} color={colors.textPrimary} />
           </Pressable>
-          <Text style={styles.headerTitle}>Publish a quest</Text>
-        </View>
+          <Heading size="md" className="text-foreground">
+            Publish a quest
+          </Heading>
+        </HStack>
 
         <ScrollView
-          contentContainerStyle={styles.content}
+          contentContainerClassName="gap-4 px-5 pb-8"
           keyboardShouldPersistTaps="handled"
+          keyboardDismissMode="on-drag"
           showsVerticalScrollIndicator={false}
         >
-          <Field label="Title" error={problems.title ?? fieldError("title")}>
-            <TextInput
-              style={styles.input}
-              value={title}
-              onChangeText={setTitle}
-              placeholder="What do you need done?"
-              placeholderTextColor="rgba(30,30,30,0.4)"
-              maxLength={MAX_TITLE}
-            />
-          </Field>
+          <Input
+            label="Title"
+            value={title}
+            onChangeText={setTitle}
+            placeholder="What do you need done?"
+            maxLength={MAX_TITLE}
+            error={problems.title ?? fieldError("title")}
+          />
 
-          <Field
+          <Input
             label="Description"
+            value={description}
+            onChangeText={setDescription}
+            placeholder="Details an Adventurer needs: what, where, and any constraints."
+            multiline
+            maxLength={MAX_DESCRIPTION}
             error={problems.description ?? fieldError("description")}
-          >
-            <TextInput
-              style={[styles.input, styles.multiline]}
-              value={description}
-              onChangeText={setDescription}
-              placeholder="Details an Adventurer needs: what, where, and any constraints."
-              placeholderTextColor="rgba(30,30,30,0.4)"
-              multiline
-              maxLength={MAX_DESCRIPTION}
-            />
-          </Field>
+            // The description is a text area, not a one-line pill: the adapter's
+            // pill container is overridden for this single field.
+            inputContainerStyle={{ height: 96, borderRadius: 12 }}
+            style={{ textAlignVertical: "top" }}
+          />
 
-          <Field label="Category">
-            <View style={styles.chips}>
+          <VStack className="gap-1.5">
+            <Text className="text-sm font-semibold text-foreground">Category</Text>
+            <HStack className="flex-wrap gap-2">
               {CATEGORIES.map((code) => (
                 <Pressable
                   key={code}
                   onPress={() => setCategory(code)}
-                  style={[styles.chip, category === code && styles.chipActive]}
+                  className={`rounded-full border px-3 py-2 ${
+                    category === code
+                      ? "border-primary bg-primary"
+                      : "border-border bg-secondary"
+                  }`}
                 >
                   <Text
-                    style={[
-                      styles.chipText,
-                      category === code && styles.chipTextActive,
-                    ]}
+                    size="xs"
+                    bold
+                    className={
+                      category === code
+                        ? "text-primary-foreground"
+                        : "text-tertiary-foreground"
+                    }
                   >
                     {CATEGORY_LABELS[code]}
                   </Text>
                 </Pressable>
               ))}
-            </View>
-          </Field>
+            </HStack>
+          </VStack>
 
-          <Field
-            label="Quest location"
-            error={problems.location ?? fieldError("location") ?? fieldError("location.latitude")}
-          >
+          <VStack className="gap-1.5">
+            <Text className="text-sm font-semibold text-foreground">Quest location</Text>
             <LocationPickerMap
               value={point}
               onChange={setPoint}
               userLocation={location}
               locating={locating}
               onLocate={locate}
+              locationNotice={notice}
+              onDismissNotice={dismissNotice}
             />
-          </Field>
+            {locationError ? (
+              <Text size="xs" className="text-destructive" accessibilityRole="alert">
+                {locationError}
+              </Text>
+            ) : null}
+          </VStack>
 
-          <View style={styles.row}>
-            <Field
-              label="Payout (IDR)"
-              error={problems.payment ?? fieldError("payment_amount")}
-              style={styles.half}
-            >
-              <TextInput
-                style={styles.input}
+          <HStack className="gap-3">
+            <Box className="flex-1">
+              <Input
+                label="Payout (IDR)"
                 value={payment}
                 onChangeText={(text) => setPayment(text.replace(/\D/g, "").slice(0, 7))}
                 placeholder="50000"
-                placeholderTextColor="rgba(30,30,30,0.4)"
                 keyboardType="numeric"
+                error={problems.payment ?? fieldError("payment_amount")}
               />
-            </Field>
+            </Box>
 
-            <Field
-              label="Minimum level"
-              error={problems.minimumLevel ?? fieldError("minimum_level")}
-              style={styles.half}
-            >
-              <TextInput
-                style={styles.input}
+            <Box className="flex-1">
+              <Input
+                label="Minimum level"
                 value={minimumLevel}
                 onChangeText={(text) =>
                   setMinimumLevel(text.replace(/\D/g, "").slice(0, 2))
                 }
                 placeholder="1"
-                placeholderTextColor="rgba(30,30,30,0.4)"
                 keyboardType="numeric"
+                error={problems.minimumLevel ?? fieldError("minimum_level")}
               />
-            </Field>
-          </View>
+            </Box>
+          </HStack>
 
-          <View style={styles.row}>
-            <Field
-              label="Starts in (hours)"
-              error={problems.startInHours ?? fieldError("start_by")}
-              style={styles.half}
-            >
-              <TextInput
-                style={styles.input}
+          <HStack className="gap-3">
+            <Box className="flex-1">
+              <Input
+                label="Starts in (hours)"
                 value={startInHours}
                 onChangeText={(text) =>
                   setStartInHours(text.replace(/\D/g, "").slice(0, 3))
                 }
                 keyboardType="numeric"
+                error={problems.startInHours ?? fieldError("start_by")}
               />
-            </Field>
+            </Box>
 
-            <Field
-              label="Runs for (hours)"
-              error={problems.windowHours ?? fieldError("expires_at")}
-              style={styles.half}
-            >
-              <TextInput
-                style={styles.input}
+            <Box className="flex-1">
+              <Input
+                label="Runs for (hours)"
                 value={windowHours}
                 onChangeText={(text) =>
                   setWindowHours(text.replace(/\D/g, "").slice(0, 3))
                 }
                 keyboardType="numeric"
+                error={problems.windowHours ?? fieldError("expires_at")}
               />
-            </Field>
-          </View>
+            </Box>
+          </HStack>
 
           {publish.error ? (
-            <Text style={styles.formError}>{describeError(publish.error)}</Text>
+            <Text size="xs" className="leading-snug text-destructive">
+              {describeError(publish.error)}
+            </Text>
           ) : null}
 
-          <Text style={styles.escrowNote}>
+          {!valid ? (
+            <Text size="xs" className="text-center leading-snug text-tertiary-foreground">
+              Complete the highlighted fields before publishing.
+            </Text>
+          ) : null}
+
+          <Text size="xs" className="leading-snug text-tertiary-foreground">
             Publishing holds {paymentAmount > 0 ? formatRupiah(paymentAmount) : "the payout"} from
             your available balance until the quest is paid out or expires.
           </Text>
 
-          <Pressable
-            style={[styles.submit, !valid && styles.submitDisabled]}
+          {/* The adapter's primary variant has no disabled paint of its own, so
+              the invalid state drops to the muted variant instead. */}
+          <Button
+            variant={valid ? "primary" : "secondary"}
+            text={publish.isPending ? undefined : "Publish quest"}
+            icon={
+              publish.isPending ? (
+                <ActivityIndicator color={colors.primary} />
+              ) : undefined
+            }
             onPress={submit}
             disabled={!valid || publish.isPending}
             accessibilityRole="button"
-          >
-            {publish.isPending ? (
-              <ActivityIndicator color="#ffffff" />
-            ) : (
-              <Text style={styles.submitText}>Publish quest</Text>
-            )}
-          </Pressable>
+          />
         </ScrollView>
       </KeyboardAvoidingView>
     </SafeAreaView>
   );
 }
-
-function Field({
-  label,
-  error,
-  style,
-  children,
-}: {
-  label: string;
-  error?: string;
-  style?: StyleProp<ViewStyle>;
-  children: ReactNode;
-}) {
-  return (
-    <View style={[styles.field, style]}>
-      <Text style={styles.fieldLabel}>{label}</Text>
-      {children}
-      {error ? <Text style={styles.fieldError}>{error}</Text> : null}
-    </View>
-  );
-}
-
-const styles = StyleSheet.create({
-  safeArea: { flex: 1, backgroundColor: colors.background },
-  flex: { flex: 1 },
-  header: {
-    flexDirection: "row",
-    alignItems: "center",
-    gap: 10,
-    paddingHorizontal: 20,
-    paddingVertical: 12,
-  },
-  backButton: {
-    width: 32,
-    height: 32,
-    alignItems: "center",
-    justifyContent: "center",
-  },
-  headerTitle: {
-    fontSize: 17,
-    fontWeight: "600",
-    color: colors.textPrimary,
-    fontFamily: Fonts?.sans,
-  },
-  content: { paddingHorizontal: 20, paddingBottom: 32, gap: 16 },
-  field: { gap: 6 },
-  fieldLabel: {
-    fontSize: 13,
-    fontWeight: "600",
-    color: colors.textPrimary,
-    fontFamily: Fonts?.sans,
-  },
-  fieldError: {
-    fontSize: 11,
-    color: colors.error,
-    fontFamily: Fonts?.sans,
-  },
-  input: {
-    borderWidth: 1,
-    borderColor: colors.border,
-    borderRadius: 12,
-    paddingHorizontal: 14,
-    paddingVertical: 12,
-    fontSize: 14,
-    color: colors.textPrimary,
-    backgroundColor: colors.surface,
-    fontFamily: Fonts?.sans,
-  },
-  multiline: { minHeight: 96, textAlignVertical: "top" },
-  chips: { flexDirection: "row", flexWrap: "wrap", gap: 8 },
-  chip: {
-    paddingHorizontal: 12,
-    paddingVertical: 8,
-    borderRadius: 999,
-    borderWidth: 1,
-    borderColor: colors.border,
-    backgroundColor: colors.surface,
-  },
-  chipActive: { backgroundColor: colors.primary, borderColor: colors.primary },
-  chipText: {
-    fontSize: 12,
-    fontWeight: "600",
-    color: colors.textTertiary,
-    fontFamily: Fonts?.sans,
-  },
-  chipTextActive: { color: "#ffffff" },
-  row: { flexDirection: "row", gap: 12 },
-  half: { flex: 1 },
-  formError: {
-    fontSize: 12,
-    color: colors.error,
-    fontFamily: Fonts?.sans,
-  },
-  escrowNote: {
-    fontSize: 11,
-    lineHeight: 16,
-    color: colors.textTertiary,
-    fontFamily: Fonts?.sans,
-  },
-  submit: {
-    alignItems: "center",
-    justifyContent: "center",
-    paddingVertical: 15,
-    borderRadius: 999,
-    backgroundColor: colors.primary,
-  },
-  submitDisabled: { backgroundColor: "#c7d7f2" },
-  submitText: {
-    color: "#ffffff",
-    fontSize: 15,
-    fontWeight: "700",
-    fontFamily: Fonts?.sans,
-  },
-});

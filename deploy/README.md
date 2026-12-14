@@ -429,6 +429,7 @@ is a setup step that gets forgotten.
 | `EVIDENCE_BUCKET_NAME` | `questly-evidence` | completion photos (E-34) |
 | `AWS_ACCESS_KEY_ID` / `AWS_SECRET_ACCESS_KEY` | `questly` / `questly-secret` | — |
 | `AWS_S3_ENDPOINT_URL` | `http://127.0.0.1:9000` | — |
+| `AWS_S3_PUBLIC_ENDPOINT_URL` | unset — same as `AWS_S3_ENDPOINT_URL` | The host presigned URLs are signed for. Set it when readers reach storage at a different address than the API does; a signed URL is bound to its host, so a reader cannot rewrite one. |
 | `AWS_S3_ADDRESSING_STYLE` | `path` — MinIO serves buckets path-style | — |
 
 **Two buckets, not one with two prefixes.** A prefix is a naming convention; a

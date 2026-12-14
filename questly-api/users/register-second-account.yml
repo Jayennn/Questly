@@ -12,7 +12,7 @@ http:
     type: json
     data: |-
       {
-        "username": "Second User",
+        "username": "{{secondUsername}}",
         "email": "{{secondEmail}}",
         "phone_number": "{{secondPhone}}",
         "password": "Password123!"
@@ -24,8 +24,10 @@ runtime:
       code: |-
         // A second account exists only so that users/Read Public Profile has
         // somebody to read: the public endpoint answers 404 for the caller's own
-        // id by design. Fresh identifiers keep it re-runnable.
+        // id by design. Fresh identifiers keep it re-runnable, and that now
+        // includes the username, which is unique ignoring case.
         const tail = String(Date.now()).slice(-8) + String(Math.floor(Math.random() * 90) + 10);
+        bru.setVar("secondUsername", "second" + tail);
         bru.setVar("secondEmail", "second." + tail + "@example.com");
         bru.setVar("secondPhone", "+6282" + tail);
     - type: after-response

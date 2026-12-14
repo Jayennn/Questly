@@ -26,12 +26,13 @@ from .admin_verification import (
 )
 from .auth import login, logout, refresh, register
 from .listing import index
-from .profile import me, public_profile
+from .profile import avatar, me, public_profile
 from .verification import my_verification
 
 __all__ = [
     "admin_index",
     "approve_verification",
+    "avatar",
     "ban_user",
     "claim_verification",
     "index",

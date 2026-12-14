@@ -1,0 +1,59 @@
+info:
+  name: Deactivate Account (validation)
+  type: http
+  seq: 24
+  tags:
+    - profile
+
+http:
+  method: DELETE
+  url: "{{baseUrl}}/api/v1/users/me/"
+  auth:
+    type: bearer
+    token: "{{accessToken}}"
+  body:
+    type: json
+    data: |-
+      {}
+
+runtime:
+  scripts:
+    - type: tests
+      code: |-
+        test("returns 400 without a password", function () {
+          expect(res.getStatus()).to.equal(400);
+        });
+        test("the refusal names the field", function () {
+          const error = res.getBody().error;
+          expect(error.code).to.equal("VALIDATION_ERROR");
+          expect(error.details).to.have.property("password");
+        });
+
+docs: |-
+  `DELETE /api/v1/users/me/` closes the caller's account, but only with the
+  password in the body. This request sends none, so it demonstrates the refusal
+  and leaves the session usable for the requests that follow.
+
+  **Why the success path is not here.** A successful call deactivates whichever
+  account's token it carries and revokes that session immediately, so a live
+  success request in a shared collection would break every request after it. The
+  full path — password check, the running-quest and in-flight-payout guards, the
+  `deactivated` status, and the token being refused afterwards — is covered by
+  `apps.users.tests.test_deactivation`. To exercise it by hand, copy this request
+  into a scratch environment with a disposable account.
+
+  Deactivation is soft: the `USER` row is kept because quests, ledger postings,
+  audit entries and the five-year identity retention reference it. Login and the
+  JWT authenticator both refuse a non-active account.
+
+  Expected: 400 `VALIDATION_ERROR` here; 200 `{"account_status": "deactivated"}`
+  with a password, 403 `INVALID_CREDENTIALS` with a wrong one, and 409
+  `ACCOUNT_HAS_ACTIVE_QUESTS` / `ACCOUNT_HAS_PENDING_WITHDRAWAL` while work or a
+  payout is in flight.
+
+settings:
+  encodeUrl: true
+  timeout: 0
+  followRedirects: true
+  maxRedirects: 5
+  forwardAuthorizationHeader: false

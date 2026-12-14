@@ -1,11 +1,33 @@
+import { Button } from "@/components/ui/button";
+import { HStack } from "@/components/ui/hstack";
+import { Heading } from "@/components/ui/heading";
+import { Pressable } from "@/components/ui/pressable";
+import { Text } from "@/components/ui/text";
+import { VStack } from "@/components/ui/vstack";
+import { colors } from "@/constants/theme";
 import { describeError } from "@/lib/api";
 import { formatRupiah } from "@/lib/format";
 import type { Withdrawal } from "@/lib/types";
 import { Ionicons } from "@expo/vector-icons";
-import { LinearGradient } from "expo-linear-gradient";
-import { ActivityIndicator, Pressable, ScrollView, Text, View } from "react-native";
+import { ActivityIndicator, ScrollView } from "react-native";
 
-import { styles, SummaryRow } from "./styles";
+import {
+  backButtonClass,
+  contentContainerClass,
+  devButtonClass,
+  devTextClass,
+  errorClass,
+  failureCodeClass,
+  headerClass,
+  sandboxActionsClass,
+  sandboxClass,
+  sandboxNoteClass,
+  sandboxTextClass,
+  statusBodyClass,
+  statusSectionClass,
+  summaryClass,
+  SummaryRow,
+} from "./styles";
 
 /**
  * One payout, after it was requested.
@@ -35,49 +57,65 @@ export function WithdrawalStatusView({
 
   return (
     <ScrollView
-      style={styles.container}
-      contentContainerStyle={styles.contentContainer}
+      className="flex-1"
+      contentContainerClassName={contentContainerClass}
       showsVerticalScrollIndicator={false}
     >
-      <View style={styles.header}>
-        <Pressable style={styles.backButton} onPress={onReset} hitSlop={8}>
-          <Text style={styles.backArrow}>←</Text>
+      <HStack className={headerClass}>
+        <Pressable
+          className={backButtonClass}
+          onPress={onReset}
+          hitSlop={8}
+          accessibilityRole="button"
+          accessibilityLabel="Go back"
+        >
+          <Ionicons name="arrow-back" size={20} color={colors.textPrimary} />
         </Pressable>
-        <Text style={styles.headerTitle}>Penarikan</Text>
-      </View>
+        <Heading size="md" className="text-foreground">
+          Penarikan
+        </Heading>
+      </HStack>
 
-      <View style={styles.statusSection}>
+      <VStack className={statusSectionClass}>
         {withdrawal.status === "processing" ? (
           <>
-            <ActivityIndicator size="large" color="#056DFF" />
-            <Text style={styles.statusTitle}>Sedang diproses</Text>
-            <Text style={styles.statusBody}>
+            <ActivityIndicator size="large" color={colors.primary} />
+            <Heading size="md" className="text-foreground">
+              Sedang diproses
+            </Heading>
+            <Text size="sm" className={statusBodyClass}>
               Bank belum mengonfirmasi. Nominal dan biaya sudah ditahan dari saldo
               kamu, jadi saldo itu tidak bisa dipakai lagi.
             </Text>
           </>
         ) : withdrawal.status === "succeeded" ? (
           <>
-            <Ionicons name="checkmark-circle" size={44} color="#34c759" />
-            <Text style={styles.statusTitle}>Dana terkirim</Text>
-            <Text style={styles.statusBody}>
+            <Ionicons name="checkmark-circle" size={44} color={colors.success} />
+            <Heading size="md" className="text-foreground">
+              Dana terkirim
+            </Heading>
+            <Text size="sm" className={statusBodyClass}>
               Bank sudah mengirim dana ke rekening tujuan.
             </Text>
           </>
         ) : withdrawal.status === "reversed" ? (
           <>
-            <Ionicons name="return-down-back" size={44} color="#b26a00" />
-            <Text style={styles.statusTitle}>Dana dikembalikan</Text>
-            <Text style={styles.statusBody}>
+            <Ionicons name="return-down-back" size={44} color={colors.warning} />
+            <Heading size="md" className="text-foreground">
+              Dana dikembalikan
+            </Heading>
+            <Text size="sm" className={statusBodyClass}>
               Bank menarik kembali dana setelah sempat masuk. Nominal dan biaya
               sudah kembali ke saldo kamu.
             </Text>
           </>
         ) : (
           <>
-            <Ionicons name="close-circle" size={44} color="#ff3b30" />
-            <Text style={styles.statusTitle}>Penarikan gagal</Text>
-            <Text style={styles.statusBody}>
+            <Ionicons name="close-circle" size={44} color={colors.error} />
+            <Heading size="md" className="text-foreground">
+              Penarikan gagal
+            </Heading>
+            <Text size="sm" className={statusBodyClass}>
               Tidak ada dana yang keluar. Nominal dan biaya sudah kembali ke saldo
               kamu.
             </Text>
@@ -85,11 +123,13 @@ export function WithdrawalStatusView({
         )}
 
         {withdrawal.failure_code ? (
-          <Text style={styles.failureCode}>{withdrawal.failure_code}</Text>
+          <Text size="xs" className={failureCodeClass}>
+            {withdrawal.failure_code}
+          </Text>
         ) : null}
-      </View>
+      </VStack>
 
-      <View style={styles.summary}>
+      <VStack className={summaryClass}>
         <SummaryRow label="Bank" value={withdrawal.bank_code} />
         <SummaryRow label="Rekening" value={withdrawal.account_number} />
         <SummaryRow label="Atas nama" value={withdrawal.account_holder_name} />
@@ -100,7 +140,7 @@ export function WithdrawalStatusView({
           value={formatRupiah(Number(withdrawal.total_debited))}
           total
         />
-      </View>
+      </VStack>
 
       {/*
         The sandbox has no domestic payout channel, so a payout asked for there
@@ -108,57 +148,56 @@ export function WithdrawalStatusView({
         is in, so this block does not appear in live mode.
       */}
       {withdrawal.simulatable && withdrawal.status === "processing" ? (
-        <View style={styles.sandbox}>
-          <View style={styles.sandboxNote}>
-            <Ionicons name="information-circle-outline" size={16} color="#b26a00" />
-            <Text style={styles.sandboxText}>
+        <VStack className={sandboxClass}>
+          <HStack className={sandboxNoteClass}>
+            <Ionicons
+              name="information-circle-outline"
+              size={16}
+              color={colors.warning}
+            />
+            <Text size="xs" className={sandboxTextClass}>
               Mode sandbox: akun ini tidak punya kanal transfer bank, jadi payout
               tidak akan selesai sendiri. Selesaikan lewat simulasi di bawah untuk
               menguji alurnya.
             </Text>
-          </View>
-          <View style={styles.sandboxActions}>
+          </HStack>
+          <VStack className={sandboxActionsClass}>
             <Pressable
               disabled={simulating}
               onPress={() => onSimulate("succeed")}
-              style={styles.devButton}
+              className={devButtonClass}
             >
               {simulating ? (
-                <ActivityIndicator color="#8e8e93" />
+                <ActivityIndicator color={colors.textSecondary} />
               ) : (
-                <Text style={styles.devText}>Simulasikan berhasil (sandbox)</Text>
+                <Text size="sm" className={devTextClass}>
+                  Simulasikan berhasil (sandbox)
+                </Text>
               )}
             </Pressable>
             <Pressable
               disabled={simulating}
               onPress={() => onSimulate("fail")}
-              style={styles.devButton}
+              className={devButtonClass}
             >
-              <Text style={styles.devText}>Simulasikan gagal (sandbox)</Text>
+              <Text size="sm" className={devTextClass}>
+                Simulasikan gagal (sandbox)
+              </Text>
             </Pressable>
-          </View>
-        </View>
+          </VStack>
+        </VStack>
       ) : null}
 
       {simulateError ? (
-        <Text style={styles.error}>{describeError(simulateError)}</Text>
+        <Text size="sm" className={errorClass}>
+          {describeError(simulateError)}
+        </Text>
       ) : null}
 
-      <Pressable
+      <Button
+        text={settled ? "Kembali ke beranda" : "Kembali"}
         onPress={settled ? onHome : onReset}
-        style={({ pressed }) => [styles.wrapper, pressed && { opacity: 0.9 }]}
-      >
-        <LinearGradient
-          colors={["#056DFF", "#3884FF"]}
-          start={{ x: 0, y: 1 }}
-          end={{ x: 0, y: 0 }}
-          style={styles.gradientButton}
-        >
-          <Text style={styles.buttonText}>
-            {settled ? "Kembali ke beranda" : "Kembali"}
-          </Text>
-        </LinearGradient>
-      </Pressable>
+      />
     </ScrollView>
   );
 }

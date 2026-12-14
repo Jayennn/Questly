@@ -1,4 +1,10 @@
-import { Fonts, colors } from "@/constants/theme";
+import { Button } from "@/components/ui/button";
+import { HStack } from "@/components/ui/hstack";
+import { Input } from "@/components/ui/input";
+import { Pressable } from "@/components/ui/pressable";
+import { Text } from "@/components/ui/text";
+import { VStack } from "@/components/ui/vstack";
+import { colors } from "@/constants/theme";
 import { describeError } from "@/lib/api";
 import {
   canRateQuest,
@@ -14,14 +20,7 @@ import { useMe, useQuestRatings, useSubmitRating } from "@/lib/queries";
 import type { Quest, QuestRating } from "@/lib/types";
 import { Ionicons } from "@expo/vector-icons";
 import { useState } from "react";
-import {
-  ActivityIndicator,
-  Pressable,
-  StyleSheet,
-  Text,
-  TextInput,
-  View,
-} from "react-native";
+import { ActivityIndicator } from "react-native";
 
 /**
  * Two-way ratings, once the payout has landed (E-37 / E-38).
@@ -62,13 +61,17 @@ export function QuestRatingSection({ quest }: { quest: Quest }) {
   const formError = formOpen ? ratingFormError(score, review) : null;
 
   return (
-    <View style={styles.block}>
-      <Text style={styles.sectionLabel}>{target.label}</Text>
+    <VStack className="gap-2">
+      <Text size="sm" bold className="text-foreground">
+        {target.label}
+      </Text>
 
       {ratings.isPending ? (
-        <ActivityIndicator color={colors.primary} style={styles.spinner} />
+        <ActivityIndicator color={colors.primary} className="mt-1" />
       ) : ratings.error ? (
-        <Text style={styles.error}>{describeError(ratings.error)}</Text>
+        <Text size="xs" className="text-destructive">
+          {describeError(ratings.error)}
+        </Text>
       ) : window === null ? (
         // A `paid` quest always carries a window; reaching this means the read
         // and the quest disagree. Say nothing rather than guess a state.
@@ -76,9 +79,9 @@ export function QuestRatingSection({ quest }: { quest: Quest }) {
       ) : (
         <>
           {formOpen ? (
-            <View style={styles.form}>
-              <View
-                style={styles.starRow}
+            <VStack className="gap-2">
+              <HStack
+                className="items-center gap-1.5"
                 accessibilityRole="radiogroup"
                 accessibilityLabel={`Rating from 1 to ${RATING_SCORES.length}`}
               >
@@ -102,42 +105,44 @@ export function QuestRatingSection({ quest }: { quest: Quest }) {
                     </Pressable>
                   );
                 })}
-                <Text style={styles.scoreText}>
+                <Text size="xs" className="ml-1 text-muted-foreground">
                   {score === 0 ? "Belum dipilih" : formatScore(score)}
                 </Text>
-              </View>
+              </HStack>
 
-              <TextInput
-                style={styles.reviewInput}
+              <Input
                 value={review}
                 onChangeText={setReview}
                 placeholder={`Ceritakan pengalamanmu (opsional, maks. ${length.max} karakter)`}
-                placeholderTextColor={colors.textTertiary}
                 multiline
                 maxLength={length.max}
                 editable={!submit.isPending}
                 accessibilityLabel="Review"
+                textAlignVertical="top"
+                className="flex-1 text-[13px] leading-snug text-foreground placeholder:text-muted-foreground"
+                inputContainerStyle={{
+                  minHeight: 72,
+                  height: "auto",
+                  alignItems: "flex-start",
+                  borderRadius: 8,
+                  paddingVertical: 10,
+                }}
               />
-              <Text style={styles.counter}>
+              <Text size="2xs" className="self-end text-tertiary-foreground">
                 {length.length}/{length.max}
               </Text>
 
-              <Pressable
-                style={[
-                  styles.submitButton,
-                  (formError !== null || submit.isPending) && styles.busy,
-                ]}
-                disabled={formError !== null || submit.isPending}
+              <Button
                 onPress={() => submit.mutate({ score, review: review.trim() })}
-                accessibilityRole="button"
+                disabled={formError !== null || submit.isPending}
                 accessibilityLabel="Submit rating"
-              >
-                {submit.isPending ? (
-                  <ActivityIndicator color="#ffffff" />
-                ) : (
-                  <Text style={styles.submitText}>Kirim penilaian</Text>
-                )}
-              </Pressable>
+                icon={
+                  submit.isPending ? (
+                    <ActivityIndicator color={colors.primaryLight} />
+                  ) : undefined
+                }
+                text={submit.isPending ? undefined : "Kirim penilaian"}
+              />
 
               {/*
                 Guidance before the first tap, a refusal after it: printing
@@ -145,31 +150,35 @@ export function QuestRatingSection({ quest }: { quest: Quest }) {
                 a mistake the user made.
               */}
               {score === 0 ? (
-                <Text style={styles.hint}>
+                <Text size="2xs" className="leading-snug text-tertiary-foreground">
                   Pilih 1–5 bintang untuk memberi penilaian.
                 </Text>
               ) : formError ? (
-                <Text style={styles.hint}>{formError}</Text>
+                <Text size="2xs" className="leading-snug text-tertiary-foreground">
+                  {formError}
+                </Text>
               ) : null}
-            </View>
+            </VStack>
           ) : mine ? (
             <SubmittedCard rating={mine} subject={target.subject} />
           ) : (
-            <Text style={styles.empty}>
+            <Text size="sm" className="leading-snug text-tertiary-foreground">
               Waktu penilaian sudah berakhir. Penilaian tidak bisa lagi dikirim.
             </Text>
           )}
 
           {theirs ? (
-            <View style={styles.received}>
-              <Text style={styles.receivedTitle}>
+            <VStack className="gap-1 rounded-lg border border-border p-3">
+              <Text size="xs" bold className="text-foreground" numberOfLines={1}>
                 Penilaian dari {theirs.reviewer.username}
               </Text>
               <StarRow score={theirs.score} />
               {theirs.review ? (
-                <Text style={styles.receivedReview}>{theirs.review}</Text>
+                <Text size="sm" className="leading-snug text-muted-foreground">
+                  {theirs.review}
+                </Text>
               ) : null}
-            </View>
+            </VStack>
           ) : null}
 
           {/*
@@ -178,7 +187,7 @@ export function QuestRatingSection({ quest }: { quest: Quest }) {
             date next to "you cannot rate" is noise.
           */}
           {formOpen && window.is_open ? (
-            <Text style={styles.hint}>
+            <Text size="2xs" className="leading-snug text-tertiary-foreground">
               Penilaian ditutup {formatWindowClose(window.closes_at)}.
             </Text>
           ) : null}
@@ -186,9 +195,11 @@ export function QuestRatingSection({ quest }: { quest: Quest }) {
       )}
 
       {submit.error ? (
-        <Text style={styles.error}>{describeError(submit.error)}</Text>
+        <Text size="xs" className="text-destructive">
+          {describeError(submit.error)}
+        </Text>
       ) : null}
-    </View>
+    </VStack>
   );
 }
 
@@ -201,26 +212,37 @@ function SubmittedCard({
   subject: string;
 }) {
   return (
-    <View style={styles.submitted}>
-      <View style={styles.submittedHead}>
-        <Text style={styles.submittedTitle}>Penilaianmu untuk {subject}</Text>
-        <Text style={styles.submittedScore}>{formatScore(rating.score)}</Text>
-      </View>
+    <VStack className="gap-1.5 rounded-lg border border-border bg-secondary p-3">
+      <HStack className="items-center justify-between gap-2">
+        <Text
+          size="sm"
+          bold
+          className="min-w-0 flex-1 text-foreground"
+          numberOfLines={2}
+        >
+          Penilaianmu untuk {subject}
+        </Text>
+        <Text size="sm" bold className="shrink-0 text-foreground" numberOfLines={1}>
+          {formatScore(rating.score)}
+        </Text>
+      </HStack>
       <StarRow score={rating.score} />
       {rating.review ? (
-        <Text style={styles.submittedReview}>{rating.review}</Text>
+        <Text size="sm" className="leading-snug text-muted-foreground">
+          {rating.review}
+        </Text>
       ) : null}
-      <Text style={styles.hint}>
+      <Text size="2xs" className="leading-snug text-tertiary-foreground">
         Dikirim {formatRatedAt(rating.created_at)}. Penilaian tidak bisa diubah.
       </Text>
-    </View>
+    </VStack>
   );
 }
 
 /** Five stars, filled to the score. Static: this is a record, not a control. */
 function StarRow({ score }: { score: number }) {
   return (
-    <View style={styles.starRow} accessibilityLabel={`${formatScore(score)}`}>
+    <HStack className="items-center gap-1.5" accessibilityLabel={`${formatScore(score)}`}>
       {RATING_SCORES.map((value) => (
         <Ionicons
           key={value}
@@ -229,7 +251,7 @@ function StarRow({ score }: { score: number }) {
           color={value <= score ? colors.warning : colors.border}
         />
       ))}
-    </View>
+    </HStack>
   );
 }
 
@@ -253,123 +275,3 @@ function formatRatedAt(iso: string): string {
     year: "numeric",
   });
 }
-
-const styles = StyleSheet.create({
-  block: { gap: 8 },
-  sectionLabel: {
-    fontSize: 13,
-    fontWeight: "600",
-    color: colors.textPrimary,
-    fontFamily: Fonts?.sans,
-  },
-  form: { gap: 8 },
-  starRow: { flexDirection: "row", alignItems: "center", gap: 6 },
-  scoreText: {
-    marginLeft: 4,
-    fontSize: 12,
-    color: colors.textSecondary,
-    fontFamily: Fonts?.sans,
-  },
-  reviewInput: {
-    minHeight: 72,
-    borderRadius: 9,
-    borderWidth: 1,
-    borderColor: colors.border,
-    backgroundColor: "#ffffff",
-    paddingHorizontal: 12,
-    paddingVertical: 10,
-    fontSize: 13,
-    lineHeight: 18,
-    color: colors.textPrimary,
-    fontFamily: Fonts?.sans,
-    textAlignVertical: "top",
-  },
-  counter: {
-    alignSelf: "flex-end",
-    fontSize: 11,
-    color: colors.textTertiary,
-    fontFamily: Fonts?.sans,
-  },
-  submitButton: {
-    height: 44,
-    borderRadius: 999,
-    backgroundColor: colors.primary,
-    alignItems: "center",
-    justifyContent: "center",
-  },
-  busy: { opacity: 0.5 },
-  submitText: {
-    fontSize: 14,
-    fontWeight: "600",
-    color: "#ffffff",
-    fontFamily: Fonts?.sans,
-  },
-  submitted: {
-    gap: 6,
-    borderRadius: 9,
-    borderWidth: 1,
-    borderColor: colors.border,
-    backgroundColor: colors.surface,
-    padding: 12,
-  },
-  submittedHead: {
-    flexDirection: "row",
-    alignItems: "center",
-    justifyContent: "space-between",
-  },
-  submittedTitle: {
-    fontSize: 13,
-    fontWeight: "600",
-    color: colors.textPrimary,
-    fontFamily: Fonts?.sans,
-  },
-  submittedScore: {
-    fontSize: 13,
-    fontWeight: "600",
-    color: colors.textPrimary,
-    fontFamily: Fonts?.sans,
-  },
-  submittedReview: {
-    fontSize: 13,
-    lineHeight: 18,
-    color: colors.textSecondary,
-    fontFamily: Fonts?.sans,
-  },
-  received: {
-    gap: 4,
-    borderRadius: 9,
-    borderWidth: 1,
-    borderColor: colors.border,
-    padding: 12,
-  },
-  receivedTitle: {
-    fontSize: 12,
-    fontWeight: "600",
-    color: colors.textPrimary,
-    fontFamily: Fonts?.sans,
-  },
-  receivedReview: {
-    fontSize: 13,
-    lineHeight: 18,
-    color: colors.textSecondary,
-    fontFamily: Fonts?.sans,
-  },
-  empty: {
-    fontSize: 13,
-    lineHeight: 18,
-    color: colors.textTertiary,
-    fontFamily: Fonts?.sans,
-  },
-  hint: {
-    fontSize: 11,
-    lineHeight: 15,
-    color: colors.textTertiary,
-    fontFamily: Fonts?.sans,
-  },
-  spinner: { marginTop: 4 },
-  error: {
-    fontSize: 12,
-    color: colors.error,
-    fontFamily: Fonts?.sans,
-  },
-});

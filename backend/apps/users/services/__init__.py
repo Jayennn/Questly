@@ -8,6 +8,8 @@ not a read of a row.
 """
 
 from .auth import login, logout, refresh_access_token, register_user
+from .avatars import clear_avatar, set_avatar
+from .deactivation import deactivate_account
 from .profiles import (
     DEFAULT_PAGE_SIZE,
     MAX_PAGE_SIZE,
@@ -43,6 +45,8 @@ __all__ = [
     "approve",
     "ban",
     "claim",
+    "clear_avatar",
+    "deactivate_account",
     "due_for_purge",
     "expire_stale",
     "expire_suspensions",
@@ -56,6 +60,7 @@ __all__ = [
     "register_user",
     "reject",
     "retention_policy",
+    "set_avatar",
     "stale_pending",
     "submit",
     "suspend",

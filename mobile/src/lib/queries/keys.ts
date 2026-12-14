@@ -20,6 +20,10 @@ export const queryKeys = {
   statement: ["wallet", "statement"] as const,
   topUp: (id: string) => ["wallet", "top-ups", id] as const,
   bankAccounts: ["wallet", "bank-accounts"] as const,
+  // The payable banks, from the same catalogue the server validates against.
+  // Not nested under `bankAccounts`: invalidation matches by prefix, and
+  // saving an account must not re-read a catalogue that did not change.
+  banks: ["wallet", "banks"] as const,
   withdrawal: (id: string) => ["wallet", "withdrawals", id] as const,
   // One key per side of the same history read: `mine` is what the caller
   // published, `assigned` what they were accepted to do. The scope is in the key

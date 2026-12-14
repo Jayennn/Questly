@@ -15,7 +15,15 @@
 
 export { queryKeys } from "./keys";
 
-export { useMe, useUpdateProfile, type ProfileUpdate } from "./account";
+export {
+  useDeactivateAccount,
+  useDeleteAvatar,
+  useMe,
+  useUpdateProfile,
+  useUploadAvatar,
+  type AvatarUpload,
+  type ProfileUpdate,
+} from "./account";
 
 export {
   useAddQuestEvidence,
@@ -29,10 +37,12 @@ export {
   useQuest,
   useQuestEvidence,
   useQuestHistory,
+  useStartWork,
   type ApplyResult,
   type PublishQuestDraft,
   type QuestHistoryScope,
   type RatingSubmission,
+  type StartWorkResult,
 } from "./quests";
 
 export {
@@ -53,9 +63,11 @@ export { useCreateTopUp, useSimulateTopUp, useTopUpStatus } from "./topups";
 
 export {
   useBankAccounts,
+  useBanks,
   useCreateBankAccount,
   useCreateWithdrawal,
   useDeleteBankAccount,
+  useSetDefaultBankAccount,
   useSimulateWithdrawal,
   useWithdrawalStatus,
   type BankAccountRequest,

@@ -1,0 +1,39 @@
+info:
+  name: Remove Avatar
+  type: http
+  seq: 23
+  tags:
+    - profile
+
+http:
+  method: DELETE
+  url: "{{baseUrl}}/api/v1/users/me/avatar/"
+  auth:
+    type: bearer
+    token: "{{accessToken}}"
+
+runtime:
+  scripts:
+    - type: tests
+      code: |-
+        test("returns 200", function () {
+          expect(res.getStatus()).to.equal(200);
+        });
+        test("the photo URL is null afterwards", function () {
+          expect(res.getBody().data.photo_url).to.equal(null);
+        });
+
+docs: |-
+  Remove the caller's profile photo (`DELETE /api/v1/users/me/avatar/`).
+
+  A no-op answering 200 when there is no photo, rather than a 404: the caller
+  asked for a state, and that state already holds.
+
+  Expected: 200 with the profile and `photo_url: null`.
+
+settings:
+  encodeUrl: true
+  timeout: 0
+  followRedirects: true
+  maxRedirects: 5
+  forwardAuthorizationHeader: false

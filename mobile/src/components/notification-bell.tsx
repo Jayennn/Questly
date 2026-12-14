@@ -1,9 +1,11 @@
-import { Fonts, colors } from "@/constants/theme";
+import { Box } from "@/components/ui/box";
+import { Pressable } from "@/components/ui/pressable";
+import { Text } from "@/components/ui/text";
+import { colors } from "@/constants/theme";
 import { unreadBadgeLabel } from "@/lib/notifications";
 import { useUnreadNotifications } from "@/lib/queries";
 import { Ionicons } from "@expo/vector-icons";
 import { router } from "expo-router";
-import { Pressable, StyleSheet, Text, View } from "react-native";
 
 export interface NotificationBellProps {
   /** `light` for a header drawn on the app's surface, `dark` for a coloured one. */
@@ -21,13 +23,16 @@ export interface NotificationBellProps {
  * The badge is hidden at zero rather than rendered as "0": a badge exists to say
  * "there is something", and a zero is a badge saying nothing.
  */
-export function NotificationBell({ tone = "light", size = 20 }: NotificationBellProps) {
+export function NotificationBell({
+  tone = "light",
+  size = 20,
+}: NotificationBellProps) {
   const { data } = useUnreadNotifications();
   const badge = unreadBadgeLabel(data?.unread_count ?? 0);
 
   return (
     <Pressable
-      style={styles.button}
+      className="h-10 w-10 items-center justify-center rounded-full bg-muted"
       onPress={() => router.push("/notifications")}
       hitSlop={8}
       accessibilityRole="button"
@@ -38,46 +43,15 @@ export function NotificationBell({ tone = "light", size = 20 }: NotificationBell
       <Ionicons
         name="notifications-outline"
         size={size}
-        color={tone === "dark" ? "#ffffff" : colors.textPrimary}
+        color={tone === "dark" ? colors.background : colors.textPrimary}
       />
       {badge ? (
-        <View style={styles.badge}>
-          <Text style={styles.badgeText} numberOfLines={1}>
+        <Box className="absolute top-1 right-1 h-4 min-w-4 items-center justify-center rounded-full border-[1.5px] border-background bg-destructive px-1">
+          <Text className="text-[9px] font-bold text-primary-foreground" numberOfLines={1}>
             {badge}
           </Text>
-        </View>
+        </Box>
       ) : null}
     </Pressable>
   );
 }
-
-const styles = StyleSheet.create({
-  button: {
-    width: 40,
-    height: 40,
-    borderRadius: 20,
-    backgroundColor: "#f5f5f7",
-    alignItems: "center",
-    justifyContent: "center",
-  },
-  badge: {
-    position: "absolute",
-    top: 3,
-    right: 3,
-    minWidth: 16,
-    height: 16,
-    paddingHorizontal: 3,
-    borderRadius: 8,
-    backgroundColor: colors.error,
-    borderWidth: 1.5,
-    borderColor: "#ffffff",
-    alignItems: "center",
-    justifyContent: "center",
-  },
-  badgeText: {
-    color: "#ffffff",
-    fontSize: 9,
-    fontWeight: "700",
-    fontFamily: Fonts?.sans,
-  },
-});

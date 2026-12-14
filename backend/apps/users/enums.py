@@ -18,11 +18,19 @@ class Role(models.TextChoices):
 
 
 class AccountStatus(models.TextChoices):
-    """Sanction state of an account."""
+    """Sanction state of an account, and the one way out a user has.
+
+    `deactivated` is the account owner's own decision, not a sanction: the row
+    stays because quests, ledger postings, audit entries and the five-year KYC
+    retention all reference it, and `DELETE /users/me/` cannot delete it without
+    leaving those orphaned. Login and every authenticated request refuse a
+    non-`active` account, so deactivation is a real end to access.
+    """
 
     ACTIVE = "active"
     SUSPENDED = "suspended"
     BANNED = "banned"
+    DEACTIVATED = "deactivated"
 
 
 class VerificationStatus(models.TextChoices):

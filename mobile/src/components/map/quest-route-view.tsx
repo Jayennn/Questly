@@ -5,6 +5,7 @@ import {
   formatDistance,
   formatDuration,
   questMapTarget,
+  routeOrigin,
   type LatLng,
   type RouteGeometry,
 } from "@/lib/map";
@@ -32,7 +33,10 @@ export interface QuestRouteViewProps {
   locating: boolean;
   /** Why the last locate attempt produced no fix, if it produced none. */
   locationNotice: string | null;
+  /** Ask for a fix again, and re-request permission if it was refused. */
   onLocate: () => void;
+  /** Hide the notice until the next attempt. */
+  onDismissNotice?: () => void;
   onClose: () => void;
   externalMapsUrl: string | null;
 }
@@ -58,6 +62,7 @@ export function QuestRouteView({
   locating,
   locationNotice,
   onLocate,
+  onDismissNotice,
   onClose,
   externalMapsUrl,
 }: QuestRouteViewProps) {
@@ -71,24 +76,36 @@ export function QuestRouteView({
     the result carries the key it was fetched for — a route that arrives for a
     previous destination is simply not the current one.
   */
+  // The route starts at the caller's real fix, never at a fallback centre: a
+  // line drawn from campus would be a journey the user never asked for.
+  const origin = routeOrigin(userLocation);
+
   const routeKey =
-    userLocation && destination && target?.mode === "exact"
-      ? `${userLocation.latitude},${userLocation.longitude}->${destination.latitude},${destination.longitude}`
+    origin && destination && target?.mode === "exact"
+      ? `${origin.latitude},${origin.longitude}->${destination.latitude},${destination.longitude}`
       : null;
 
   const [routed, setRouted] = useState<{ key: string; route: RouteGeometry } | null>(
     null,
   );
 
+  // Bumped by "My location": the camera must move even when the fix is the one
+  // it already shows, because the user has panned away in between.
+  const [cameraToken, setCameraToken] = useState(0);
+  const locate = () => {
+    setCameraToken((token) => token + 1);
+    onLocate();
+  };
+
   useEffect(() => {
-    if (!routeKey || !userLocation || !destination) {
+    if (!routeKey || !origin || !destination) {
       return;
     }
 
     const controller = new AbortController();
     let cancelled = false;
 
-    void fetchRoute(userLocation, destination, { signal: controller.signal }).then(
+    void fetchRoute(origin, destination, { signal: controller.signal }).then(
       (result) => {
         if (!cancelled) {
           setRouted({ key: routeKey, route: result });
@@ -163,7 +180,7 @@ export function QuestRouteView({
         </View>
         <Pressable
           style={styles.headerButton}
-          onPress={onLocate}
+          onPress={locate}
           hitSlop={8}
           disabled={locating}
           accessibilityRole="button"
@@ -181,6 +198,25 @@ export function QuestRouteView({
         <View style={styles.notice}>
           <Ionicons name="information-circle" size={14} color="#ffffff" />
           <Text style={styles.noticeText}>{locationNotice}</Text>
+          <Pressable
+            onPress={locate}
+            disabled={locating}
+            hitSlop={6}
+            accessibilityRole="button"
+            accessibilityLabel="Retry getting my location"
+          >
+            <Text style={styles.noticeAction}>Retry</Text>
+          </Pressable>
+          {onDismissNotice ? (
+            <Pressable
+              onPress={onDismissNotice}
+              hitSlop={6}
+              accessibilityRole="button"
+              accessibilityLabel="Dismiss the location notice"
+            >
+              <Ionicons name="close" size={13} color="#ffffff" />
+            </Pressable>
+          ) : null}
         </View>
       ) : null}
 
@@ -195,6 +231,7 @@ export function QuestRouteView({
         ) : (
           <QuestMap
             region={region}
+            cameraToken={cameraToken}
             markers={markers}
             circles={circles}
             polyline={route?.coordinates ?? null}
@@ -233,7 +270,7 @@ export function QuestRouteView({
             </View>
 
             <Text style={styles.cardBody}>
-              {!userLocation
+              {!origin
                 ? "Waiting for your location to draw a route."
                 : loading
                   ? "Finding the best route…"
@@ -251,7 +288,7 @@ export function QuestRouteView({
         >
           <Pressable
             style={styles.actionButton}
-            onPress={onLocate}
+            onPress={locate}
             disabled={locating}
             accessibilityRole="button"
           >
@@ -268,7 +305,7 @@ export function QuestRouteView({
               accessibilityRole="button"
             >
               <Ionicons name="navigate-outline" size={16} color={colors.primary} />
-              <Text style={styles.actionText}>Voice navigation</Text>
+              <Text style={styles.actionText}>Open in Maps</Text>
             </Pressable>
           ) : null}
         </ScrollView>
@@ -308,7 +345,7 @@ const styles = StyleSheet.create({
   },
   notice: {
     flexDirection: "row",
-    alignItems: "center",
+    alignItems: "flex-start",
     gap: 6,
     marginHorizontal: 16,
     marginBottom: 8,
@@ -321,6 +358,14 @@ const styles = StyleSheet.create({
     flex: 1,
     color: "#ffffff",
     fontSize: 11,
+    lineHeight: 15,
+    fontFamily: Fonts?.sans,
+  },
+  noticeAction: {
+    color: "#ffffff",
+    fontSize: 11,
+    fontWeight: "700",
+    textDecorationLine: "underline",
     fontFamily: Fonts?.sans,
   },
   mapWrap: { flex: 1, overflow: "hidden" },

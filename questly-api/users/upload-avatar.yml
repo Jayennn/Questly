@@ -1,0 +1,67 @@
+info:
+  name: Upload Avatar
+  type: http
+  seq: 22
+  tags:
+    - profile
+
+http:
+  method: POST
+  url: "{{baseUrl}}/api/v1/users/me/avatar/"
+  auth:
+    type: bearer
+    token: "{{accessToken}}"
+  body:
+    type: multipart-form
+    data:
+      - name: file
+        type: file
+        value:
+          - fixtures/avatar-sample.jpg
+
+runtime:
+  scripts:
+    - type: tests
+      code: |-
+        test("returns 200", function () {
+          expect(res.getStatus()).to.equal(200);
+        });
+        test("the profile comes back with a signed photo URL", function () {
+          const url = res.getBody().data.photo_url;
+          expect(url).to.be.a("string");
+          expect(url).to.include("X-Amz-Signature");
+        });
+        test("the object key is never returned", function () {
+          // A key names a stored object. The only way to read one is the signed
+          // URL, which expires.
+          expect(res.getBody().data).to.not.have.property("avatar_key");
+        });
+
+docs: |-
+  Upload or replace the caller's profile photo (`POST /api/v1/users/me/avatar/`,
+  multipart, field `file`).
+
+  The bytes decide what is accepted, never the filename or the declared type:
+  JPEG, PNG and WebP only, at most 5 MB, at least 96 × 96, at most 20 megapixels
+  decoded. The image is re-encoded from its pixels, which strips EXIF — a phone
+  photo otherwise carries the coordinates of where it was taken.
+
+  The response is the whole profile (the same shape as `users/Read My Profile`),
+  with `photo_url` a signed URL valid for ten minutes. The previous object is
+  deleted only after the new key commits, so a failed upload leaves the old
+  photo in place.
+
+  Run `users/Remove Avatar` afterwards if you want the account left without a
+  photo.
+
+  Expected: 200 with the profile.
+  Errors: 400 when no file is sent; 413 `DOCUMENT_TOO_LARGE`; 415
+  `DOCUMENT_UNSUPPORTED_FORMAT` / `DOCUMENT_UNREADABLE` / `DOCUMENT_TOO_SMALL`;
+  503 `STORAGE_UNAVAILABLE` when object storage is down.
+
+settings:
+  encodeUrl: true
+  timeout: 0
+  followRedirects: true
+  maxRedirects: 5
+  forwardAuthorizationHeader: false

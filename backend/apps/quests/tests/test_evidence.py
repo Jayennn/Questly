@@ -318,6 +318,17 @@ class ReadTests(EvidenceApiMixin):
         self.assertEqual(data["count"], 1)
         self.assertIn("X-Amz-Signature", data["results"][0]["url"])
 
+    @override_settings(AWS_S3_PUBLIC_ENDPOINT_URL="http://192.168.2.109:9000")
+    def test_the_signed_url_uses_the_public_endpoint(self) -> None:
+        # A phone reaches storage through the LAN address or `adb reverse`, not
+        # the loopback the API writes through. A URL signed for `127.0.0.1`
+        # renders as a broken image on the device, and its signature cannot be
+        # rewritten afterwards.
+        url = self.body(self.listing())["data"]["results"][0]["url"]
+
+        self.assertTrue(url.startswith("http://192.168.2.109:9000/"))
+        self.assertIn("X-Amz-Signature", url)
+
     def test_the_quest_giver_reads_the_photos(self) -> None:
         self.authenticate(self.giver)
 

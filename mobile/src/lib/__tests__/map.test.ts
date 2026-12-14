@@ -1,9 +1,13 @@
 import { afterEach, describe, expect, it, jest } from "@jest/globals";
 
 import {
+  CAMERA_START,
   FALLBACK_CENTER,
   buildExternalMapsUrl,
   buildRouteUrl,
+  cameraAfterPan,
+  cameraGate,
+  cameraKey,
   canSeeExactLocation,
   computeMapRegion,
   fetchRoute,
@@ -13,8 +17,10 @@ import {
   haversineMeters,
   isValidCoordinate,
   parseOsrmRoute,
+  pickerPlacement,
   projectToWorld,
   questMapTarget,
+  routeOrigin,
   straightLineRoute,
   unprojectFromWorld,
 } from "@/lib/map";
@@ -438,5 +444,104 @@ describe("formatDistance / formatDuration", () => {
   it("reports nonsense as a dash", () => {
     expect(formatDistance(Number.NaN)).toBe("—");
     expect(formatDuration(-1)).toBe("—");
+  });
+});
+
+describe("cameraGate", () => {
+  const region = { latitude: -3.3194, longitude: 114.5908, latitudeDelta: 0.02, longitudeDelta: 0.02 };
+  const key = cameraKey(region);
+
+  it("applies the first camera it is given", () => {
+    const decision = cameraGate(CAMERA_START, 0, key);
+    expect(decision.apply).toBe(true);
+    expect(decision.next.key).toBe(key);
+  });
+
+  it("does not re-apply an identical camera on a re-render", () => {
+    const first = cameraGate(CAMERA_START, 0, key);
+    expect(cameraGate(first.next, 0, key).apply).toBe(false);
+  });
+
+  it("moves the camera when the region changes on its own", () => {
+    const first = cameraGate(CAMERA_START, 0, key);
+    const moved = { ...region, latitude: -3.35 };
+    expect(cameraGate(first.next, 0, cameraKey(moved)).apply).toBe(true);
+  });
+
+  it("holds the camera after the user pans", () => {
+    const first = cameraGate(CAMERA_START, 0, key);
+    const panned = cameraAfterPan(first.next);
+
+    // A quest arriving recomputes the region; the camera must not move.
+    const moved = { ...region, latitude: -3.35 };
+    expect(cameraGate(panned, 0, cameraKey(moved)).apply).toBe(false);
+  });
+
+  it("moves the camera on an explicit recenter even when the region is identical", () => {
+    // The regression: after a pan, "Locate me" resolves to the same fix the map
+    // already had, so the region is unchanged — only the bumped token moves it.
+    const first = cameraGate(CAMERA_START, 0, key);
+    const panned = cameraAfterPan(first.next);
+
+    const decision = cameraGate(panned, 1, key);
+
+    expect(decision.apply).toBe(true);
+    expect(decision.next.panned).toBe(false);
+    expect(decision.next.token).toBe(1);
+  });
+
+  it("follows automatic region changes again after a recenter", () => {
+    const first = cameraGate(CAMERA_START, 0, key);
+    const panned = cameraAfterPan(first.next);
+    const applied = cameraGate(panned, 1, key).next;
+
+    const moved = { ...region, latitude: -3.35 };
+    expect(cameraGate(applied, 1, cameraKey(moved)).apply).toBe(true);
+  });
+
+  it("keys a region to about a metre, so sub-metre jitter does not move it", () => {
+    const jittered = { ...region, latitude: region.latitude + 0.0000001 };
+    expect(cameraKey(jittered)).toBe(key);
+  });
+});
+
+describe("pickerPlacement", () => {
+  const chosen = { latitude: -3.3, longitude: 114.6 };
+  const fix = { latitude: -3.3194, longitude: 114.5908 };
+
+  it("adopts the fix as the pin while the user has not chosen one", () => {
+    expect(pickerPlacement(null, fix, false)).toEqual({ point: fix, auto: true });
+  });
+
+  it("keeps a point the user chose, even with a fix available", () => {
+    expect(pickerPlacement(chosen, fix, true)).toEqual({ point: chosen, auto: false });
+  });
+
+  it("does not adopt a fix after the user has taken the pin", () => {
+    expect(pickerPlacement(null, fix, true)).toEqual({ point: null, auto: false });
+  });
+
+  it("has no pin while the fix is unknown", () => {
+    expect(pickerPlacement(null, null, false)).toEqual({ point: null, auto: false });
+  });
+
+  it("ignores a null-island fix", () => {
+    expect(pickerPlacement(null, { latitude: 0, longitude: 0 }, false)).toEqual({
+      point: null,
+      auto: false,
+    });
+  });
+});
+
+describe("routeOrigin", () => {
+  it("uses the caller's fix", () => {
+    const fix = { latitude: -3.3194, longitude: 114.5908 };
+    expect(routeOrigin(fix)).toEqual(fix);
+  });
+
+  it("never substitutes a fallback for a missing fix", () => {
+    // A route drawn from campus is a journey the user never asked for.
+    expect(routeOrigin(null)).toBeNull();
+    expect(routeOrigin({ latitude: 0, longitude: 0 })).toBeNull();
   });
 });

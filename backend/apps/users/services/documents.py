@@ -232,7 +232,10 @@ def presigned_url(key: str) -> tuple[str, str]:
     logged, cached or embedded in a notification: a signed URL is a bearer token
     for one identity document.
     """
-    storage = ktp_storage()
+    # Signed for the address the reader uses, not the one the server writes
+    # through: the signature covers the host, so a URL minted for `127.0.0.1`
+    # does not open in a browser on another machine.
+    storage = ktp_storage(endpoint_url=settings.AWS_S3_PUBLIC_ENDPOINT_URL or None)
     url = storage.url(key)
     expires_at = timezone.now() + timedelta(seconds=settings.PRESIGNED_URL_TTL_SECONDS)
     return url, expires_at.isoformat()

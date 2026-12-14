@@ -1,5 +1,7 @@
-import { Fonts } from "@/constants/theme";
-import { Pressable, StyleSheet, Text, View } from "react-native";
+import { HStack } from "@/components/ui/hstack";
+import { Pressable } from "@/components/ui/pressable";
+import { Text } from "@/components/ui/text";
+import { VStack } from "@/components/ui/vstack";
 
 export interface RunningMission {
   title: string;
@@ -17,133 +19,63 @@ export interface RunningMission {
 }
 
 export interface RunningMissionCardProps {
-  mission?: RunningMission;
-  onChat?: () => void;
-  onDetails?: () => void;
+  mission: RunningMission;
+  /** Opens the quest this card is about. The card is not a dead end. */
+  onDetails: () => void;
 }
 
-const DEFAULT_MISSION: RunningMission = {
-  title: "Bersihkan Rumah",
-  bounty: "Rp50,000",
-  questGiver: "Budi Saputra",
-  remainingTime: "01:45:20",
-};
-
 export function RunningMissionCard({
-  mission = DEFAULT_MISSION,
-  onChat,
+  mission,
   onDetails,
 }: RunningMissionCardProps) {
   return (
-    <View style={styles.card}>
-      {/* Top Metadata */}
-      <View style={styles.topRow}>
-        <View>
-          <Text style={styles.bounty}>{mission.bounty}</Text>
-          <Text style={styles.counterpart}>
+    <VStack className="min-h-50 justify-between gap-4 rounded-3xl bg-primary p-5">
+      <HStack className="items-start justify-between gap-3">
+        <VStack space="xs" className="flex-1">
+          <Text size="2xl" bold className="text-primary-foreground" numberOfLines={1}>
+            {mission.bounty}
+          </Text>
+          <Text size="xs" className="text-primary-foreground/80" numberOfLines={1}>
             Quest Giver: {mission.questGiver}
           </Text>
-        </View>
+        </VStack>
 
-        <View style={styles.timerContainer}>
-          <View style={styles.timerHeader}>
-            <Text style={styles.timerLabel}>Remaining Time</Text>
-          </View>
-          <Text style={styles.timerValue}>{mission.remainingTime}</Text>
-        </View>
-      </View>
+        <VStack space="xs" className="shrink-0 items-end">
+          <Text size="2xs" className="text-primary-foreground/70">
+            Remaining
+          </Text>
+          <Text
+            size="sm"
+            bold
+            className="text-primary-foreground"
+            numberOfLines={1}
+          >
+            {mission.remainingTime}
+          </Text>
+        </VStack>
+      </HStack>
 
-      {/* Mission Title */}
-      <Text style={styles.title}>{mission.title}</Text>
+      <Text
+        size="lg"
+        bold
+        className="leading-snug text-primary-foreground"
+        numberOfLines={3}
+      >
+        {mission.title}
+      </Text>
 
-      {/* Action Buttons */}
-      <View style={styles.actions}>
-        <Pressable style={styles.button} onPress={onChat}>
-          <Text style={styles.buttonText}>Chat</Text>
-        </Pressable>
-        <Pressable style={styles.button} onPress={onDetails}>
-          <Text style={styles.buttonText}>Details</Text>
-        </Pressable>
-      </View>
-    </View>
+      {/* Chat has no screen or endpoint behind it, so the card offers no chat
+          control rather than one that does nothing. */}
+      <Pressable
+        className="items-center justify-center rounded-full bg-primary-foreground px-4 py-3"
+        onPress={onDetails}
+        accessibilityRole="button"
+        accessibilityLabel={`Open details for ${mission.title}`}
+      >
+        <Text size="sm" bold className="text-primary">
+          View details
+        </Text>
+      </Pressable>
+    </VStack>
   );
 }
-
-const styles = StyleSheet.create({
-  card: {
-    backgroundColor: "#056DFF",
-    borderRadius: 32,
-    padding: 22,
-    gap: 16,
-    height: 300,
-    justifyContent: "space-between",
-  },
-  topRow: {
-    flexDirection: "row",
-    alignItems: "flex-start",
-    justifyContent: "space-between",
-  },
-  bounty: {
-    fontSize: 20,
-    fontWeight: "500",
-    color: "#ffffff",
-    fontFamily: Fonts?.sans,
-    letterSpacing: -0.5,
-  },
-  counterpart: {
-    fontSize: 12,
-    color: "#ffffff",
-    fontWeight: "500",
-    fontFamily: Fonts?.sans,
-    marginTop: 4,
-  },
-  timerContainer: {
-    gap: 4,
-    alignItems: "flex-end",
-  },
-  timerHeader: {
-    flexDirection: "row",
-    alignItems: "center",
-    gap: 4,
-  },
-  timerLabel: {
-    fontSize: 12,
-    color: "#ffffff",
-    fontFamily: Fonts?.sans,
-  },
-  timerValue: {
-    fontSize: 12,
-    fontWeight: "500",
-    color: "#ffffff",
-    fontFamily: Fonts?.sans,
-    marginTop: 2,
-  },
-  title: {
-    fontSize: 42,
-    fontWeight: "600",
-    color: "#ffffff",
-    fontFamily: Fonts?.sans,
-    letterSpacing: -0.8,
-    lineHeight: 50,
-    maxWidth: 200,
-  },
-  actions: {
-    flexDirection: "row",
-    gap: 10,
-    marginTop: 4,
-  },
-  button: {
-    flex: 1,
-    height: 44,
-    backgroundColor: "#ffffff",
-    borderRadius: 999,
-    alignItems: "center",
-    justifyContent: "center",
-  },
-  buttonText: {
-    color: "#056DFF",
-    fontSize: 14,
-    fontWeight: "600",
-    fontFamily: Fonts?.sans,
-  },
-});

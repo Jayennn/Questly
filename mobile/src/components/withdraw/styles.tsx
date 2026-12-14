@@ -1,360 +1,88 @@
-import { Fonts } from "@/constants/theme";
-import { StyleSheet, Text, View } from "react-native";
+import { HStack } from "@/components/ui/hstack";
+import { Text } from "@/components/ui/text";
 
 /**
- * The withdrawal screen's palette and layout, shared by its parts.
+ * The withdrawal screen's layout, shared by its parts.
  *
- * The screen is now a coordinator over four components — the amount panel, the
- * destination picker, the add-account form and the status view — and each of
- * them draws with these tokens. One sheet rather than one per component is what
- * keeps the four looking like one screen.
+ * ClassNames rather than a `StyleSheet`: the screen is a coordinator over the
+ * amount panel, the destination picker and the status view, and each of them
+ * draws with these strings. One module rather than one per component is what
+ * keeps them looking like one screen.
+ *
+ * `amountInputStyle` is the one value that cannot be a className: the browser
+ * draws a focus ring around a full-width field, and `outlineWidth` is what
+ * removes it.
  */
+export const amountInputStyle = { outlineWidth: 0 } as const;
 
-export const styles = StyleSheet.create({
-  safeArea: {
-    flex: 1,
-    backgroundColor: "#ffffff",
-  },
-  keyboardView: {
-    flex: 1,
-  },
-  container: {
-    flex: 1,
-  },
-  contentContainer: {
-    flexGrow: 1,
-    paddingHorizontal: 24,
-    paddingBottom: 24,
-    gap: 12,
-  },
-  header: {
-    flexDirection: "row",
-    alignItems: "center",
-    paddingVertical: 16,
-    gap: 12,
-  },
-  backButton: {
-    width: 32,
-    height: 32,
-    alignItems: "center",
-    justifyContent: "center",
-  },
-  backArrow: {
-    fontSize: 22,
-    color: "#1e1e1e",
-  },
-  headerTitle: {
-    fontFamily: Fonts.sans,
-    fontWeight: "600",
-    fontSize: 18,
-    color: "#1e1e1e",
-  },
-  balanceLine: {
-    fontFamily: Fonts.sans,
-    fontSize: 13,
-    color: "#8e8e93",
-    textAlign: "center",
-  },
-  centerSection: {
-    flex: 1,
-    alignItems: "center",
-    justifyContent: "center",
-    gap: 12,
-    paddingVertical: 12,
-  },
-  amountInput: {
-    fontFamily: Fonts.sans,
-    fontWeight: "700",
-    fontSize: 40,
-    color: "#1e1e1e",
-    width: "100%",
-    paddingVertical: 8,
-    textAlign: "center",
-    outlineWidth: 0,
-  },
-  hint: {
-    fontFamily: Fonts.sans,
-    fontSize: 13,
-    color: "#8e8e93",
-    textAlign: "center",
-    paddingHorizontal: 16,
-  },
-  bottomSection: {
-    gap: 16,
-  },
-  pillsRow: {
-    flexDirection: "row",
-    gap: 8,
-  },
-  pill: {
-    flex: 1,
-    paddingVertical: 10,
-    borderRadius: 999,
-    borderWidth: 1,
-    borderColor: "#ededed",
-    alignItems: "center",
-  },
-  pillActive: {
-    backgroundColor: "#056DFF",
-    borderColor: "#056DFF",
-  },
-  pillText: {
-    fontFamily: Fonts.sans,
-    fontWeight: "500",
-    fontSize: 13,
-    color: "#1e1e1e",
-  },
-  pillTextActive: {
-    color: "#ffffff",
-  },
-  summary: {
-    borderRadius: 16,
-    backgroundColor: "#f7f8fa",
-    paddingVertical: 4,
-    paddingHorizontal: 16,
-  },
-  summaryRow: {
-    flexDirection: "row",
-    alignItems: "center",
-    justifyContent: "space-between",
-    paddingVertical: 8,
-  },
-  summaryRowTotal: {
-    borderTopWidth: 1,
-    borderTopColor: "#e5e7eb",
-  },
-  summaryLabel: {
-    fontFamily: Fonts.sans,
-    fontSize: 13,
-    color: "#8e8e93",
-  },
-  summaryLabelTotal: {
-    fontWeight: "600",
-    color: "#1e1e1e",
-  },
-  summaryValue: {
-    fontFamily: Fonts.sans,
-    fontSize: 13,
-    color: "#1e1e1e",
-  },
-  summaryValueTotal: {
-    fontWeight: "700",
-  },
-  fieldGroup: {
-    gap: 8,
-  },
-  label: {
-    fontFamily: Fonts.sans,
-    fontSize: 12,
-    color: "#8e8e93",
-  },
-  bankGrid: {
-    flexDirection: "row",
-    flexWrap: "wrap",
-    gap: 8,
-  },
-  chip: {
-    paddingVertical: 8,
-    paddingHorizontal: 14,
-    borderRadius: 999,
-    borderWidth: 1,
-    borderColor: "#ededed",
-  },
-  field: {
-    borderWidth: 1,
-    borderColor: "#ededed",
-    borderRadius: 14,
-    paddingHorizontal: 16,
-    paddingVertical: 14,
-    fontFamily: Fonts.sans,
-    fontSize: 15,
-    color: "#1e1e1e",
-    outlineWidth: 0,
-  },
-  fieldHint: {
-    fontFamily: Fonts.sans,
-    fontSize: 12,
-    color: "#8e8e93",
-  },
-  accountList: {
-    gap: 8,
-  },
-  accountRow: {
-    flexDirection: "row",
-    alignItems: "center",
-    justifyContent: "space-between",
-    borderWidth: 1,
-    borderColor: "#ededed",
-    borderRadius: 14,
-    paddingHorizontal: 16,
-    paddingVertical: 12,
-  },
-  accountRowActive: {
-    borderColor: "#056DFF",
-    backgroundColor: "rgba(5, 109, 255, 0.06)",
-  },
-  accountMain: {
-    gap: 2,
-  },
-  accountBank: {
-    fontFamily: Fonts.sans,
-    fontWeight: "600",
-    fontSize: 14,
-    color: "#1e1e1e",
-  },
-  accountNumber: {
-    fontFamily: Fonts.sans,
-    fontSize: 13,
-    color: "#1e1e1e",
-    letterSpacing: 0.5,
-  },
-  accountHolder: {
-    fontFamily: Fonts.sans,
-    fontSize: 12,
-    color: "#8e8e93",
-  },
-  addToggle: {
-    fontFamily: Fonts.sans,
-    fontWeight: "600",
-    fontSize: 13,
-    color: "#056DFF",
-    paddingVertical: 4,
-  },
-  secondaryButton: {
-    borderWidth: 1,
-    borderColor: "#056DFF",
-    borderRadius: 14,
-    paddingVertical: 14,
-    alignItems: "center",
-    marginTop: 4,
-  },
-  secondaryButtonText: {
-    fontFamily: Fonts.sans,
-    fontWeight: "600",
-    fontSize: 15,
-    color: "#056DFF",
-  },
-  error: {
-    fontFamily: Fonts.sans,
-    fontSize: 13,
-    color: "#ff3b30",
-    textAlign: "center",
-  },
-  statusSection: {
-    alignItems: "center",
-    gap: 8,
-    paddingVertical: 24,
-  },
-  statusTitle: {
-    fontFamily: Fonts.sans,
-    fontWeight: "600",
-    fontSize: 18,
-    color: "#1e1e1e",
-  },
-  statusBody: {
-    fontFamily: Fonts.sans,
-    fontSize: 14,
-    color: "#8e8e93",
-    textAlign: "center",
-    paddingHorizontal: 24,
-  },
-  failureCode: {
-    fontFamily: Fonts.sans,
-    fontSize: 11,
-    color: "#8e8e93",
-    letterSpacing: 0.5,
-  },
-  sandbox: {
-    gap: 8,
-  },
-  sandboxNote: {
-    flexDirection: "row",
-    alignItems: "flex-start",
-    gap: 6,
-    backgroundColor: "#fff7e6",
-    borderRadius: 12,
-    paddingVertical: 10,
-    paddingHorizontal: 12,
-  },
-  sandboxText: {
-    flex: 1,
-    fontFamily: Fonts.sans,
-    fontSize: 12,
-    lineHeight: 17,
-    color: "#8a5300",
-  },
-  sandboxActions: {
-    alignItems: "center",
-  },
-  devButton: {
-    alignItems: "center",
-    paddingVertical: 8,
-  },
-  devText: {
-    fontFamily: Fonts.sans,
-    fontSize: 13,
-    color: "#8e8e93",
-    textDecorationLine: "underline",
-  },
-  centered: {
-    flex: 1,
-    alignItems: "center",
-    justifyContent: "center",
-    gap: 10,
-    paddingHorizontal: 32,
-  },
-  centeredTitle: {
-    fontFamily: Fonts.sans,
-    fontWeight: "600",
-    fontSize: 18,
-    color: "#1e1e1e",
-  },
-  centeredBody: {
-    fontFamily: Fonts.sans,
-    fontSize: 14,
-    lineHeight: 20,
-    color: "#8e8e93",
-    textAlign: "center",
-  },
-  centeredStatus: {
-    fontFamily: Fonts.sans,
-    fontSize: 12,
-    color: "#8e8e93",
-  },
-  centeredButton: {
-    marginTop: 8,
-    paddingVertical: 12,
-    paddingHorizontal: 24,
-    borderRadius: 999,
-    borderWidth: 1,
-    borderColor: "#ededed",
-  },
-  centeredButtonText: {
-    fontFamily: Fonts.sans,
-    fontWeight: "600",
-    fontSize: 14,
-    color: "#1e1e1e",
-  },
-  wrapper: {
-    width: "100%",
-  },
-  gradientButton: {
-    height: 54,
-    borderRadius: 999,
-    alignItems: "center",
-    justifyContent: "center",
-    overflow: "hidden",
-  },
-  innerShadow: {
-    ...StyleSheet.absoluteFill,
-  },
-  buttonText: {
-    fontFamily: Fonts.sans,
-    fontWeight: "600",
-    fontSize: 16,
-    color: "#ffffff",
-  },
-});
+export const contentContainerClass = "grow gap-3 px-6 pb-6";
+
+export const headerClass = "flex-row items-center gap-3 py-4";
+export const backButtonClass = "h-8 w-8 items-center justify-center";
+
+export const balanceLineClass = "text-center text-sm text-muted-foreground";
+
+export const centerSectionClass =
+  "flex-1 items-center justify-center gap-3 py-3";
+export const amountInputClass =
+  "w-full py-2 text-center text-[40px] font-bold text-foreground";
+export const hintClass = "px-4 text-center text-sm text-muted-foreground";
+
+export const bottomSectionClass = "gap-4";
+
+export const pillsRowClass = "flex-row gap-2";
+export const pillClass =
+  "flex-1 items-center rounded-full border border-border py-2.5";
+export const pillActiveClass = "border-primary bg-primary";
+export const pillTextClass = "text-sm text-foreground";
+export const pillTextActiveClass = "text-primary-foreground";
+
+export const summaryClass = "rounded-2xl bg-secondary px-4 py-1";
+export const summaryRowClass = "flex-row items-center justify-between py-2";
+export const summaryRowTotalClass = "border-t border-border";
+export const summaryLabelClass = "text-sm text-muted-foreground";
+export const summaryLabelTotalClass = "font-semibold text-foreground";
+export const summaryValueClass = "shrink text-right text-sm text-foreground";
+export const summaryValueTotalClass = "font-bold";
+
+export const fieldGroupClass = "gap-2";
+export const labelClass = "text-xs text-muted-foreground";
+export const fieldHintClass = "text-xs text-muted-foreground";
+
+export const accountListClass = "gap-2";
+export const accountRowClass =
+  "flex-row items-center justify-between rounded-2xl border border-border px-4 py-3";
+export const accountRowActiveClass = "border-primary bg-primary/10";
+export const accountMainClass = "min-w-0 flex-1 gap-0.5";
+export const accountBankClass = "text-sm font-semibold text-foreground";
+export const accountNumberClass = "text-sm tracking-wide text-foreground";
+export const accountHolderClass = "text-xs text-muted-foreground";
+export const addToggleClass = "py-1 text-sm font-semibold text-primary";
+
+export const errorClass = "text-center text-sm text-destructive";
+
+export const statusSectionClass = "items-center gap-2 py-6";
+export const statusBodyClass = "px-6 text-center text-sm text-muted-foreground";
+export const failureCodeClass = "text-xs tracking-wide text-muted-foreground";
+
+export const sandboxClass = "gap-2";
+export const sandboxNoteClass =
+  "flex-row items-start gap-1.5 rounded-xl bg-warning/15 px-3 py-2.5";
+export const sandboxTextClass =
+  "flex-1 text-xs leading-relaxed text-warning-foreground";
+export const sandboxActionsClass = "items-center";
+export const devButtonClass = "items-center py-2";
+export const devTextClass = "text-sm text-muted-foreground underline";
+
+export const centeredClass =
+  "flex-1 items-center justify-center gap-2.5 px-8";
+export const centeredBodyClass =
+  "text-center text-sm leading-5 text-muted-foreground";
+export const centeredStatusClass = "text-xs text-muted-foreground";
+export const centeredButtonClass =
+  "mt-2 rounded-full border border-border px-6 py-3";
+export const centeredButtonTextClass =
+  "text-sm font-semibold text-foreground";
 
 /** One labelled row of the money summary. `total` draws the bold last line. */
 export function SummaryRow({
@@ -367,13 +95,31 @@ export function SummaryRow({
   total?: boolean;
 }) {
   return (
-    <View style={[styles.summaryRow, total && styles.summaryRowTotal]}>
-      <Text style={[styles.summaryLabel, total && styles.summaryLabelTotal]}>
+    <HStack
+      className={
+        total ? `${summaryRowClass} ${summaryRowTotalClass}` : summaryRowClass
+      }
+    >
+      <Text
+        size="sm"
+        className={
+          total
+            ? `${summaryLabelClass} ${summaryLabelTotalClass}`
+            : summaryLabelClass
+        }
+      >
         {label}
       </Text>
-      <Text style={[styles.summaryValue, total && styles.summaryValueTotal]}>
+      <Text
+        size="sm"
+        className={
+          total
+            ? `${summaryValueClass} ${summaryValueTotalClass}`
+            : summaryValueClass
+        }
+      >
         {value}
       </Text>
-    </View>
+    </HStack>
   );
 }

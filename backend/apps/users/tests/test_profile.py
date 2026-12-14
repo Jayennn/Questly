@@ -1,8 +1,13 @@
 from django.contrib.auth.hashers import make_password
+from django.utils import timezone
 from rest_framework.test import APIClient
 
-from apps.users.enums import AccountStatus, VerificationStatus
-from apps.users.models import User
+from apps.users.enums import (
+    AccountStatus,
+    VerificationDecision,
+    VerificationStatus,
+)
+from apps.users.models import User, VerificationSubmission
 from config.errors import ErrorCode
 
 from .helpers import PASSWORD, ApiTestMixin
@@ -47,23 +52,64 @@ class ProfileTests(ApiTestMixin):
         self.user.refresh_from_db()
         self.assertEqual(self.user.username, "hero_two")
 
-    def test_patch_updates_phone_number(self) -> None:
+    def test_phone_number_is_read_only(self) -> None:
+        # Changing the login/contact number without a verification step is an
+        # account takeover path, and no SMS provider exists to run one.
         response = self.patch("/api/v1/users/me/", {"phone_number": "+6280000000099"})
 
-        self.assertEqual(response.status_code, 200)
+        self.assertEqual(response.status_code, 400)
+        self.assertIn("phone_number", self.body(response)["error"]["details"])
         self.user.refresh_from_db()
-        self.assertEqual(self.user.phone_number, "+6280000000099")
+        self.assertEqual(self.user.phone_number, "+6280000000001")
+
+    def test_patch_updates_bio_and_social(self) -> None:
+        response = self.patch(
+            "/api/v1/users/me/",
+            {"bio": "Delivers parcels across Balikpapan.", "social_media": "@hero"},
+        )
+
+        self.assertEqual(response.status_code, 200)
+        data = self.body(response)["data"]
+        self.assertEqual(data["bio"], "Delivers parcels across Balikpapan.")
+        self.assertEqual(data["social_media"], "@hero")
+        self.user.refresh_from_db()
+        self.assertEqual(self.user.social_media, "@hero")
+
+    def test_patch_can_clear_bio_and_social(self) -> None:
+        self.patch("/api/v1/users/me/", {"bio": "Old bio", "social_media": "@old"})
+
+        response = self.patch("/api/v1/users/me/", {"bio": "", "social_media": ""})
+
+        self.assertEqual(response.status_code, 200)
+        data = self.body(response)["data"]
+        self.assertEqual(data["bio"], "")
+        self.assertEqual(data["social_media"], "")
 
     def test_put_updates_profile(self) -> None:
         response = self.put(
             "/api/v1/users/me/",
-            {"username": "hero_three", "phone_number": "+6280000000098"},
+            {"username": "hero_three", "bio": "Third name, same person."},
         )
 
         self.assertEqual(response.status_code, 200)
         self.user.refresh_from_db()
         self.assertEqual(self.user.username, "hero_three")
-        self.assertEqual(self.user.phone_number, "+6280000000098")
+        self.assertEqual(self.user.bio, "Third name, same person.")
+
+    def test_update_rejects_a_taken_username_regardless_of_case(self) -> None:
+        response = self.patch("/api/v1/users/me/", {"username": "RIVAL"})
+
+        self.assertEqual(response.status_code, 409)
+        self.assertEqual(self.body(response)["error"]["code"], ErrorCode.USERNAME_TAKEN)
+        self.user.refresh_from_db()
+        self.assertEqual(self.user.username, "hero")
+
+    def test_update_allows_keeping_the_same_username(self) -> None:
+        response = self.patch("/api/v1/users/me/", {"username": "HERO"})
+
+        self.assertEqual(response.status_code, 200)
+        self.user.refresh_from_db()
+        self.assertEqual(self.user.username, "HERO")
 
     def test_update_rejects_email(self) -> None:
         response = self.patch("/api/v1/users/me/", {"email": "new@questly.app"})
@@ -76,23 +122,11 @@ class ProfileTests(ApiTestMixin):
         self.user.refresh_from_db()
         self.assertEqual(self.user.email, "hero@questly.app")
 
-    def test_update_rejects_duplicate_phone_number(self) -> None:
-        response = self.patch(
-            "/api/v1/users/me/", {"phone_number": self.other.phone_number}
-        )
-
-        self.assertEqual(response.status_code, 409)
-        self.assertEqual(
-            self.body(response)["error"]["code"], ErrorCode.PHONE_ALREADY_REGISTERED
-        )
-        self.user.refresh_from_db()
-        self.assertEqual(self.user.phone_number, "+6280000000001")
-
-    def test_update_rejects_malformed_phone_number(self) -> None:
-        response = self.patch("/api/v1/users/me/", {"phone_number": "0812345678"})
+    def test_update_rejects_the_legal_name(self) -> None:
+        response = self.patch("/api/v1/users/me/", {"full_name": "Someone Else"})
 
         self.assertEqual(response.status_code, 400)
-        self.assertIn("phone_number", self.body(response)["error"]["details"])
+        self.assertIn("full_name", self.body(response)["error"]["details"])
         self.assertEqual(
             self.body(response)["error"]["code"], ErrorCode.VALIDATION_ERROR
         )
@@ -113,10 +147,61 @@ class ProfileTests(ApiTestMixin):
         data = self.body(response)["data"]
         self.assertEqual(
             set(data),
-            {"id", "username", "level", "trust_score", "created_at"},
+            {
+                "id",
+                "username",
+                "photo_url",
+                "bio",
+                "social_media",
+                "level",
+                "trust_score",
+                "created_at",
+            },
         )
         self.assertNotIn("email", data)
         self.assertNotIn("phone_number", data)
+        self.assertNotIn("full_name", data)
+
+    def test_public_profile_carries_the_public_half(self) -> None:
+        self.other.bio = "Runs errands on weekends."
+        self.other.social_media = "@rival"
+        self.other.save(update_fields=["bio", "social_media"])
+
+        data = self.body(self.get(f"/api/v1/users/{self.other.id}/"))["data"]
+
+        self.assertEqual(data["bio"], "Runs errands on weekends.")
+        self.assertEqual(data["social_media"], "@rival")
+        self.assertIsNone(data["photo_url"])
+
+    def test_full_name_comes_from_the_approved_identity(self) -> None:
+        VerificationSubmission.objects.create(
+            user=self.user,
+            legal_name="Rani Puspita",
+            id_number="3273010101010001",
+            status=VerificationDecision.APPROVED,
+            reviewed_at=timezone.now(),
+        )
+
+        data = self.body(self.get("/api/v1/users/me/"))["data"]
+
+        self.assertEqual(data["full_name"], "Rani Puspita")
+
+    def test_full_name_is_null_without_an_approved_identity(self) -> None:
+        VerificationSubmission.objects.create(
+            user=self.user,
+            legal_name="Rani Puspita",
+            id_number="3273010101010001",
+            status=VerificationDecision.REJECTED,
+        )
+
+        data = self.body(self.get("/api/v1/users/me/"))["data"]
+
+        self.assertIsNone(data["full_name"])
+
+    def test_photo_url_is_null_without_an_avatar(self) -> None:
+        data = self.body(self.get("/api/v1/users/me/"))["data"]
+
+        self.assertIsNone(data["photo_url"])
 
     def test_public_profile_of_self_is_not_found(self) -> None:
         response = self.get(f"/api/v1/users/{self.user.id}/")

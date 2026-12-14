@@ -37,6 +37,11 @@ import type {
 
 export const queryKeys = {
   health: ["health"] as const,
+  // One key for every queue count, because the sidebar and the dashboard read
+  // the same numbers and a second key would be a second set of requests.
+  counts: ["admin", "counts"] as const,
+  recentActivity: (limit: number) =>
+    ["admin", "recent-activity", limit] as const,
 
   verifications: (filters: VerificationFilters) =>
     ["admin", "verifications", filters] as const,
@@ -126,6 +131,79 @@ export function useHealth() {
   return useQuery({
     queryKey: queryKeys.health,
     queryFn: () => request<{ status: string }>("/health/"),
+  });
+}
+
+/**
+ * The numbers an operator opens the console to see.
+ *
+ * Six `COUNT`s, not six listings: each queue is asked for one row and the
+ * envelope's `count` is read from it. The sidebar shows the same values, so the
+ * query is shared by key rather than fetched twice.
+ *
+ * A failure is not fatal to the page — a queue whose count could not be read is
+ * still a queue an operator can open — so callers treat `data` as optional and
+ * the nav simply shows no badge.
+ */
+export interface AdminCounts {
+  pendingVerifications: number;
+  openReports: number;
+  reportedQuests: number;
+  reportedUsers: number;
+  pendingWithdrawals: number;
+  accounts: number;
+}
+
+export function useAdminCounts() {
+  return useQuery({
+    queryKey: queryKeys.counts,
+    queryFn: async (): Promise<AdminCounts> => {
+      const count = async (path: string, filters: Record<string, string> = {}) => {
+        const page = await request<Page<unknown>>(path, {
+          params: { ...filters, page_size: "1" },
+        });
+        return page.count;
+      };
+
+      const [
+        pendingVerifications,
+        openReports,
+        reportedQuests,
+        reportedUsers,
+        pendingWithdrawals,
+        accounts,
+      ] = await Promise.all([
+        count("/admin/verifications/", { status: "pending" }),
+        count("/admin/reports/", { status: "open" }),
+        count("/admin/quests/reported/"),
+        count("/admin/users/reported/"),
+        count("/admin/withdrawals/", { status: "processing" }),
+        count("/admin/users/"),
+      ]);
+
+      return {
+        pendingVerifications,
+        openReports,
+        reportedQuests,
+        reportedUsers,
+        pendingWithdrawals,
+        accounts,
+      };
+    },
+    // Counts are a glance, not a ledger: half a minute of staleness costs nothing
+    // and stops every navigation from firing six more requests.
+    staleTime: 30_000,
+  });
+}
+
+/** The newest entries in the audit log, for the dashboard. */
+export function useRecentActivity(limit = 8) {
+  return useQuery({
+    queryKey: queryKeys.recentActivity(limit),
+    queryFn: () =>
+      request<Page<AuditLogRow>>("/admin/audit-logs/", {
+        params: { page: "1", page_size: String(limit) },
+      }),
   });
 }
 

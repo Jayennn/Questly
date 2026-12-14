@@ -1,7 +1,11 @@
 import { NotificationBell } from "@/components/notification-bell";
 import { QuestCard } from "@/components/quest-card";
 import { QuestDiscoveryMap } from "@/components/map/quest-discovery-map";
-import { colors, Fonts } from "@/constants/theme";
+import { Box } from "@/components/ui/box";
+import { HStack } from "@/components/ui/hstack";
+import { Pressable } from "@/components/ui/pressable";
+import { Text } from "@/components/ui/text";
+import { colors } from "@/constants/theme";
 import { describeError } from "@/lib/api";
 import {
   CATEGORY_LABELS,
@@ -9,22 +13,18 @@ import {
   formatRupiah,
   formatSchedule,
 } from "@/lib/format";
-import { currentPosition } from "@/lib/location";
-import { useCurrentLocation } from "@/lib/use-location";
+import { CAMPUS_POSITION } from "@/lib/location";
 import { useGuild } from "@/lib/queries";
 import type { Quest, QuestCategory } from "@/lib/types";
+import { useCurrentLocation } from "@/lib/use-location";
 import { Ionicons } from "@expo/vector-icons";
 import { router } from "expo-router";
-import { useEffect, useMemo, useState } from "react";
+import { useMemo, useState } from "react";
 import {
   ActivityIndicator,
   FlatList,
-  Pressable,
   ScrollView,
-  StyleSheet,
-  Text,
   TextInput,
-  View,
 } from "react-native";
 import { SafeAreaView } from "react-native-safe-area-context";
 
@@ -55,9 +55,13 @@ type ViewMode = "list" | "map";
  *   a thousand; the copy says "on this page" rather than implying a search of
  *   the whole Guild.
  *
- * The position comes from `currentPosition()` — the same call the home screen
- * makes — because the Guild answers 400 without one. The map's own recenter uses
- * `useCurrentLocation`, which reports a real fix and never substitutes campus.
+ * One location source, deliberately. The Guild answers 400 without a position,
+ * so the list needs *a* centre; the map needs the *real* one, and the nearby
+ * query must be measured from the same point the pins are drawn around. Both
+ * come from `useCurrentLocation`: the query waits while a fix is in flight,
+ * uses the fix when it arrives (the query key carries the coordinates, so the
+ * list re-reads instead of staying pinned to the fallback), and falls back to
+ * campus only after the attempt has failed — with the reason shown on the map.
  */
 export default function ExploreScreen() {
   const [mode, setMode] = useState<ViewMode>("list");
@@ -65,26 +69,15 @@ export default function ExploreScreen() {
   const [search, setSearch] = useState("");
   const [selectedId, setSelectedId] = useState<string | null>(null);
 
-  const [position, setPosition] = useState<{
-    latitude: number;
-    longitude: number;
-    source: "device" | "fallback";
-  } | null>(null);
+  const { location, status, locating, notice, locate, dismissNotice } =
+    useCurrentLocation();
 
-  useEffect(() => {
-    let cancelled = false;
-    void currentPosition().then((next) => {
-      if (!cancelled) {
-        setPosition(next);
-      }
-    });
-    return () => {
-      cancelled = true;
-    };
-  }, []);
+  // `null` while locating: the query is disabled rather than measured from a
+  // guess, so the first page that renders is the one around the user.
+  const position = location ?? (status === "locating" ? null : CAMPUS_POSITION);
+  const onCampus = position !== null && location === null;
 
   const guild = useGuild(position, category);
-  const { location, locating, notice, locate } = useCurrentLocation();
 
   const visible = useMemo(() => {
     const results = guild.data?.results ?? [];
@@ -102,61 +95,75 @@ export default function ExploreScreen() {
   const openQuest = (quest: Quest) => router.push(`/quest/${quest.id}`);
 
   return (
-    <SafeAreaView style={styles.safeArea} edges={["top"]}>
-      <View style={styles.header}>
-        <View style={styles.headerText}>
-          <Text style={styles.title}>Guild</Text>
-          <Text style={styles.subtitle}>
-            Open quests within {GUILD_RADIUS_KM} km
-            {position?.source === "fallback" ? " of campus" : ""}
+    <SafeAreaView className="flex-1 bg-background" edges={["top"]}>
+      <HStack space="md" className="items-center px-5 pt-2 pb-3">
+        <Box className="flex-1">
+          <Text size="2xl" bold className="tracking-tight text-foreground">
+            Guild
           </Text>
-        </View>
+          <Text size="xs" className="text-tertiary-foreground">
+            Open quests within {GUILD_RADIUS_KM} km
+            {onCampus ? " of campus" : ""}
+          </Text>
+        </Box>
 
-        <View style={styles.headerActions}>
+        <HStack space="sm" className="shrink-0 items-center">
           <NotificationBell />
           <Pressable
-            style={styles.publishButton}
+            className="flex-row items-center gap-1 rounded-full bg-primary px-3 py-2"
             onPress={() => router.push("/publish")}
             accessibilityRole="button"
             accessibilityLabel="Publish a quest"
           >
-            <Ionicons name="add" size={18} color="#ffffff" />
-            <Text style={styles.publishText}>Publish</Text>
+            <Ionicons name="add" size={18} color={colors.background} />
+            <Text size="xs" bold className="text-primary-foreground">
+              Publish
+            </Text>
           </Pressable>
-        </View>
-      </View>
+        </HStack>
+      </HStack>
 
-      <View style={styles.toolbar}>
-        <View style={styles.segmented}>
+      <HStack space="md" className="items-center px-5">
+        <HStack className="flex-row gap-0.5 rounded-full bg-secondary p-[3px]">
           {(["list", "map"] as const).map((value) => (
             <Pressable
               key={value}
               onPress={() => setMode(value)}
-              style={[styles.segment, mode === value && styles.segmentActive]}
+              className={
+                mode === value
+                  ? "flex-row items-center gap-1 rounded-full bg-primary px-3 py-1.5"
+                  : "flex-row items-center gap-1 rounded-full px-3 py-1.5"
+              }
               accessibilityRole="button"
               accessibilityState={{ selected: mode === value }}
             >
               <Ionicons
                 name={value === "list" ? "list" : "map"}
                 size={14}
-                color={mode === value ? "#ffffff" : colors.textTertiary}
+                color={mode === value ? colors.background : colors.textTertiary}
               />
               <Text
-                style={[
-                  styles.segmentText,
-                  mode === value && styles.segmentTextActive,
-                ]}
+                size="xs"
+                bold
+                className={
+                  mode === value
+                    ? "text-primary-foreground"
+                    : "text-tertiary-foreground"
+                }
               >
                 {value === "list" ? "List" : "Map"}
               </Text>
             </Pressable>
           ))}
-        </View>
+        </HStack>
 
-        <View style={styles.searchBox}>
+        <HStack
+          space="sm"
+          className="flex-1 items-center rounded-full bg-secondary px-3 py-2"
+        >
           <Ionicons name="search" size={15} color={colors.textSecondary} />
           <TextInput
-            style={styles.searchInput}
+            className="flex-1 p-0 text-[13px] text-foreground"
             value={search}
             onChangeText={setSearch}
             placeholder="Search on this page"
@@ -166,24 +173,34 @@ export default function ExploreScreen() {
           />
           {search ? (
             <Pressable onPress={() => setSearch("")} hitSlop={8}>
-              <Ionicons name="close-circle" size={15} color={colors.textSecondary} />
+              <Ionicons
+                name="close-circle"
+                size={15}
+                color={colors.textSecondary}
+              />
             </Pressable>
           ) : null}
-        </View>
-      </View>
+        </HStack>
+      </HStack>
 
       <ScrollView
         horizontal
         showsHorizontalScrollIndicator={false}
-        contentContainerStyle={styles.chips}
-        style={styles.chipRow}
+        contentContainerClassName="gap-2 px-5 py-3"
+        className="grow-0"
       >
         <Pressable
           onPress={() => setCategory(null)}
-          style={[styles.chip, category === null && styles.chipActive]}
+          className={
+            category === null
+              ? "rounded-full border border-primary bg-accent px-3 py-1.5"
+              : "rounded-full border border-border bg-background px-3 py-1.5"
+          }
         >
           <Text
-            style={[styles.chipText, category === null && styles.chipTextActive]}
+            size="xs"
+            bold
+            className={category === null ? "text-primary" : "text-tertiary-foreground"}
           >
             All
           </Text>
@@ -192,10 +209,16 @@ export default function ExploreScreen() {
           <Pressable
             key={code}
             onPress={() => setCategory(category === code ? null : code)}
-            style={[styles.chip, category === code && styles.chipActive]}
+            className={
+              category === code
+                ? "rounded-full border border-primary bg-accent px-3 py-1.5"
+                : "rounded-full border border-border bg-background px-3 py-1.5"
+            }
           >
             <Text
-              style={[styles.chipText, category === code && styles.chipTextActive]}
+              size="xs"
+              bold
+              className={category === code ? "text-primary" : "text-tertiary-foreground"}
             >
               {CATEGORY_LABELS[code]}
             </Text>
@@ -203,23 +226,78 @@ export default function ExploreScreen() {
         ))}
       </ScrollView>
 
+      {/*
+        The list has no map to carry the location state, so it carries the same
+        notice itself. Without this a failed fix silently changed the centre to
+        campus and the only evidence was the subtitle's "of campus".
+      */}
+      {mode === "list" && notice ? (
+        <HStack
+          space="sm"
+          className="mx-5 mb-1 items-center rounded-xl bg-foreground px-3 py-2"
+        >
+          <Ionicons name="information-circle" size={14} color={colors.background} />
+          <Text size="2xs" className="flex-1 text-background">
+            {notice}
+          </Text>
+          <Pressable
+            onPress={() => void locate()}
+            disabled={locating}
+            hitSlop={6}
+            accessibilityRole="button"
+            accessibilityLabel="Retry getting my location"
+          >
+            <Text size="2xs" bold className="text-background">
+              Retry
+            </Text>
+          </Pressable>
+          <Pressable
+            onPress={dismissNotice}
+            hitSlop={6}
+            accessibilityRole="button"
+            accessibilityLabel="Dismiss the location notice"
+          >
+            <Ionicons name="close" size={13} color={colors.background} />
+          </Pressable>
+        </HStack>
+      ) : null}
+
       {guild.isPending ? (
-        <View style={styles.centered}>
+        <Box className="min-h-40 flex-1 items-center justify-center gap-2.5 p-6">
           <ActivityIndicator color={colors.primary} />
-        </View>
+          <Text size="sm" className="text-center text-tertiary-foreground">
+            Finding quests near you…
+          </Text>
+        </Box>
       ) : null}
 
       {guild.error ? (
-        <View style={styles.centered}>
-          <Text style={styles.message}>{describeError(guild.error)}</Text>
-        </View>
+        <Box className="min-h-40 flex-1 items-center justify-center gap-2.5 p-6">
+          <Ionicons
+            name="cloud-offline-outline"
+            size={28}
+            color={colors.textSecondary}
+          />
+          <Text size="sm" className="text-center text-tertiary-foreground">
+            {describeError(guild.error)}
+          </Text>
+          <Pressable
+            className="rounded-full bg-primary px-4 py-2"
+            onPress={() => void guild.refetch()}
+            accessibilityRole="button"
+          >
+            <Text size="xs" bold className="text-primary-foreground">
+              Try again
+            </Text>
+          </Pressable>
+        </Box>
       ) : null}
 
       {!guild.isPending && !guild.error && mode === "map" ? (
-        <View style={styles.mapSection}>
+        <Box className="flex-1 gap-2.5 px-5 pt-3 pb-5">
           <QuestDiscoveryMap
             quests={visible}
-            userLocation={location ?? (position?.source === "device" ? position : null)}
+            userLocation={location}
             radiusKm={GUILD_RADIUS_KM}
             selectedId={selectedId}
             onSelect={setSelectedId}
@@ -227,42 +305,71 @@ export default function ExploreScreen() {
             onRecenter={() => void locate()}
             locating={locating}
             locationNotice={notice}
-            height={420}
+            onDismissNotice={dismissNotice}
+            emptyMessage={
+              search || category
+                ? "No quests match these filters."
+                : onCampus
+                  ? `No open quests within ${GUILD_RADIUS_KM} km of campus.`
+                  : `No open quests within ${GUILD_RADIUS_KM} km of you.`
+            }
           />
-          {visible.length === 0 ? (
+          {visible.length === 0 && (search || category) ? (
             <Pressable
-              style={styles.emptyAction}
+              className="self-center rounded-full bg-primary px-4 py-2"
               onPress={() => {
                 setCategory(null);
                 setSearch("");
                 setMode("list");
               }}
+              accessibilityRole="button"
             >
-              <Text style={styles.emptyActionText}>Clear filters and use List</Text>
+              <Text size="xs" bold className="text-primary-foreground">
+                Clear filters and use List
+              </Text>
             </Pressable>
           ) : null}
-        </View>
+        </Box>
       ) : null}
 
       {!guild.isPending && !guild.error && mode === "list" ? (
         <FlatList
-          style={styles.flex}
+          className="flex-1"
           data={visible}
           keyExtractor={(quest) => quest.id}
-          contentContainerStyle={styles.list}
+          contentContainerClassName="gap-3 p-5"
           showsVerticalScrollIndicator={false}
           onRefresh={() => void guild.refetch()}
           refreshing={guild.isFetching && !guild.isPending}
           ListEmptyComponent={
-            <View style={styles.centered}>
-              <Text style={styles.message}>
+            <Box className="min-h-40 flex-1 items-center justify-center gap-2.5 p-6">
+              <Ionicons
+                name="search-outline"
+                size={28}
+                color={colors.textTertiary}
+              />
+              <Text size="sm" className="text-center text-tertiary-foreground">
                 {search || category
                   ? "No quests match these filters on this page."
-                  : position?.source === "fallback"
+                  : onCampus
                     ? `No open quests within ${GUILD_RADIUS_KM} km of campus.`
                     : `No open quests within ${GUILD_RADIUS_KM} km of you.`}
               </Text>
-            </View>
+              {search || category ? (
+                <Pressable
+                  className="rounded-full bg-primary px-4 py-2"
+                  onPress={() => {
+                    setCategory(null);
+                    setSearch("");
+                  }}
+                  accessibilityRole="button"
+                >
+                  <Text size="xs" bold className="text-primary-foreground">
+                    Clear filters
+                  </Text>
+                </Pressable>
+              ) : null}
+            </Box>
           }
           renderItem={({ item }) => (
             <QuestCard
@@ -297,137 +404,3 @@ export default function ExploreScreen() {
     </SafeAreaView>
   );
 }
-
-const styles = StyleSheet.create({
-  safeArea: { flex: 1, backgroundColor: colors.background },
-  flex: { flex: 1 },
-  header: {
-    flexDirection: "row",
-    alignItems: "center",
-    gap: 12,
-    paddingHorizontal: 20,
-    paddingTop: 8,
-    paddingBottom: 12,
-  },
-  headerText: { flex: 1, gap: 2 },
-  title: {
-    fontSize: 22,
-    fontWeight: "700",
-    color: colors.textPrimary,
-    fontFamily: Fonts?.sans,
-    letterSpacing: -0.4,
-  },
-  subtitle: {
-    fontSize: 12,
-    color: colors.textTertiary,
-    fontFamily: Fonts?.sans,
-  },
-  headerActions: { flexDirection: "row", alignItems: "center", gap: 8 },
-  publishButton: {
-    flexDirection: "row",
-    alignItems: "center",
-    gap: 4,
-    backgroundColor: colors.primary,
-    borderRadius: 999,
-    paddingHorizontal: 12,
-    paddingVertical: 8,
-  },
-  publishText: {
-    color: "#ffffff",
-    fontSize: 12,
-    fontWeight: "700",
-    fontFamily: Fonts?.sans,
-  },
-  toolbar: {
-    flexDirection: "row",
-    alignItems: "center",
-    gap: 10,
-    paddingHorizontal: 20,
-  },
-  segmented: {
-    flexDirection: "row",
-    backgroundColor: colors.surface,
-    borderRadius: 999,
-    padding: 3,
-    gap: 2,
-  },
-  segment: {
-    flexDirection: "row",
-    alignItems: "center",
-    gap: 4,
-    paddingHorizontal: 12,
-    paddingVertical: 7,
-    borderRadius: 999,
-  },
-  segmentActive: { backgroundColor: colors.primary },
-  segmentText: {
-    fontSize: 12,
-    fontWeight: "600",
-    color: colors.textTertiary,
-    fontFamily: Fonts?.sans,
-  },
-  segmentTextActive: { color: "#ffffff" },
-  searchBox: {
-    flex: 1,
-    flexDirection: "row",
-    alignItems: "center",
-    gap: 6,
-    backgroundColor: colors.surface,
-    borderRadius: 999,
-    paddingHorizontal: 12,
-    paddingVertical: 8,
-  },
-  searchInput: {
-    flex: 1,
-    fontSize: 13,
-    color: colors.textPrimary,
-    fontFamily: Fonts?.sans,
-    padding: 0,
-  },
-  chipRow: { flexGrow: 0, marginTop: 12 },
-  chips: { paddingHorizontal: 20, gap: 8 },
-  chip: {
-    paddingHorizontal: 12,
-    paddingVertical: 7,
-    borderRadius: 999,
-    borderWidth: 1,
-    borderColor: colors.border,
-    backgroundColor: colors.background,
-  },
-  chipActive: { backgroundColor: colors.primaryLight, borderColor: colors.primary },
-  chipText: {
-    fontSize: 12,
-    fontWeight: "600",
-    color: colors.textTertiary,
-    fontFamily: Fonts?.sans,
-  },
-  chipTextActive: { color: colors.primary },
-  list: { padding: 20, gap: 12 },
-  mapSection: { flex: 1, padding: 20, gap: 10 },
-  centered: {
-    flex: 1,
-    alignItems: "center",
-    justifyContent: "center",
-    padding: 24,
-    minHeight: 120,
-  },
-  message: {
-    fontSize: 13,
-    textAlign: "center",
-    color: colors.textTertiary,
-    fontFamily: Fonts?.sans,
-  },
-  emptyAction: {
-    alignSelf: "center",
-    paddingHorizontal: 16,
-    paddingVertical: 10,
-    borderRadius: 999,
-    backgroundColor: colors.surface,
-  },
-  emptyActionText: {
-    fontSize: 12,
-    fontWeight: "600",
-    color: colors.primary,
-    fontFamily: Fonts?.sans,
-  },
-});

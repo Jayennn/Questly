@@ -1,75 +1,45 @@
 import { Button } from "@/components/ui/button";
-import { colors, Fonts } from "@/constants/theme";
-import { Image } from "expo-image";
+import { Heading } from "@/components/ui/heading";
+import { Text } from "@/components/ui/text";
+import { VStack } from "@/components/ui/vstack";
+import { StyledImage } from "@/components/ui/interop";
 import { router } from "expo-router";
-import { View, Text, StyleSheet } from "react-native";
+import { View } from "react-native";
 import { SafeAreaView } from "react-native-safe-area-context";
 
 export default function Index() {
   return (
-    <SafeAreaView style={styles.container}>
-      <View style={styles.content}>
+    <SafeAreaView className="flex-1 bg-background">
+      <View className="flex-1 justify-between px-6 pt-12 pb-6">
         {/* Decorative / Hero Graphic */}
-        <View style={styles.heroContainer}>
-          <Image
+        <View className="flex-1 items-center justify-center">
+          <StyledImage
             source={require("@/assets/images/questly.png")}
-            style={styles.heroImage}
+            className="mb-5 h-35 w-35"
             contentFit="contain"
           />
-          <Text style={styles.title}>Questly</Text>
-          <Text style={styles.tagline}>Kamu malas? Jadikan misi aja!</Text>
+          <Heading
+            size="5xl"
+            bold
+            className="text-center tracking-tight text-foreground"
+          >
+            Questly
+          </Heading>
+          <Text size="md" bold className="mt-1 mb-2 text-center text-foreground">
+            Kamu malas? Jadikan misi aja!
+          </Text>
         </View>
 
         {/* Action Button Section */}
-        <View style={styles.actionContainer}>
+        <VStack space="md" className="w-full">
           <Button text="Log In" onPress={() => router.push("/login")} />
-        </View>
+          <Button
+            variant="outline"
+            text="Create Account"
+            onPress={() => router.push("/register")}
+          />
+        </VStack>
       </View>
     </SafeAreaView>
   );
 }
-
-const styles = StyleSheet.create({
-  container: {
-    flex: 1,
-    backgroundColor: "#ffffff",
-  },
-  content: {
-    flex: 1,
-    paddingHorizontal: 24,
-    justifyContent: "space-between",
-    paddingTop: 48,
-    paddingBottom: 24,
-  },
-  heroContainer: {
-    flex: 1,
-    alignItems: "center",
-    justifyContent: "center",
-  },
-  heroImage: {
-    width: 140,
-    height: 140,
-    marginBottom: 20,
-  },
-  title: {
-    fontSize: 64,
-    fontWeight: "700",
-    color: colors.textPrimary,
-    fontFamily: Fonts.sans,
-    letterSpacing: -1.8,
-    lineHeight: 76,
-    textAlign: "center",
-  },
-  tagline: {
-    fontSize: 16,
-    fontWeight: "600",
-    color: colors.textPrimary,
-    fontFamily: Fonts.sans,
-    textAlign: "center",
-    marginBottom: 8,
-  },
-  actionContainer: {
-    width: "100%",
-    gap: 12,
-  },
-});

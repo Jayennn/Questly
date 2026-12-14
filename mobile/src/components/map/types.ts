@@ -35,6 +35,12 @@ export interface MapCircle {
 export interface QuestMapProps {
   /** What the map should be showing. Change it to move the camera. */
   region: MapRegion;
+  /**
+   * Bump this to command a recenter. It moves the camera even when `region` is
+   * unchanged — which is the whole point, since "Locate me" after a pan resolves
+   * to the same coordinates the map already had.
+   */
+  cameraToken?: number;
   markers?: MapMarker[];
   circles?: MapCircle[];
   /** Route geometry, drawn as one polyline. */

@@ -1,4 +1,9 @@
-import { colors, Fonts } from "@/constants/theme";
+import { Box } from "@/components/ui/box";
+import { HStack } from "@/components/ui/hstack";
+import { Pressable } from "@/components/ui/pressable";
+import { Text } from "@/components/ui/text";
+import { VStack } from "@/components/ui/vstack";
+import { colors } from "@/constants/theme";
 import { describeError } from "@/lib/api";
 import {
   NOTIFICATION_PRESENTATION,
@@ -6,6 +11,7 @@ import {
   formatNotificationAge,
   notificationSummary,
   notificationTarget,
+  type NotificationTone,
 } from "@/lib/notifications";
 import {
   useMarkAllNotificationsRead,
@@ -17,18 +23,18 @@ import type { NotificationItem } from "@/lib/types";
 import { Ionicons } from "@expo/vector-icons";
 import { router } from "expo-router";
 import { useState } from "react";
-import {
-  ActivityIndicator,
-  FlatList,
-  Pressable,
-  RefreshControl,
-  StyleSheet,
-  Text,
-  View,
-} from "react-native";
+import { ActivityIndicator, FlatList, RefreshControl } from "react-native";
 import { SafeAreaView } from "react-native-safe-area-context";
 
 type Filter = "all" | "unread";
+
+/** The icon disc's tint, at 10% of the tone's colour. */
+const TONE_BACKGROUND: Record<NotificationTone, string> = {
+  info: "bg-primary/10",
+  success: "bg-success/10",
+  warning: "bg-warning/10",
+  danger: "bg-destructive/10",
+};
 
 /**
  * The inbox.
@@ -81,10 +87,10 @@ export default function NotificationsScreen() {
   };
 
   return (
-    <SafeAreaView style={styles.safeArea} edges={["top", "bottom"]}>
-      <View style={styles.header}>
+    <SafeAreaView className="flex-1 bg-background" edges={["top", "bottom"]}>
+      <HStack className="items-center gap-2 px-4 py-2.5">
         <Pressable
-          style={styles.headerButton}
+          className="h-8 w-8 items-center justify-center"
           onPress={close}
           hitSlop={8}
           accessibilityRole="button"
@@ -92,68 +98,96 @@ export default function NotificationsScreen() {
         >
           <Ionicons name="chevron-back" size={20} color={colors.textPrimary} />
         </Pressable>
-        <Text style={styles.headerTitle}>Notifications</Text>
+        <Text size="lg" bold className="flex-1 text-foreground" numberOfLines={1}>
+          Notifications
+        </Text>
         <Pressable
-          style={styles.markAllButton}
+          className="px-1 py-1.5"
           onPress={() => markAll.mutate()}
           disabled={unreadCount === 0 || markAll.isPending}
           accessibilityRole="button"
           accessibilityState={{ disabled: unreadCount === 0 }}
         >
           <Text
-            style={[
-              styles.markAllText,
-              (unreadCount === 0 || markAll.isPending) && styles.markAllDisabled,
-            ]}
+            size="xs"
+            bold
+            className={
+              unreadCount === 0 || markAll.isPending
+                ? "text-tertiary-foreground"
+                : "text-primary"
+            }
+            numberOfLines={1}
           >
             Mark all read
           </Text>
         </Pressable>
-      </View>
+      </HStack>
 
-      <View style={styles.segmented}>
+      {markAll.error ? (
+        <Text size="xs" className="mx-4 mb-2 leading-snug text-destructive">
+          {describeError(markAll.error)}
+        </Text>
+      ) : null}
+
+      <HStack className="mx-4 mb-2 gap-0.5 self-start rounded-full bg-secondary p-[3px]">
         {(["all", "unread"] as const).map((value) => (
           <Pressable
             key={value}
             onPress={() => setFilter(value)}
-            style={[styles.segment, filter === value && styles.segmentActive]}
+            className={
+              filter === value
+                ? "rounded-full bg-primary px-3.5 py-1.5"
+                : "rounded-full px-3.5 py-1.5"
+            }
             accessibilityRole="button"
             accessibilityState={{ selected: filter === value }}
           >
             <Text
-              style={[
-                styles.segmentText,
-                filter === value && styles.segmentTextActive,
-              ]}
+              size="xs"
+              bold
+              className={
+                filter === value
+                  ? "text-primary-foreground"
+                  : "text-tertiary-foreground"
+              }
             >
-              {value === "all" ? "All" : `Unread${unreadCount ? ` (${unreadCount})` : ""}`}
+              {value === "all"
+                ? "All"
+                : `Unread${unreadCount ? ` (${unreadCount > 99 ? "99+" : unreadCount})` : ""}`}
             </Text>
           </Pressable>
         ))}
-      </View>
+      </HStack>
 
       {list.isPending ? (
-        <View style={styles.centered}>
+        <VStack className="min-h-48 flex-1 items-center justify-center gap-2.5 p-8">
           <ActivityIndicator color={colors.primary} />
-        </View>
+        </VStack>
       ) : null}
 
       {list.error ? (
-        <View style={styles.centered}>
+        <VStack className="min-h-48 flex-1 items-center justify-center gap-2.5 p-8">
           <Ionicons name="alert-circle-outline" size={28} color={colors.error} />
-          <Text style={styles.message}>{describeError(list.error)}</Text>
-          <Pressable style={styles.retry} onPress={() => void list.refetch()}>
-            <Text style={styles.retryText}>Try again</Text>
+          <Text size="sm" className="text-center text-tertiary-foreground">
+            {describeError(list.error)}
+          </Text>
+          <Pressable
+            className="mt-1 rounded-full bg-secondary px-4 py-2.5"
+            onPress={() => void list.refetch()}
+          >
+            <Text size="sm" bold className="text-primary">
+              Try again
+            </Text>
           </Pressable>
-        </View>
+        </VStack>
       ) : null}
 
       {!list.isPending && !list.error ? (
         <FlatList
-          style={styles.flex}
+          className="flex-1"
           data={notifications}
           keyExtractor={(item) => item.id}
-          contentContainerStyle={styles.listContent}
+          contentContainerClassName="gap-2 px-4 pb-6"
           showsVerticalScrollIndicator={false}
           refreshControl={
             <RefreshControl
@@ -170,28 +204,32 @@ export default function NotificationsScreen() {
           }}
           ListFooterComponent={
             list.isFetchingNextPage ? (
-              <ActivityIndicator color={colors.primary} style={styles.footerSpinner} />
+              <ActivityIndicator
+                color={colors.primary}
+                className="my-4"
+              />
             ) : undefined
           }
           ListEmptyComponent={
-            <View style={styles.centered}>
+            <VStack className="min-h-48 flex-1 items-center justify-center gap-2.5 p-8">
               <Ionicons
-                name={filter === "unread" ? "checkmark-done-outline" : "notifications-off-outline"}
+                name={
+                  filter === "unread"
+                    ? "checkmark-done-outline"
+                    : "notifications-off-outline"
+                }
                 size={28}
                 color={colors.textSecondary}
               />
-              <Text style={styles.message}>
+              <Text size="sm" className="text-center text-tertiary-foreground">
                 {filter === "unread"
                   ? "Nothing unread. You are all caught up."
                   : "No notifications yet."}
               </Text>
-            </View>
+            </VStack>
           }
           renderItem={({ item }) => (
-            <NotificationRow
-              notification={item}
-              onPress={() => open(item)}
-            />
+            <NotificationRow notification={item} onPress={() => open(item)} />
           )}
         />
       ) : null}
@@ -209,168 +247,57 @@ function NotificationRow({
   const presentation = NOTIFICATION_PRESENTATION[notification.type];
   const unread = notification.read_at === null;
   const tone = presentation ? TONE_COLORS[presentation.tone] : colors.textSecondary;
+  const toneBackground = presentation
+    ? TONE_BACKGROUND[presentation.tone]
+    : "bg-secondary";
 
   return (
     <Pressable
       onPress={onPress}
-      style={[styles.row, unread && styles.rowUnread]}
+      className={
+        unread
+          ? "flex-row items-center gap-3 rounded-2xl border border-primary/20 bg-accent p-3"
+          : "flex-row items-center gap-3 rounded-2xl border border-border bg-background p-3"
+      }
       accessibilityRole="button"
       accessibilityLabel={`${presentation?.label ?? notification.type}. ${
         unread ? "Unread." : ""
       }`}
     >
-      <View style={[styles.iconWrap, { backgroundColor: `${tone}1a` }]}>
+      <Box
+        className={`h-9 w-9 items-center justify-center rounded-full ${toneBackground}`}
+      >
         <Ionicons
-          name={(presentation?.icon ?? "notifications-outline") as never}
+          // The presentation map carries the glyph as a plain string (the bell
+          // reads the same map), so it is narrowed to Ionicons' glyph union.
+          name={
+            (presentation?.icon ??
+              "notifications-outline") as keyof typeof Ionicons.glyphMap
+          }
           size={18}
           color={tone}
         />
-      </View>
+      </Box>
 
-      <View style={styles.rowBody}>
-        <View style={styles.rowHeader}>
-          <Text style={styles.rowTitle} numberOfLines={1}>
+      <VStack className="flex-1 gap-1">
+        <HStack className="items-center gap-2">
+          <Text size="sm" bold className="flex-1 text-foreground" numberOfLines={1}>
             {presentation?.label ?? notification.type}
           </Text>
-          <Text style={styles.rowAge}>
+          <Text size="2xs" className="shrink-0 text-muted-foreground" numberOfLines={1}>
             {formatNotificationAge(notification.created_at)}
           </Text>
-        </View>
-        <Text style={styles.rowText} numberOfLines={2}>
+        </HStack>
+        <Text
+          size="xs"
+          className="leading-snug text-tertiary-foreground"
+          numberOfLines={2}
+        >
           {notificationSummary(notification)}
         </Text>
-      </View>
+      </VStack>
 
-      {unread ? <View style={styles.unreadDot} /> : null}
+      {unread ? <Box className="h-2 w-2 rounded-full bg-primary" /> : null}
     </Pressable>
   );
 }
-
-const styles = StyleSheet.create({
-  safeArea: { flex: 1, backgroundColor: colors.background },
-  flex: { flex: 1 },
-  header: {
-    flexDirection: "row",
-    alignItems: "center",
-    gap: 8,
-    paddingHorizontal: 16,
-    paddingVertical: 10,
-  },
-  headerButton: {
-    width: 32,
-    height: 32,
-    alignItems: "center",
-    justifyContent: "center",
-  },
-  headerTitle: {
-    flex: 1,
-    fontSize: 17,
-    fontWeight: "600",
-    color: colors.textPrimary,
-    fontFamily: Fonts?.sans,
-  },
-  markAllButton: { paddingVertical: 6, paddingHorizontal: 4 },
-  markAllText: {
-    fontSize: 13,
-    fontWeight: "600",
-    color: colors.primary,
-    fontFamily: Fonts?.sans,
-  },
-  markAllDisabled: { color: colors.textSecondary },
-  segmented: {
-    flexDirection: "row",
-    alignSelf: "flex-start",
-    marginHorizontal: 16,
-    marginBottom: 8,
-    backgroundColor: colors.surface,
-    borderRadius: 999,
-    padding: 3,
-    gap: 2,
-  },
-  segment: {
-    paddingHorizontal: 14,
-    paddingVertical: 7,
-    borderRadius: 999,
-  },
-  segmentActive: { backgroundColor: colors.primary },
-  segmentText: {
-    fontSize: 12,
-    fontWeight: "600",
-    color: colors.textTertiary,
-    fontFamily: Fonts?.sans,
-  },
-  segmentTextActive: { color: "#ffffff" },
-  listContent: { paddingHorizontal: 16, paddingBottom: 24, gap: 8 },
-  row: {
-    flexDirection: "row",
-    alignItems: "center",
-    gap: 12,
-    padding: 12,
-    borderRadius: 14,
-    backgroundColor: colors.background,
-    borderWidth: 1,
-    borderColor: colors.border,
-  },
-  rowUnread: { backgroundColor: colors.primaryLight, borderColor: "#dbe8ff" },
-  iconWrap: {
-    width: 34,
-    height: 34,
-    borderRadius: 17,
-    alignItems: "center",
-    justifyContent: "center",
-  },
-  rowBody: { flex: 1, gap: 3 },
-  rowHeader: { flexDirection: "row", alignItems: "center", gap: 8 },
-  rowTitle: {
-    flex: 1,
-    fontSize: 13,
-    fontWeight: "600",
-    color: colors.textPrimary,
-    fontFamily: Fonts?.sans,
-  },
-  rowAge: {
-    fontSize: 11,
-    color: colors.textSecondary,
-    fontFamily: Fonts?.sans,
-  },
-  rowText: {
-    fontSize: 12,
-    lineHeight: 17,
-    color: colors.textTertiary,
-    fontFamily: Fonts?.sans,
-  },
-  unreadDot: {
-    width: 8,
-    height: 8,
-    borderRadius: 4,
-    backgroundColor: colors.primary,
-  },
-  centered: {
-    flex: 1,
-    alignItems: "center",
-    justifyContent: "center",
-    gap: 10,
-    padding: 32,
-    minHeight: 200,
-  },
-  message: {
-    fontSize: 13,
-    textAlign: "center",
-    color: colors.textTertiary,
-    fontFamily: Fonts?.sans,
-  },
-  retry: {
-    marginTop: 4,
-    paddingHorizontal: 16,
-    paddingVertical: 9,
-    borderRadius: 999,
-    backgroundColor: colors.surface,
-  },
-  retryText: {
-    fontSize: 13,
-    fontWeight: "600",
-    color: colors.primary,
-    fontFamily: Fonts?.sans,
-  },
-  footerSpinner: { marginVertical: 16 },
-});

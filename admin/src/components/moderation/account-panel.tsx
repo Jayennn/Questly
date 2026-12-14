@@ -1,15 +1,43 @@
 import { useState } from "react";
+import { BanIcon, ShieldOffIcon, Undo2Icon } from "lucide-react";
+import { toast } from "sonner";
 
-import { EmptyState, ErrorNotice } from "@/components/page";
 import {
-  Card,
-  CardContent,
-  CardDescription,
-  CardHeader,
-  CardTitle,
-} from "@/components/ui/card";
+  CopyId,
+  DetailGrid,
+  DetailRow,
+  ErrorNotice,
+} from "@/components/page";
+import { StatusBadge } from "@/components/status-badge";
+import {
+  AlertDialog,
+  AlertDialogAction,
+  AlertDialogCancel,
+  AlertDialogContent,
+  AlertDialogDescription,
+  AlertDialogFooter,
+  AlertDialogHeader,
+  AlertDialogTitle,
+  AlertDialogTrigger,
+} from "@/components/ui/alert-dialog";
 import { Button } from "@/components/ui/button";
-import { Field, FieldError, FieldGroup, FieldLabel } from "@/components/ui/field";
+import { Checkbox } from "@/components/ui/checkbox";
+import {
+  Field,
+  FieldDescription,
+  FieldError,
+  FieldGroup,
+  FieldLabel,
+} from "@/components/ui/field";
+import {
+  Select,
+  SelectContent,
+  SelectItem,
+  SelectTrigger,
+  SelectValue,
+} from "@/components/ui/select";
+import { Separator } from "@/components/ui/separator";
+import { Skeleton } from "@/components/ui/skeleton";
 import { Textarea } from "@/components/ui/textarea";
 import { fieldError } from "@/lib/errors";
 import { formatDateTime, formatRupiah, humanize } from "@/lib/format";
@@ -49,7 +77,9 @@ export function AccountPanel({ id }: { id: string }) {
   const ban = useBanUser();
   const lift = useLiftSanction();
   const [reason, setReason] = useState("");
-  const [reasonCode, setReasonCode] = useState(LIFT_REASON_CODES[0]?.value ?? "");
+  const [reasonCode, setReasonCode] = useState(
+    LIFT_REASON_CODES[0]?.value ?? "",
+  );
   /**
    * The contract's acknowledgement, and the reason it is a checkbox rather than a
    * constant: the API refuses a lift unless `confirm_verified` is true, because a
@@ -59,7 +89,13 @@ export function AccountPanel({ id }: { id: string }) {
   const [liftAcknowledged, setLiftAcknowledged] = useState(false);
 
   if (detail.isPending) {
-    return <EmptyState>Loading the account…</EmptyState>;
+    return (
+      <div className="flex flex-col gap-3">
+        <Skeleton className="h-6 w-40" />
+        <Skeleton className="h-4 w-64" />
+        <Skeleton className="h-32 w-full" />
+      </div>
+    );
   }
   if (detail.isError) {
     return <ErrorNotice error={detail.error} />;
@@ -71,180 +107,265 @@ export function AccountPanel({ id }: { id: string }) {
   const data = detail.data;
   const sanctioned = data.user.account_status !== "active";
   const busy = suspend.isPending || ban.isPending || lift.isPending;
+  const resetReason = () => setReason("");
 
   return (
-    <Card>
-      <CardHeader>
-        <CardTitle>{data.user.username}</CardTitle>
-        <CardDescription>
-          {data.user.email} · {data.user.phone_number} ·{" "}
-          {humanize(data.user.account_status)} ·{" "}
-          {humanize(data.user.verification_status)} · joined{" "}
-          {formatDateTime(data.user.created_at)}
-        </CardDescription>
-      </CardHeader>
-      <CardContent className="flex flex-col gap-4">
-        <dl className="grid grid-cols-1 gap-x-6 gap-y-2 text-sm sm:grid-cols-3">
-          <Row label="Level" value={String(data.gamification.level)} />
-          <Row label="XP" value={String(data.gamification.xp)} />
-          <Row label="Trust score" value={data.gamification.trust_score} />
-          <Row
-            label="Completion rate"
-            value={`${data.gamification.completion_rate}%`}
-          />
-          <Row
-            label="Completed quests"
-            value={String(data.gamification.completed_quests)}
-          />
-          <Row
-            label="Cancelled after approval"
-            value={String(data.gamification.cancelled_after_approval)}
-          />
-          <Row
-            label="Available balance"
-            value={formatRupiah(data.wallet.available_balance)}
-          />
-          <Row label="Held in escrow" value={formatRupiah(data.wallet.held_balance)} />
-          <Row
-            label="Reports"
-            value={`${data.activity.reports_received} received · ${data.activity.reports_submitted} submitted`}
-          />
-        </dl>
+    <div className="flex flex-col gap-5">
+      <div className="flex flex-col gap-1">
+        <span className="text-base font-medium break-words">
+          {data.user.username}
+        </span>
+        <span className="text-sm break-words text-muted-foreground">
+          {data.user.email} · {data.user.phone_number}
+        </span>
+        <span className="mt-1 flex flex-wrap items-center gap-1.5">
+          <StatusBadge value={data.user.account_status} />
+          <StatusBadge value={data.user.verification_status} />
+          <span className="text-xs text-muted-foreground">
+            joined {formatDateTime(data.user.created_at)}
+          </span>
+        </span>
+      </div>
 
-        {data.activity.moderation_actions.length > 0 ? (
-          <div className="flex flex-col gap-1 text-sm">
-            <span className="text-xs uppercase tracking-wide text-muted-foreground">
-              Prior decisions
-            </span>
-            <ul className="flex flex-col gap-1">
-              {data.activity.moderation_actions.map((action, index) => (
-                <li key={index} className="text-muted-foreground">
-                  {humanize(action.action)} · {formatDateTime(action.created_at)}
-                  {action.reason ? ` · ${action.reason}` : ""}
-                </li>
-              ))}
-            </ul>
-          </div>
+      <DetailGrid>
+        <DetailRow label="Level" value={String(data.gamification.level)} />
+        <DetailRow label="XP" value={String(data.gamification.xp)} />
+        <DetailRow label="Trust score" value={data.gamification.trust_score} />
+        <DetailRow
+          label="Completion rate"
+          value={`${data.gamification.completion_rate}%`}
+        />
+        <DetailRow
+          label="Completed quests"
+          value={String(data.gamification.completed_quests)}
+        />
+        <DetailRow
+          label="Cancelled after approval"
+          value={String(data.gamification.cancelled_after_approval)}
+        />
+        <DetailRow
+          label="Available balance"
+          value={formatRupiah(data.wallet.available_balance)}
+        />
+        <DetailRow
+          label="Held in escrow"
+          value={formatRupiah(data.wallet.held_balance)}
+        />
+        <DetailRow
+          label="Reports"
+          value={`${data.activity.reports_received} received · ${data.activity.reports_submitted} submitted`}
+        />
+        <DetailRow label="Account id" value={<CopyId value={data.user.id} />} />
+      </DetailGrid>
+
+      {data.recent_quests.length > 0 ? (
+        <div className="flex flex-col gap-1">
+          <span className="text-xs tracking-wide text-muted-foreground uppercase">
+            Recent quests
+          </span>
+          <ul className="flex flex-col gap-1 text-sm">
+            {data.recent_quests.map((quest) => (
+              <li key={quest.id} className="flex min-w-0 items-center gap-2">
+                <span className="truncate">{quest.title}</span>
+                <StatusBadge value={quest.status} />
+              </li>
+            ))}
+          </ul>
+        </div>
+      ) : null}
+
+      {data.activity.moderation_actions.length > 0 ? (
+        <div className="flex flex-col gap-1">
+          <span className="text-xs tracking-wide text-muted-foreground uppercase">
+            Prior decisions
+          </span>
+          <ul className="flex flex-col gap-1 text-sm">
+            {data.activity.moderation_actions.map((action, index) => (
+              <li key={index} className="break-words text-muted-foreground">
+                {humanize(action.action)} · {formatDateTime(action.created_at)}
+                {action.reason ? ` · ${action.reason}` : ""}
+              </li>
+            ))}
+          </ul>
+        </div>
+      ) : null}
+
+      <Separator />
+
+      <FieldGroup>
+        <Field>
+          <FieldLabel htmlFor="sanction-reason">Reason</FieldLabel>
+          <Textarea
+            id="sanction-reason"
+            value={reason}
+            onChange={(event) => setReason(event.target.value)}
+            placeholder="At least 10 characters: this is what the audit trail keeps."
+          />
+          <FieldError
+            errors={[
+              { message: fieldError(suspend.error, "reason") },
+              { message: fieldError(ban.error, "reason") },
+              { message: fieldError(lift.error, "reason") },
+            ]}
+          />
+        </Field>
+
+        {sanctioned ? (
+          <>
+            <Field>
+              <FieldLabel htmlFor="lift-reason-code">Lift reason code</FieldLabel>
+              <Select value={reasonCode} onValueChange={setReasonCode}>
+                <SelectTrigger id="lift-reason-code" className="w-64">
+                  <SelectValue />
+                </SelectTrigger>
+                <SelectContent>
+                  {LIFT_REASON_CODES.map((option) => (
+                    <SelectItem key={option.value} value={option.value}>
+                      {option.label}
+                    </SelectItem>
+                  ))}
+                </SelectContent>
+              </Select>
+            </Field>
+
+            <Field orientation="horizontal">
+              <Checkbox
+                id="lift-acknowledged"
+                checked={liftAcknowledged}
+                onCheckedChange={(checked) =>
+                  setLiftAcknowledged(checked === true)
+                }
+              />
+              <FieldLabel htmlFor="lift-acknowledged" className="font-normal">
+                I understand a lift restores account access only. It does not
+                verify the account, and an unverified account still cannot
+                transact.
+              </FieldLabel>
+            </Field>
+          </>
         ) : null}
 
-        <FieldGroup>
-          <Field>
-            <FieldLabel htmlFor="sanction-reason">Reason</FieldLabel>
-            <Textarea
-              id="sanction-reason"
-              value={reason}
-              onChange={(event) => setReason(event.target.value)}
-              placeholder="At least 10 characters: this is what the audit trail keeps."
-            />
-            <FieldError
-              errors={[
-                { message: fieldError(suspend.error, "reason") },
-                { message: fieldError(ban.error, "reason") },
-                { message: fieldError(lift.error, "reason") },
-              ]}
-            />
-          </Field>
+        <div className="flex flex-wrap items-center gap-2">
+          <Button
+            variant="outline"
+            disabled={busy}
+            onClick={() =>
+              suspend.mutate(
+                { id: data.user.id, reason },
+                {
+                  onSuccess: () => {
+                    toast.success(`${data.user.username} suspended`);
+                    resetReason();
+                  },
+                },
+              )
+            }
+          >
+            <ShieldOffIcon />
+            {suspend.isPending ? "Suspending…" : "Suspend"}
+          </Button>
+
+          <BanAccountButton
+            username={data.user.username}
+            pending={ban.isPending}
+            disabled={busy}
+            onConfirm={() =>
+              ban.mutate(
+                { id: data.user.id, reason },
+                {
+                  onSuccess: () => {
+                    toast.success(`${data.user.username} banned`);
+                    resetReason();
+                  },
+                },
+              )
+            }
+          />
 
           {sanctioned ? (
-            <>
-              <Field>
-                <FieldLabel htmlFor="lift-reason-code">Lift reason code</FieldLabel>
-                <select
-                  id="lift-reason-code"
-                  className="h-8 w-fit rounded-lg border bg-transparent px-2 text-sm"
-                  value={reasonCode}
-                  onChange={(event) => setReasonCode(event.target.value)}
-                >
-                  {LIFT_REASON_CODES.map((option) => (
-                    <option key={option.value} value={option.value}>
-                      {option.label}
-                    </option>
-                  ))}
-                </select>
-              </Field>
-
-              <label className="flex items-start gap-2 text-sm text-muted-foreground">
-                <input
-                  type="checkbox"
-                  className="mt-0.5"
-                  checked={liftAcknowledged}
-                  onChange={(event) => setLiftAcknowledged(event.target.checked)}
-                />
-                <span>
-                  I understand a lift restores account access only. It does not
-                  verify the account, and an unverified account still cannot
-                  transact.
-                </span>
-              </label>
-            </>
+            <Button
+              disabled={busy || !liftAcknowledged}
+              onClick={() =>
+                lift.mutate(
+                  {
+                    id: data.user.id,
+                    reason,
+                    reasonCode,
+                    confirmVerified: liftAcknowledged,
+                  },
+                  {
+                    onSuccess: () => {
+                      toast.success("Sanction lifted");
+                      resetReason();
+                      setLiftAcknowledged(false);
+                    },
+                  },
+                )
+              }
+            >
+              <Undo2Icon />
+              {lift.isPending ? "Lifting…" : "Lift sanction"}
+            </Button>
           ) : null}
+        </div>
 
-          <div className="flex flex-wrap items-center gap-2">
-            <Button
-              variant="outline"
-              onClick={() =>
-                suspend.mutate({ id: data.user.id, reason }, { onSuccess: () => setReason("") })
-              }
-              disabled={busy}
-            >
-              {suspend.isPending ? "Suspending…" : "Suspend"}
-            </Button>
-            <Button
-              variant="destructive"
-              onClick={() =>
-                ban.mutate({ id: data.user.id, reason }, { onSuccess: () => setReason("") })
-              }
-              disabled={busy}
-            >
-              {ban.isPending ? "Banning…" : "Ban"}
-            </Button>
-            {sanctioned ? (
-              <Button
-                onClick={() =>
-                  lift.mutate(
-                    {
-                      id: data.user.id,
-                      reason,
-                      reasonCode,
-                      confirmVerified: liftAcknowledged,
-                    },
-                    {
-                      onSuccess: () => {
-                        setReason("");
-                        setLiftAcknowledged(false);
-                      },
-                    },
-                  )
-                }
-                // Both gates: the API refuses an unacknowledged lift, and the
-                // checkbox is the only place that acknowledgement is given.
-                disabled={busy || !liftAcknowledged}
-              >
-                {lift.isPending ? "Lifting…" : "Lift sanction"}
-              </Button>
-            ) : null}
-          </div>
+        <FieldDescription>
+          A suspension leaves quests and escrow untouched; a ban cancels and
+          refunds them, releases held assignments and closes pending
+          applications. A lift restores access and does not verify the account.
+        </FieldDescription>
 
-          <p className="text-xs text-muted-foreground">
-            A suspension leaves quests and escrow untouched; a ban cancels and
-            refunds them, releases held assignments and closes pending
-            applications. A lift restores access and does not verify the account.
-          </p>
-
-          <ErrorNotice error={suspend.error ?? ban.error ?? lift.error} />
-        </FieldGroup>
-      </CardContent>
-    </Card>
+        <ErrorNotice error={suspend.error ?? ban.error ?? lift.error} />
+      </FieldGroup>
+    </div>
   );
 }
 
-function Row({ label, value }: { label: string; value: string }) {
+/**
+ * The confirmation in front of a ban.
+ *
+ * A ban is the one decision here that moves money on somebody else's behalf —
+ * it refunds their escrow and cancels their quests — so it asks once, in a
+ * dialog that says what it will do, rather than on a click next to the reason
+ * field.
+ */
+function BanAccountButton({
+  username,
+  pending,
+  disabled,
+  onConfirm,
+}: {
+  username: string;
+  pending: boolean;
+  disabled: boolean;
+  onConfirm: () => void;
+}) {
   return (
-    <div className="flex flex-col">
-      <dt className="text-xs uppercase tracking-wide text-muted-foreground">
-        {label}
-      </dt>
-      <dd className="text-sm">{value}</dd>
-    </div>
+    <AlertDialog>
+      <AlertDialogTrigger asChild>
+        <Button variant="destructive" disabled={disabled}>
+          <BanIcon />
+          {pending ? "Banning…" : "Ban"}
+        </Button>
+      </AlertDialogTrigger>
+      <AlertDialogContent>
+        <AlertDialogHeader>
+          <AlertDialogTitle className="break-words">
+            Ban {username}?
+          </AlertDialogTitle>
+          <AlertDialogDescription>
+            The account is closed. Its quests are cancelled and refunded, held
+            assignments are released and pending applications are closed. The
+            reason you entered is written to the audit log.
+          </AlertDialogDescription>
+        </AlertDialogHeader>
+        <AlertDialogFooter>
+          <AlertDialogCancel>Cancel</AlertDialogCancel>
+          <AlertDialogAction variant="destructive" onClick={onConfirm}>
+            Ban account
+          </AlertDialogAction>
+        </AlertDialogFooter>
+      </AlertDialogContent>
+    </AlertDialog>
   );
 }

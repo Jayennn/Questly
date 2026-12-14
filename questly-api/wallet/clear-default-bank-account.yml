@@ -1,0 +1,51 @@
+info:
+  name: Clear Default Bank Account
+  type: http
+  seq: 25
+  tags:
+    - withdrawal
+
+http:
+  method: PATCH
+  url: "{{baseUrl}}/api/v1/wallet/bank-accounts/{{reconcileBankAccountId}}/default/"
+  auth:
+    type: bearer
+    token: "{{verifiedAccessToken}}"
+  body:
+    type: json
+    data: |-
+      {
+        "is_default": false
+      }
+
+runtime:
+  scripts:
+    - type: tests
+      code: |-
+        test("returns 200 and the flag is off", function () {
+          expect(res.getStatus()).to.equal(200);
+          expect(res.getBody().data.is_default).to.equal(false);
+        });
+        test("the account itself stays saved", function () {
+          const data = res.getBody().data;
+          expect(data.id).to.equal(bru.getVar("reconcileBankAccountId"));
+          expect(data.account_number).to.match(/^\*+\d{4}$/);
+        });
+
+docs: |-
+  Clear the default flag (`PATCH /api/v1/wallet/bank-accounts/{id}/default/`,
+  `{"is_default": false}`). Owner only.
+
+  The account stays saved; only the mark moves. It runs on the second account
+  the collection creates (step 21) so clearing does not disturb the payout chain.
+  `wallet/Set Default Bank Account` puts it back, and proves the flag is the only
+  thing this route touches.
+
+  Errors: 401; 404 someone else's account; 429 too many.
+
+settings:
+  encodeUrl: true
+  timeout: 0
+  followRedirects: true
+  maxRedirects: 5
+  forwardAuthorizationHeader: false

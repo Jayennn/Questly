@@ -84,22 +84,31 @@ class WithdrawalStatus(models.TextChoices):
 # It lives here rather than in a service because two of them need it — saving an
 # account and requesting a payout — and a service importing another service for a
 # constant is how import cycles start.
-SUPPORTED_BANKS = frozenset(
-    {
-        "BCA",
-        "BNI",
-        "BRI",
-        "MANDIRI",
-        "PERMATA",
-        "CIMB",
-        "BSI",
-        "DANAMON",
-        "BTN",
-        "OCBC",
-        "PANIN",
-        "MEGA",
-    }
-)
+#
+# The banks the platform will send to, with the names a screen renders. The
+# codes are what the payout gateway receives; the names are what the picker and
+# the detail card show. One table, so a bank added to the payout channel does
+# not have to be found in three places. (Declared before `SUPPORTED_BANKS`,
+# which is derived from it.)
+BANK_META: dict[str, tuple[str, str]] = {
+    "BCA": ("Bank BCA", "PT Bank Central Asia Tbk"),
+    "BNI": ("Bank BNI", "PT Bank Negara Indonesia (Persero) Tbk"),
+    "BRI": ("Bank BRI", "PT Bank Rakyat Indonesia (Persero) Tbk"),
+    "MANDIRI": ("Bank Mandiri", "PT Bank Mandiri (Persero) Tbk"),
+    "PERMATA": ("Bank Permata", "PT Bank Permata Tbk"),
+    "CIMB": ("Bank CIMB Niaga", "PT Bank CIMB Niaga Tbk"),
+    "BSI": ("Bank BSI", "PT Bank Syariah Indonesia Tbk"),
+    "DANAMON": ("Bank Danamon", "PT Bank Danamon Indonesia Tbk"),
+    "BTN": ("Bank BTN", "PT Bank Tabungan Negara (Persero) Tbk"),
+    "OCBC": ("Bank OCBC NISP", "PT Bank OCBC NISP Tbk"),
+    "PANIN": ("Bank Panin", "PT Bank Pan Indonesia Tbk"),
+    "MEGA": ("Bank Mega", "PT Bank Mega Tbk"),
+}
+
+# Derived, not restated: a code added to the table is payable, and a code removed
+# from it stops being accepted by validation and dropped from the picker in one
+# edit.
+SUPPORTED_BANKS = frozenset(BANK_META)
 
 
 class NameCheckedBy(models.TextChoices):

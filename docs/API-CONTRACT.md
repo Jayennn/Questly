@@ -1,8 +1,8 @@
 # Questly — API Contract
 
 **File:** `docs/API-CONTRACT.md`
-**Version:** 1.12
-**Date:** 21 October 2026 (**aligned with the built system 2 December 2026**)
+**Version:** 1.17
+**Date:** 21 October 2026 (**aligned with the built system 14 December 2026**)
 **Status:** Revised after lecturer decisions, then reconciled with the implementation. Supersedes version 1.11 and earlier versions, archived at `docs/archive/QUESTLY-API-CONTRACT-2026-001-v1.0.md`
 **Document Owner:** Gian Alharitz Ueldy Secondri (NIM 11241033)
 **Protocol:** HTTP/JSON (REST), Django REST Framework
@@ -15,7 +15,9 @@
 > **`[Post-MVP / Not Yet Implemented]`** in their headings — a tag is the contract
 > telling a reader "do not call this"; it is not a route. The
 > endpoint-by-endpoint source of truth is `docs/IMPLEMENTATION-STATUS.md`, and
-> §26 carries the v1.12 changelog.
+> §26 carries the v1.12 changelog. v1.13 (notifications) and v1.14 (the saved
+> destination's default flag and the bank directory) follow it; apart from
+> §25.6.1, no endpoint changes shape.
 
 ---
 
@@ -413,14 +415,14 @@ Every polled resource exposes `seq` and accepts `after_seq`:
 
 v1.11 declared four uploadable content classes. Version 1.0 named only two and thereby contradicted avatar upload and chat attachments (R-15).
 
-As built (`v1.12`): **two** classes exist. The `avatar` and `chat_attachment`
-rows are kept so the table still says what was planned, and marked as deferred.
+As built (`v1.13`): **three** classes exist. The `chat_attachment` row is kept so
+the table still says what was planned, and is marked as deferred.
 
 | Class | Endpoint | Types | Max size | Minimum dimensions | Moderation | Retention |
 |---|---|---|---|---|---|---|
 | `ktp` | E-05 | JPEG, PNG, WebP | `KTP_MAX_BYTES` (5 MB) | `KTP_MIN_WIDTH` × `KTP_MIN_HEIGHT` (640 × 480) | None (never sent to AI, §3.13) | `KTP_RETENTION_YEARS` (5) from the decision, then purged — §5.7 |
 | `quest_evidence` | E-34 | JPEG, PNG, WebP | `EVIDENCE_MAX_BYTES` (**8 MB**) | `EVIDENCE_MIN_WIDTH` × `EVIDENCE_MIN_HEIGHT` (320 × 240) | `LocalModerator`, synchronous (§12.4.1) | Retained while the quest is readable; `EVIDENCE_MAX_ITEMS` (5) per quest |
-| `avatar` | E-12 | — | — | — | — | **`[Post-MVP / Not Yet Implemented]`** — no photo column exists |
+| `avatar` | E-68 | JPEG, PNG, WebP | `AVATAR_MAX_BYTES` (5 MB) | `AVATAR_MIN_WIDTH` × `AVATAR_MIN_HEIGHT` (96 × 96) | None — a profile photo is the one image a stranger is meant to see | Replaced or removed by the owner; the previous object is deleted after the new key commits |
 | `chat_attachment` | E-40 | — | — | — | — | **`[Post-MVP / Not Yet Implemented]`** — chat is not built |
 
 Upload procedure, identical for both live classes (as built):
@@ -559,72 +561,115 @@ Actor for this section: Guest (unauthenticated) for register and login; authenti
 
 | Field | Type | Required | Rules |
 |---|---|---|---|
-| `email` | string | Yes | Valid RFC 5322 address, normalised to lowercase, maximum 254 characters, unique |
-| `phone_number` | string | Yes | E.164 format, Indonesian numbers written `+62…`, 10 to 15 digits, unique |
-| `password` | string | Yes | 8 to 72 **UTF-8 bytes** and at most 72 characters; must contain at least one letter and one digit; stored as bcrypt with 12 rounds (NFR) |
-| `full_name` | string | Yes | 2 to 80 characters, trimmed, must not be only whitespace. Stored as the initial display name; editable through E-12 |
+| `email` | string | Yes | Valid RFC 5322 address, normalised to lowercase, maximum 254 characters, unique ignoring case |
+| `phone_number` | string | Yes | Already E.164, Indonesian numbers written `+62…`; 10 to 14 digits, because the column is 15 characters and holds the plus sign; unique |
+| `password` | string | Yes | At least 8 characters and at most 72 **UTF-8 bytes**; must contain at least one letter and one digit; stored with a salted, slow KDF (PBKDF2-SHA256 in the build — see §2.2 of `IMPLEMENTATION-STATUS.md`) |
+| `username` | string | Yes | 2 to 150 characters, trimmed, must not be only whitespace, unique ignoring case. The initial display name; editable through E-12 |
 
 There is no role field. Registration never distinguishes Quest Giver from Adventurer (Spec §2.4) and never creates an Admin.
 
 Two boundaries deserve precision (R-19):
 
-- **Password length is byte-based.** bcrypt hashes at most 72 bytes of input and silently ignores the rest, so a 60-character password written in multibyte script would be truncated and a different 72-character string would authenticate. The limit is therefore checked on the UTF-8 encoded length: a password whose encoding exceeds 72 bytes is rejected with `400 VALIDATION_ERROR` on `password`, never truncated. The 8-character minimum is checked on characters, because it is a usability floor rather than a cryptographic boundary.
-- **`full_name` is a deliberate proposal.** FR-001 and SD-001 name only email, phone, and password. The field is required here because every screen that shows a participant needs a display name, and deriving one from the email local part produces unusable labels. It is recorded in Section 23 so that it can be accepted or moved to profile completion without being mistaken for an inherited requirement.
+- **Password length is byte-based.** The ceiling comes from bcrypt, which hashes at most 72 bytes of input and silently ignores the rest; the build uses PBKDF2, which has no such limit, but the rule is kept so a stored hash can be moved to bcrypt without a password becoming ambiguous. A 60-character password written in multibyte script can encode to more than 72 bytes, and a 72-character limit counted in characters would accept it. The limit is therefore checked on the UTF-8 encoded length: a password whose encoding exceeds 72 bytes is rejected with `400 VALIDATION_ERROR` on `password`, never truncated. The 8-character minimum is checked on characters, because it is a usability floor rather than a cryptographic boundary.
+- **`username` replaces the proposed `full_name`.** FR-001 and SD-001 name only email, phone, and password. A display name is still required — every screen that shows a participant needs one, and deriving it from the email local part produces unusable labels — but the build calls it `username`, the same field E-12 edits, rather than introducing a second name that a user would then have to keep in step. `full_name` survives only as a **read-only, derived** field on E-11: the legal name on the approved identity submission, `null` until there is one (§6). It is not accepted here.
 
-Email and phone are account identifiers and are treated as sensitive: both are stored as supplied, neither is exposed to another user (E-13), and the duplicate checks below do not reveal which field matched beyond the code itself.
+Email and phone are account identifiers and are treated as sensitive: neither is exposed to another user (E-13), and the duplicate checks below do not reveal which field matched beyond the code itself. The email is stored lowercased — see the enforcement table below for why that matters to E-02.
 
 **Response `201 Created`**
 
 ```json
 {
-  "user": {
+  "success": true,
+  "message": "User registered successfully",
+  "data": {
     "id": "9f2c7a10-3d51-4d8e-9a51-6a0c1f2b7d13",
+    "username": "Rani Puspita",
     "email": "adventurer@example.com",
-    "phone_number": "+628****7890",
-    "full_name": "Rani Puspita",
+    "phone_number": "+6281234567890",
+    "full_name": null,
     "photo_url": null,
+    "bio": "",
+    "social_media": "",
+    "role": "user",
     "account_status": "active",
     "verification_status": "unverified",
     "level": 1,
-    "xp": 0,
-    "trust_score": 0.00,
-    "created_at": "2026-10-20T07:15:00Z"
-  },
-  "wallet": {
-    "id": "4b8f1c92-77de-4a2b-b0c1-2e5d9f3a6c48",
-    "currency": "IDR",
-    "available_balance": 0,
-    "held_balance": 0,
-    "ledger_range": { "from_seq": null, "to_seq": null, "entry_count": 0 }
-  },
-  "access_token": "eyJhbG...VCJ9…",
-  "refresh_token": "eyJhbG...VCJ9…",
-  "token_type": "Bearer",
-  "expires_in": 3600
+    "experience": 0,
+    "trust_score": "0.00",
+    "created_at": "2026-10-20T07:15:00Z",
+    "updated_at": "2026-10-20T07:15:00Z"
+  }
 }
 ```
 
-`account_status` and `verification_status` are reported separately from version 1.1 onward (Spec §4.5). `ledger_range` is present on every object that reports a balance, so that the client can see which ledger window produced the number (§7.1).
+`account_status` and `verification_status` are reported separately from version 1.1 onward (Spec §4.5).
+
+**Three shapes differ from the pre-build design, and the build is authoritative
+(v1.17).** Each is deliberate, not an omission:
+
+- **No tokens.** E-01 issues none; the client calls E-02. That keeps exactly one
+  code path responsible for starting a session, so a registration cannot leave a
+  half-created session behind. The pre-build example's `access_token` /
+  `refresh_token` pair is not returned.
+- **No wallet object.** The wallet and its ledger account are still created
+  (side effect 2 below), but the response carries the profile only — the balance
+  is E-14's answer, and duplicating it here would be a second source for a number
+  that starts at zero.
+- **`xp` is `experience`, and money is a string.** The gamification column is
+  `experience` (E-11's shape), and every `Decimal` is serialised as a string, so
+  `trust_score` is `"0.00"`, not `0.00`.
 
 **Validation and errors**
 
 | Status | Code | Condition |
 |---|---|---|
-| `400` | `VALIDATION_ERROR` | Any field fails its rules; `details` lists every failure |
-| `409` | `EMAIL_ALREADY_REGISTERED` | Email exists (case-insensitive) |
-| `409` | `PHONE_ALREADY_REGISTERED` | Phone number exists after E.164 normalisation |
+| `400` | `VALIDATION_ERROR` | Any field fails its rules; `details` lists every failure, keyed by field |
 | `429` | `RATE_LIMITED` | Registration throttling |
 
-The response deliberately does not say which of two conflicting fields is more sensitive than the other; both `409` codes are equally specific because both fields are user-supplied and neither is secret.
+A duplicate email or phone number is a `400`, not a `409`: the model fields are unique, so the serializer's uniqueness validator rejects them like any other field error and names the field in `details` (`{"email": [...]}` or `{"phone_number": [...]}`). Version 1.14 and earlier listed `EMAIL_ALREADY_REGISTERED` / `PHONE_ALREADY_REGISTERED` here; neither code has ever been raised by this endpoint, and the phone one lost its only other writer when `phone_number` became read-only (§6).
+
+A duplicate `username` is the same refusal with the same shape — `400 VALIDATION_ERROR`, `details.username` — although the column is not unique: uniqueness is the case-insensitive `user_username_ci_unique` constraint, which no DRF field validator can see, so the serializer checks it explicitly. It is deliberately **not** the `409 USERNAME_TAKEN` that `E-12` answers: there the caller is already registered and is choosing a new display name, while here nothing has been created yet and the client is correcting a form field.
+
+**Which of these rules the server enforces (`v1.17`).** The column types express
+none of them, so each is a serializer rule rather than a database one:
+
+| Field | Rule the server applies | Refusal |
+|---|---|---|
+| `username` | 2–150 characters, trimmed, unique ignoring case | `details.username` |
+| `email` | Valid address, at most 254 characters, **stored lowercased**, unique ignoring case | `details.email` |
+| `phone_number` | `+62` followed by 8–12 digits whose first digit is 2–9; no spaces, no local `0` prefix | `details.phone_number` |
+| `password` | At least 8 characters, at most 72 **bytes**, containing a letter and a digit; stored exactly as sent, surrounding spaces included | `details.password` |
+
+Two of those deserve the reason rather than the rule. **Email is normalised and
+compared ignoring case** because the column is case-sensitive: without both
+halves, `Case@x.com` and `case@x.com` are two accounts a person cannot tell
+apart, and `E-02` — which matches `iexact` — would sign into whichever row it
+found. **The phone number is refused unless it is already in stored form**
+because no other endpoint or screen formats one: a row holding `0812…` is a
+contact detail that cannot be dialled, and `phone_number` is read-only after
+sign-up (`§6`), so it could never be corrected.
 
 **Side effects (atomic, single transaction)**
 
-1. `USER` row created with `account_status = active`, `verification_status = unverified`, `level = 1`, `xp = 0`, `trust_score = 0.00`.
-2. `WALLET` row created as an identity record only: it has no balance column (ERD View 2). This is the only place a wallet is created.
-3. `LEDGER_ACCOUNT` row `USER_AVAILABLE:<user_id>` created with `account_type = user_available`. The balance is zero because no `LEDGER_ENTRY` references it, not because a column says zero.
-4. `USER_GAMIFICATION` row created with `level = 1`, `xp = 0`, `trust_score = 0.00`, `completion_rate = 0.00`, `recalculated_at = now`.
-5. A `Session` row and both tokens are issued, so the client does not have to call login immediately after register.
-6. No `USER_VERIFICATION` row exists yet; `verification_status` is `unverified`.
+1. **One row.** `USER` created with `account_status = active`,
+   `verification_status = unverified`, `level = 1`, `experience = 0`,
+   `trust_score = 0.00`.
+2. **Nothing else, and the design's other rows are created later.** The
+   pre-build design created a `WALLET`, a `LEDGER_ACCOUNT` and a
+   `USER_GAMIFICATION` row here. The build does not (v1.17):
+   - `WALLET` and `LEDGER_ACCOUNT` are created on first use by `wallet_for()` /
+     `account_for()` (`apps/wallet/services/ledger.py`), which are
+     `get_or_create`. Accounts that predate the wallet still need one, so a lazy
+     create covers both populations with one code path; the row appears the first
+     time a balance is read or money moves.
+   - There is no `USER_GAMIFICATION` table. Level, experience and Trust Score are
+     columns on `USER`, and XP history is `XP_TRANSACTION`. `ERD.md` still draws
+     `USER_GAMIFICATION`; this is the delta, and the columns are the authority.
+3. **No `Session` row and no tokens:** the client calls E-02, which is the only
+   issuer of a session.
+4. **No `USER_VERIFICATION` row exists yet;** `verification_status` is
+   `unverified`, so `full_name` reads `null` until an identity submission is
+   approved.
 
 ### 4.2 E-02 — Log in
 
@@ -1048,44 +1093,46 @@ Actor: the account owner. Public reads are limited to what another participant l
 
 `GET /api/users/me` — authenticated — UC-004, FR-005
 
-**Response `200 OK`**
+**Response `200 OK`** — as built (`v1.13`)
 
 ```json
 {
   "id": "9f2c7a10-3d51-4d8e-9a51-6a0c1f2b7d13",
+  "username": "adventurer",
   "email": "adventurer@example.com",
   "phone_number": "+6281234567890",
   "full_name": "Rani Puspita",
-  "photo_url": "https://storage.example.com/avatar/9f2c….jpg?X-Amz-Signature=…",
+  "photo_url": "https://storage.example.com/questly-avatar/avatar/9f2c….jpg?X-Amz-Signature=…",
+  "bio": "Runs errands around Balikpapan on weekends.",
+  "social_media": "@adventurer",
+  "role": "user",
   "account_status": "active",
   "verification_status": "verified",
   "level": 3,
-  "xp": 20,
-  "xp_to_next_level": 30,
-  "trust_score": 87.40,
-  "completion_rate": 94.00,
-  "completed_quests": 17,
-  "cancelled_after_approval": 1,
-  "badges": [ { "code": "first_quest", "name": "First Quest", "awarded_at": "2026-10-01T10:00:00Z" } ],
-  "created_at": "2026-10-18T11:02:00Z"
+  "experience": 120,
+  "trust_score": "87.40",
+  "created_at": "2026-10-18T11:02:00Z",
+  "updated_at": "2026-12-14T09:00:00Z"
 }
 ```
 
-`photo_url` is null until a photo is uploaded; when present it is a signed URL valid for 10 minutes and is reissued on every read. `xp_to_next_level` comes from the level threshold table, which is still an open gamification gap (Spec §10.5) — see Section 23.
+`photo_url` is null until a photo is uploaded; when present it is a signed URL valid for 10 minutes and is reissued on every read (E-68). `full_name` is derived from the newest approved identity submission — the same row the withdrawal name-match rule reads — and is null for an account with no approved submission on file (a seeded account) or no verification at all. It is never invented.
+
+Gamification figures (level, experience, trust score) appear on E-11 as cached columns; the authoritative, recomputed values are on E-52.
 
 ### 6.2 E-12 — Update my profile
 
-`PUT /api/users/me` — authenticated (any status except `banned`) — UC-004, FR-005, SD-004
+`PATCH /api/users/me` (partial) or `PUT /api/users/me` (full) — authenticated — UC-004, FR-005, SD-004
 
-**Content type:** `multipart/form-data` when a photo is included, `application/json` otherwise.
+**Content type:** `application/json`. The photo is not part of this body; it has its own endpoint (E-68).
 
 | Field | Type | Required | Rules |
 |---|---|---|---|
-| `full_name` | string | No | 2 to 80 characters. Omitting it leaves the value unchanged |
-| `phone_number` | string | No | E.164; must be unique among accounts |
-| `photo` | binary | No | JPEG/PNG/WebP, ≤ 5 MB, ≥ 200 × 200. Replaces the previous photo; the previous object is deleted after the new one is committed |
+| `username` | string | No | 2 to 150 characters, trimmed, **unique case-insensitively**. This is the public display name on quest cards and applicant lists |
+| `bio` | string | No | ≤ 160 characters, may be empty |
+| `social_media` | string | No | ≤ 100 characters, one handle or URL, may be empty |
 
-`email` is **not** updatable: FR-005 lists only name, photo, and phone number, and email is the login identifier. Sending `email` returns `400 VALIDATION_ERROR` with `field: "email"` and `issue: "is read-only"`, rather than silently ignoring it.
+`email` and `phone_number` are **not** updatable: both are login/contact identifiers, and changing either without a verification step would be an account takeover path — no SMS provider exists in this build. `full_name` is not updatable because it comes from an identity review. `photo_url` and `avatar_key` are not fields a client may write; the photo is E-68. Any of them in the body returns `400 VALIDATION_ERROR` with that field's `"is read-only"` issue rather than being silently dropped.
 
 **Response `200 OK`** — the same body as E-11.
 
@@ -1093,12 +1140,10 @@ Actor: the account owner. Public reads are limited to what another participant l
 
 | Status | Code | Condition |
 |---|---|---|
-| `400` | `VALIDATION_ERROR` | Any field fails; includes an attempt to change `email` |
-| `409` | `PHONE_ALREADY_REGISTERED` | Phone belongs to another account (SD-004 duplicate check) |
-| `413` | `FILE_TOO_LARGE` | Photo above limit |
-| `415` | `UNSUPPORTED_FILE_TYPE` | Unsupported image type |
+| `400` | `VALIDATION_ERROR` | Any field fails; includes an attempt to change `email`, `phone_number` or `full_name` |
+| `409` | `USERNAME_TAKEN` | Username belongs to another account, compared case-insensitively |
 
-**Side effects** — `USER` row updated; on photo replacement the old object is queued for deletion only after the database commit succeeds, so a failed upload leaves the previous photo intact (SD-004 order: upload, then persist).
+**Side effects** — `USER` row updated. A concurrent claim of the same username lands on the database's case-insensitive constraint and answers the same `409`, not a `500`.
 
 ### 6.3 E-13 — Read another user's public profile
 
@@ -1109,20 +1154,68 @@ Actor: the account owner. Public reads are limited to what another participant l
 ```json
 {
   "id": "9f2c…",
-  "full_name": "Rani Puspita",
+  "username": "adventurer",
   "photo_url": "https://…signed…",
+  "bio": "Runs errands around Balikpapan on weekends.",
+  "social_media": "@adventurer",
   "level": 3,
-  "trust_score": 87.40,
-  "completion_rate": 94.00,
-  "completed_quests": 17,
-  "badges": [ { "code": "first_quest", "name": "First Quest", "awarded_at": "2026-10-01T10:00:00Z" } ],
-  "member_since": "2026-10-18T11:02:00Z"
+  "trust_score": "87.40",
+  "created_at": "2026-10-18T11:02:00Z"
 }
 ```
 
-Deliberately absent: `email`, `phone_number`, `account_status`, `verification_status`, wallet figures, and any location. This is the minimum a Quest Giver needs in order to choose between applicants (user story 23) and the minimum a reporter needs to identify a target.
+Deliberately absent: `email`, `phone_number`, `full_name`, `account_status`, `verification_status`, wallet figures, and any location. Avatar, bio and one social handle are present because they are what an applicant list is for — deciding who to accept; the rest is identifier or moderation state.
 
 **Errors** — `401`, `404 RESOURCE_NOT_FOUND` (including when `{id}` is the caller's own id — use E-11 instead).
+
+### 6.4 E-68 — Upload or remove my avatar
+
+`POST /api/v1/users/me/avatar/` — multipart `file` — and `DELETE /api/v1/users/me/avatar/` — authenticated
+
+**Rules.** The bytes decide, not the filename or the declared type: JPEG, PNG and WebP only, ≤ 5 MB (`AVATAR_MAX_BYTES`), at least 96 × 96 (`AVATAR_MIN_WIDTH`/`AVATAR_MIN_HEIGHT`), and at most 20 megapixels decoded. The image is re-encoded from its pixels, which strips EXIF — a phone photo carries the coordinates of where it was taken. The key is generated by the server per upload, so a cached signed URL cannot serve the previous photo.
+
+**Response `200 OK`** — the whole E-11 body, with `photo_url` set (`POST`) or null (`DELETE`).
+
+**Errors**
+
+| Status | Code | Condition |
+|---|---|---|
+| `400` | `VALIDATION_ERROR` | No file, or an empty one |
+| `413` | `DOCUMENT_TOO_LARGE` | Above `AVATAR_MAX_BYTES` |
+| `415` | `DOCUMENT_FORMAT_UNSUPPORTED` | Not JPEG, PNG or WebP |
+| `415` | `DOCUMENT_UNREADABLE` | The bytes do not decode |
+| `415` | `DOCUMENT_TOO_SMALL` | Below `AVATAR_MIN_WIDTH` × `AVATAR_MIN_HEIGHT` |
+| `415` | `DOCUMENT_UNPROCESSABLE` | Above 20 megapixels decoded |
+| `503` | `STORAGE_UNAVAILABLE` | Object storage is unreachable |
+
+**Side effects** — the previous object is deleted only after the row's new key commits, so a failed upload leaves the old photo intact. `DELETE` on an account with no photo is a `200` no-op.
+
+### 6.5 E-69 — Deactivate my account
+
+`DELETE /api/v1/users/me/` — authenticated
+
+**Request body**
+
+| Field | Type | Required | Rules |
+|---|---|---|---|
+| `password` | string | Yes | Re-checked server-side; a session token is not proof of identity |
+
+**Response `200 OK`**
+
+```json
+{ "account_status": "deactivated" }
+```
+
+**Errors**
+
+| Status | Code | Condition |
+|---|---|---|
+| `400` | `VALIDATION_ERROR` | `password` missing |
+| `403` | `INVALID_CREDENTIALS` | Password does not match |
+| `409` | `ACCOUNT_HAS_ACTIVE_QUESTS` | A quest is `open`/`applied`/`accepted`/`in_progress` as giver, or `accepted`/`in_progress` as the assigned Adventurer |
+| `409` | `ACCOUNT_HAS_PENDING_WITHDRAWAL` | A payout is still `processing` |
+
+**It is deactivation, not deletion.** The `USER` row is kept because quests (`PROTECT`), ledger postings, audit entries and the five-year identity-document retention all reference it. `account_status` becomes `deactivated`, which both `POST /auth/login/` and `UserJWTAuthentication` refuse — so the session ends immediately, not when the access token expires. There is no endpoint to reverse it; reopening a closed account is a support decision, not a client action.
 
 ---
 
@@ -3381,8 +3474,6 @@ Codes are stable. A code is never reused for a different meaning, and a client m
 | Code | Status | Meaning |
 |---|---|---|
 | `VALIDATION_ERROR` | 400 | One or more fields fail; `details` enumerates every failure |
-| `EMAIL_ALREADY_REGISTERED` | 409 | Email already in use |
-| `PHONE_ALREADY_REGISTERED` | 409 | Phone number already in use |
 | `UNSUPPORTED_DOCUMENT_TYPE` | 400 | Verification document is not `ktp` |
 | `ALREADY_VERIFIED` | 409 | `verification_status = verified`; no new submission is accepted |
 | `VERIFICATION_ALREADY_PENDING` | 409 | A submission is already awaiting review; it is not replaced |
@@ -3963,12 +4054,30 @@ and a client reading the server agree.
 | `GET /api/v1/wallet/bank-accounts/` | `GET` | the owner |
 | `POST /api/v1/wallet/bank-accounts/` | `POST` | the owner, verified |
 | `DELETE /api/v1/wallet/bank-accounts/{id}/` | `DELETE` | the owner |
+| `PATCH /api/v1/wallet/bank-accounts/{id}/default/` | `PATCH` | the owner |
+| `GET /api/v1/wallet/banks/` | `GET` | any authenticated account |
 
 A saved account carries `bank_code`, `account_number` and `account_holder_name`.
 **The holder name is checked against the verified legal name at save time**, and a
-mismatch answers `403 BANK_ACCOUNT_HOLDER_MISMATCH`. A duplicate answers
-`409 ACCOUNT_ALREADY_LINKED`. `E-18` then names the account by `bank_account_id`
-instead of carrying a destination inline — see §7.5.
+mismatch answers `403 BANK_ACCOUNT_HOLDER_MISMATCH`. A duplicate
+`(user, bank_code, account_number)` answers `409 BANK_ACCOUNT_ALREADY_SAVED`.
+`E-18` then names the account by `bank_account_id` instead of carrying a
+destination inline — see §7.5.
+
+**The default account.** Exactly one saved account per user may carry
+`is_default`; a partial unique index holds that in the database, not only in the
+service. The **first** account a user saves becomes the default automatically. A
+`PATCH …/{id}/default/` with `{"is_default": true}` unsets the previous default in
+the same transaction; `{"is_default": false}` clears the flag and leaves no
+default. The flag is a **pre-selection** for the withdrawal screen only: `E-18`
+still names `bank_account_id` explicitly, so a default never moves money by
+itself.
+
+**The bank directory.** `GET /api/v1/wallet/banks/` returns
+`{bank_code, short_name, full_name}` for the conventional banks the save endpoint
+accepts, from one server-side catalogue. There is no e-wallet or virtual account
+in the set, and a client does not keep its own copy: a bank offered by a picker
+must be one `POST` will accept.
 
 **Why.** A payout that names its destination inline lets a caller move money to an
 account nobody ever checked. Saving once and checking once is the difference
@@ -4035,6 +4144,10 @@ every field an operator needs.
 | 1.8 | 21 October 2026 | Gian Alharitz Ueldy Secondri | Low Trust Score consequence locked: it affects applicant sorting and Quest Giver filtering but does not automatically block browsing, applying, or selection; serious violations use Admin sanctions |
 | 1.11 | 25 October 2026 | Gian Alharitz Ueldy Secondri | Assignment start grace locked at 2 hours and transition **T14** added: a deadline sweep for `accepted` and `in_progress`, closing a path where a started quest whose Adventurer disappeared held escrow indefinitely. The ERD amendment register is closed with D-10 |
 | 1.13 | 2 December 2026 | **§16 is implemented.** `E-47`…`E-51` are marked implemented, and §16.2 records the two implementation facts a client depends on: the row is written in the caller's transaction (a rollback leaves none) and the push waits for the commit. `seq` is assigned from a PostgreSQL sequence, so `after_seq` never skips a row created in the same second. `new_message` and `message_removed` remain declared-and-unproduced because chat is not built. |
+| 1.17 | 14 December 2026 | Gian Alharitz Ueldy Secondri | **E-01's stated rules are now enforced.** `email` is stored lowercased and refused as a duplicate ignoring case; `phone_number` must already be `+62…` (a local `0812…` was accepted and stored, and the field is read-only after sign-up); `password` must be 8+ characters with a letter and a digit, and at most 72 **bytes** (the hash's ceiling, not 72 characters). `password` also stops being whitespace-trimmed on both `E-01` and `E-02`, so the credential stored is the credential typed. Each refusal is `400 VALIDATION_ERROR` naming its field. No route or success response changed. |
+| 1.16 | 14 December 2026 | Gian Alharitz Ueldy Secondri | **E-01 duplicate username.** A registration reusing a display name, in any case, answered `500 IntegrityError`: the column is not unique, and the case-insensitive constraint behind it is invisible to DRF's field validators. It is now `400 VALIDATION_ERROR` with `details.username`, the shape the duplicate email and phone number already had. No route, field or success response changed; the mobile `/register` screen is what surfaced it, since the app previously had no sign-up form. |
+| 1.15 | 14 December 2026 | Gian Alharitz Ueldy Secondri | **Profile editing.** §6 rewritten to the build: E-11 returns `username`, `bio`, `social_media`, derived `full_name` and signed `photo_url`; E-12 accepts only `username`/`bio`/`social_media` and refuses email, phone, legal name and photo as read-only (username unique case-insensitively, `409 USERNAME_TAKEN`); E-13 carries the public half (avatar, bio, social). New `E-68` (avatar upload/remove, its own private bucket, EXIF stripped) and `E-69` (`DELETE /users/me/` → `deactivated`, guarded by running quests and in-flight payouts). `SID`, investor profile and FTIN are **not** part of the model: they belong to securities accounts, and Questly is not a broker. Two codes that were documented but never raised are removed from §2 and §20.2: registration answers `400 VALIDATION_ERROR` with `details.email` / `details.phone_number`, and `PHONE_ALREADY_REGISTERED` lost its only writer when the phone number became read-only. |
+| 1.14 | 14 December 2026 | Gian Alharitz Ueldy Secondri | §25.6.1 extended with the saved destination's `is_default` flag and the bank directory. The first account a user saves is the default; a partial unique index keeps exactly one per user; `PATCH …/{id}/default/` moves or clears it; the flag pre-selects the withdrawal's account and never replaces the explicit `bank_account_id`. `GET /wallet/banks/` serves the closed conventional-bank catalogue the save endpoint validates against. The duplicate error code is corrected to the one the server answers (`BANK_ACCOUNT_ALREADY_SAVED`, not `ACCOUNT_ALREADY_LINKED`). |
 | 1.12 | 2 December 2026 | Gian Alharitz Ueldy Secondri | **Reconciled with the built system; the code is now the authority.** §2.3 reverses the "no version prefix" decision: every route is `/api/v1/…` with a trailing slash, and an unslashed `POST` answers `500` rather than redirecting. §12.4/§12.5 rewrite E-34/E-35 around what was built: multipart upload of up to 5 files (8 MB, 320×240, EXIF stripped, format decided from decoded bytes), synchronous moderation with `approved`/`flagged`/`removed` and no `pending`/retry, Admin removal with a required reason, and the separate `POST …/complete/` that refuses with `409 EVIDENCE_REQUIRED`. §25.6 records the routes the implementation added — saved payout destinations, dev-only `simulate`, the liveness/readiness probes, the account directory, and the payout detail read. E-21, E-32, E-33, E-39, E-40, E-46, E-47…E-51 and E-67 are tagged `[Post-MVP / Not Yet Implemented]` so no reader mistakes a tag for a route. The endpoint-by-endpoint map is `docs/IMPLEMENTATION-STATUS.md` |
 | 1.10 | 21 October 2026 | Gian Alharitz Ueldy Secondri | Fourth review corrections: retention, auto-release and the assignment-timeout transition made explicit; `timed_out` application status and `assignment_timed_out` notification added; sanction persistence fields written by E-59 and E-60; XP examples aligned to the locked table; sanction reason vocabulary unified |
 | 1.9 | 21 October 2026 | Gian Alharitz Ueldy Secondri | Sanction policy locked: suspension may carry `sanction_expires_at` with automatic expiry, ban never expires automatically, the imposing Admin cannot lift their own sanction unless they are the only active Admin, and lifts use a closed `sanction_reason_code` enum |

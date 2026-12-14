@@ -33,10 +33,14 @@ erDiagram
 
     USER {
         uuid id PK
+        string username "unique, case-insensitive"
         string email UK
         string phone_number UK
         string password_hash
-        string account_status
+        string avatar_key "object key in the avatar bucket; empty when none"
+        string bio "max 160"
+        string social_media "one handle or URL, max 100"
+        string account_status "active | suspended | banned | deactivated"
         string verification_status
         uuid sanctioned_by_id FK
         datetime sanctioned_at
@@ -45,6 +49,7 @@ erDiagram
         int xp
         decimal trust_score
         datetime created_at
+        datetime updated_at
     }
 
     QUEST {
@@ -492,7 +497,7 @@ the real Django table names.
 | `ESCROW_HOLD` | `wallet_escrow_hold` | One per quest |
 | `TOP_UP` | `wallet_top_up` | |
 | `WITHDRAWAL` | `wallet_withdrawal` | See the deviations below |
-| — | `wallet_bank_account` | **Added by the implementation**: saved payout destinations |
+| — | `wallet_bank_account` | **Added by the implementation**: saved payout destinations; `is_default` with a partial unique index per user, so one destination at most is the default the withdrawal screen starts from |
 | `RATING` | `ratings_rating` | Unique `(quest, reviewer)`; check constraint on 1–5 |
 | `XP_TRANSACTION` | `gamification_xp_transaction` | |
 | `REPORT` | `moderation_report` | |
@@ -511,6 +516,7 @@ the real Django table names.
 | `LOCATION_UPDATE` | `[Post-MVP / Not Yet Implemented]` — location is a static per-quest point |
 | `BADGE` | `[Post-MVP / Not Yet Implemented]` — no catalogue exists; `badges: []` |
 | `USER_BADGE` | `[Post-MVP / Not Yet Implemented]` |
+| `USER_GAMIFICATION` | **Not built.** Level, `experience` and `trust_score` are columns on `USER`; XP history is `gamification_xp_transaction`. There is no aggregate row to keep in step, so no recompute job and no `recalculated_at`. `completion_rate` is computed on read from the caller's quests |
 | `QUEST_LOCATION` (as a separate table) | Not built as a table — `QUEST.latitude`/`longitude` plus serializer-side fuzziness |
 
 ### Schema deviations

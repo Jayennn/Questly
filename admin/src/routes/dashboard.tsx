@@ -1,6 +1,14 @@
 import { Link } from "react-router";
+import {
+  BadgeCheckIcon,
+  CircleAlertIcon,
+  ShieldAlertIcon,
+  UsersIcon,
+  WalletIcon,
+} from "lucide-react";
+import type { LucideIcon } from "lucide-react";
 
-import { PageHeader } from "@/components/page";
+import { DataState, PageHeader } from "@/components/page";
 import { Badge } from "@/components/ui/badge";
 import {
   Card,
@@ -9,107 +17,195 @@ import {
   CardHeader,
   CardTitle,
 } from "@/components/ui/card";
-import { useAuth } from "@/lib/auth";
+import { Skeleton } from "@/components/ui/skeleton";
+import {
+  Table,
+  TableBody,
+  TableCell,
+  TableHead,
+  TableHeader,
+  TableRow,
+} from "@/components/ui/table";
+import { actionLabel, objectTypeLabel } from "@/lib/audit";
 import { describeError } from "@/lib/errors";
-import { useHealth } from "@/lib/queries";
+import { formatDateTime } from "@/lib/format";
+import { useAdminCounts, useHealth, useRecentActivity } from "@/lib/queries";
 
 /**
  * Dashboard.
  *
- * A health probe and the screens, because that is what an operator needs on
- * arrival: whether the API is answering, and the shortest path to the work. The
- * counts are not fetched here — each screen loads its own first page, and a
- * dashboard that fired five listings would be five queries to render numbers
- * nobody acts on.
+ * The three questions an operator opens the console with: is the API answering,
+ * how much work is waiting, and what has been decided lately. Every number here
+ * is the same query the sidebar reads, so the two cannot disagree.
  */
 export function DashboardRoute() {
   const health = useHealth();
-  const { user } = useAuth();
+  const counts = useAdminCounts();
+  const activity = useRecentActivity(8);
 
   return (
     <div className="flex flex-col gap-6">
       <PageHeader
         title="Dashboard"
-        description={`Signed in as ${user?.username ?? "—"}. Decisions taken here are audited.`}
+        description="Decisions taken in this console are audited. Every queue below opens on the rows that need a person."
+        actions={
+          <HealthBadge
+            status={health.data?.status}
+            error={health.isError ? health.error : null}
+            pending={health.isPending}
+          />
+        }
       />
 
-      <Card className="max-w-md">
-        <CardHeader>
-          <CardTitle>API</CardTitle>
-          <CardDescription>
-            <code className="text-xs">GET /api/v1/health/</code>, through the dev
-            proxy.
-          </CardDescription>
-        </CardHeader>
-        <CardContent className="flex items-center gap-2 text-sm">
-          {health.isPending && <Badge variant="outline">Checking…</Badge>}
-
-          {health.isSuccess && (
-            <>
-              <Badge variant="secondary">Reachable</Badge>
-              <span className="text-muted-foreground">{health.data.status}</span>
-            </>
-          )}
-
-          {health.isError && (
-            <>
-              <Badge variant="destructive">Unreachable</Badge>
-              <span className="text-muted-foreground">
-                {describeError(health.error)}
-              </span>
-            </>
-          )}
-        </CardContent>
-      </Card>
-
-      <div className="grid gap-4 sm:grid-cols-2 lg:grid-cols-3">
-        <QueueCard
+      <div className="grid gap-4 sm:grid-cols-2 xl:grid-cols-4">
+        <StatCard
           to="/verifications"
-          title="Verification queue"
-          description="Claim a submission, compare the legal name against the identity document, then approve or reject."
+          label="Verifications waiting"
+          value={counts.data?.pendingVerifications}
+          icon={BadgeCheckIcon}
+          hint="Pending identity submissions"
         />
-        <QueueCard
+        <StatCard
           to="/moderation"
-          title="Moderation"
-          description="Triage reports, then delete a violating quest or sanction an account."
+          label="Open reports"
+          value={counts.data?.openReports}
+          icon={ShieldAlertIcon}
+          hint="Complaints not yet triaged"
         />
-        <QueueCard
-          to="/users"
-          title="Accounts"
-          description="Find an account nobody reported, then suspend, ban or lift a sanction on it."
-        />
-        <QueueCard
+        <StatCard
           to="/withdrawals"
-          title="Withdrawals"
-          description="Payouts the gateway has not resolved, with the age and ledger transaction of each."
+          label="Unresolved payouts"
+          value={counts.data?.pendingWithdrawals}
+          icon={WalletIcon}
+          hint="In flight at the gateway"
         />
-        <QueueCard
-          to="/audit-logs"
-          title="Audit log"
-          description="Every decision already taken, filterable by action, target and actor."
+        <StatCard
+          to="/users"
+          label="Accounts"
+          value={counts.data?.accounts}
+          icon={UsersIcon}
+          hint="Everyone with a row"
         />
       </div>
+
+      <Card>
+        <CardHeader>
+          <CardTitle>Recent decisions</CardTitle>
+          <CardDescription>
+            The newest entries in the audit log — the last eight things anybody
+            did here, or the system did on their behalf.
+          </CardDescription>
+        </CardHeader>
+        <CardContent>
+          <DataState
+            isPending={activity.isPending}
+            isError={activity.isError}
+            error={activity.error}
+            isEmpty={activity.data?.results.length === 0}
+            loading="the audit log"
+            empty="Nothing has been recorded yet."
+            skeletonRows={4}
+          >
+            <Table>
+              <TableHeader>
+                <TableRow>
+                  <TableHead className="w-45">When</TableHead>
+                  <TableHead className="w-45">Actor</TableHead>
+                  <TableHead>Action</TableHead>
+                  <TableHead className="hidden md:table-cell">Target</TableHead>
+                </TableRow>
+              </TableHeader>
+              <TableBody>
+                {(activity.data?.results ?? []).map((row) => (
+                  <TableRow key={row.id}>
+                    <TableCell className="text-muted-foreground">
+                      {formatDateTime(row.created_at)}
+                    </TableCell>
+                    <TableCell>
+                      <span className="flex flex-col">
+                        <span className="truncate">{row.actor.username}</span>
+                        {row.actor.id === null ? (
+                          <span className="text-xs text-muted-foreground">
+                            no human actor
+                          </span>
+                        ) : null}
+                      </span>
+                    </TableCell>
+                    <TableCell>
+                      <Badge variant="outline">{actionLabel(row.action)}</Badge>
+                    </TableCell>
+                    <TableCell className="hidden md:table-cell">
+                      <span className="text-muted-foreground">
+                        {objectTypeLabel(row.object_type)}
+                      </span>
+                    </TableCell>
+                  </TableRow>
+                ))}
+              </TableBody>
+            </Table>
+          </DataState>
+        </CardContent>
+      </Card>
     </div>
   );
 }
 
-function QueueCard({
+function StatCard({
   to,
-  title,
-  description,
+  label,
+  value,
+  icon: Icon,
+  hint,
 }: {
   to: string;
-  title: string;
-  description: string;
+  label: string;
+  value: number | undefined;
+  icon: LucideIcon;
+  hint: string;
 }) {
   return (
-    <Link to={to} className="block">
-      <Card className="h-full transition-colors hover:bg-muted/40">
+    <Link to={to} className="group">
+      <Card className="h-full transition-colors group-hover:bg-muted/40">
         <CardHeader>
-          <CardTitle>{title}</CardTitle>
-          <CardDescription>{description}</CardDescription>
+          <div className="flex items-center justify-between gap-2">
+            <CardDescription>{label}</CardDescription>
+            <Icon className="size-4 text-muted-foreground" />
+          </div>
+          {value === undefined ? (
+            <Skeleton className="h-8 w-16" />
+          ) : (
+            <CardTitle className="text-3xl tabular-nums">
+              {value.toLocaleString()}
+            </CardTitle>
+          )}
         </CardHeader>
+        <CardContent className="text-xs text-muted-foreground">{hint}</CardContent>
       </Card>
     </Link>
   );
+}
+
+function HealthBadge({
+  status,
+  error,
+  pending,
+}: {
+  status: string | undefined;
+  error: unknown;
+  pending: boolean;
+}) {
+  if (pending) {
+    return <Badge variant="outline">Checking the API…</Badge>;
+  }
+
+  if (error) {
+    return (
+      <Badge variant="destructive" title={describeError(error)}>
+        <CircleAlertIcon />
+        API unreachable
+      </Badge>
+    );
+  }
+
+  return <Badge variant="success">API {status ?? "ok"}</Badge>;
 }

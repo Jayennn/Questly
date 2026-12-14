@@ -214,8 +214,17 @@ def _delete(key: str) -> None:
 
 
 def presigned_url(key: str) -> tuple[str, str]:
-    """A short-lived read URL, and when it stops working."""
-    url = evidence_storage().url(key)
+    """A short-lived read URL, and when it stops working.
+
+    Signed against `AWS_S3_PUBLIC_ENDPOINT_URL` rather than the endpoint uploads
+    use. The signature covers the host, so a URL minted for `127.0.0.1` is
+    useless to a phone that reaches storage through `adb reverse` or the LAN
+    address — and rewriting the host afterwards would invalidate the signature.
+    The two are the same value unless a deployment says otherwise.
+    """
+    url = evidence_storage(
+        endpoint_url=settings.AWS_S3_PUBLIC_ENDPOINT_URL or None
+    ).url(key)
     expires_at = timezone.now() + timedelta(seconds=settings.PRESIGNED_URL_TTL_SECONDS)
     return url, expires_at.isoformat()
 

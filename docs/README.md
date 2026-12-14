@@ -17,8 +17,8 @@ designing or implementing anything.**
 
 | Document | Version | Purpose |
 |---|---|---|
-| [`IMPLEMENTATION-STATUS.md`](IMPLEMENTATION-STATUS.md) | 1.0 | **What exists.** Every API endpoint (`E-01`…`E-67`) mapped to its real route, method and status; the intentional contract evolutions; deferred features; and the current client surface. This is the map between the design documents and the running code. |
-| [`API-CONTRACT.md`](API-CONTRACT.md) | 1.12 | The HTTP surface: paths, payloads, status codes, error catalogue, idempotency, and the state transitions each call produces. |
+| [`IMPLEMENTATION-STATUS.md`](IMPLEMENTATION-STATUS.md) | 1.3 | **What exists.** Every API endpoint (`E-01`…`E-67`) mapped to its real route, method and status; the intentional contract evolutions; deferred features; and the current client surface. This is the map between the design documents and the running code. |
+| [`API-CONTRACT.md`](API-CONTRACT.md) | 1.14 | The HTTP surface: paths, payloads, status codes, error catalogue, idempotency, and the state transitions each call produces. |
 | [`SPECIFICATION.md`](SPECIFICATION.md) | 2.12 | The product: scope, user stories, functional and non-functional requirements, the quest lifecycle, escrow and retention policy, and gamification. |
 | [`IMPLEMENTATION.md`](IMPLEMENTATION.md) | 1.0 | Implementation notes: testing seams, backend module layout, technical decisions, and the recorded deltas between plan and build. |
 | [`ERD.md`](ERD.md) | 1.0 | The logical entity-relationship model in Mermaid, with a per-table alignment section marking live tables, unbuilt tables, and schema deviations. |

@@ -1,16 +1,41 @@
 import { colors } from "@/constants/theme";
-import { Image } from "expo-image";
+import { StyledImage } from "@/components/ui/interop";
 import { Tabs } from "expo-router";
-import { Platform, StyleSheet } from "react-native";
+import { Platform } from "react-native";
 
+/**
+ * The tab bar.
+ *
+ * Icons are PNGs rather than an icon font because they are the ones drawn for
+ * this app: the globe is the Guild (`explore`), the clipboard is History. The
+ * unfocused state is `opacity-45`.
+ *
+ * `tabBarStyle` stays a style object: it configures the navigator, which renders
+ * the bar itself, so there is no element for a className to reach.
+ *
+ * The icons are `StyledImage`, not `expo-image`'s `Image`: only React Native's own
+ * components are rewritten by the CSS interop, so a bare `Image` would receive a
+ * `className` it does not read and render at zero size.
+ */
 export default function TabsLayout() {
   return (
     <Tabs
       screenOptions={{
         headerShown: false,
         tabBarShowLabel: false,
-        tabBarStyle: styles.tabBar,
-        tabBarItemStyle: styles.tabBarItem,
+        tabBarStyle: {
+          backgroundColor: colors.background,
+          borderTopColor: colors.border,
+          borderTopWidth: 1,
+          height: Platform.OS === "ios" ? 88 : 72,
+          paddingTop: 10,
+          paddingBottom: Platform.OS === "ios" ? 28 : 12,
+          elevation: 4,
+          shadowColor: colors.textPrimary,
+          shadowOffset: { width: 0, height: -2 },
+          shadowOpacity: 0.05,
+          shadowRadius: 4,
+        },
       }}
     >
       <Tabs.Screen
@@ -18,9 +43,9 @@ export default function TabsLayout() {
         options={{
           title: "Home",
           tabBarIcon: ({ focused }) => (
-            <Image
+            <StyledImage
               source={require("@/assets/images/tabIcons/tab-home.png")}
-              style={[styles.tabIcon, !focused && styles.tabIconInactive]}
+              className={focused ? "h-10.5 w-11" : "h-10.5 w-11 opacity-45"}
               contentFit="contain"
             />
           ),
@@ -31,9 +56,9 @@ export default function TabsLayout() {
         options={{
           title: "Explore",
           tabBarIcon: ({ focused }) => (
-            <Image
-              source={require("@/assets/images/tabIcons/tab-quests.png")}
-              style={[styles.tabIcon, !focused && styles.tabIconInactive]}
+            <StyledImage
+              source={require("@/assets/images/tabIcons/tab-inventory.png")}
+              className={focused ? "h-10.5 w-11" : "h-10.5 w-11 opacity-45"}
               contentFit="contain"
             />
           ),
@@ -44,9 +69,9 @@ export default function TabsLayout() {
         options={{
           title: "History",
           tabBarIcon: ({ focused }) => (
-            <Image
-              source={require("@/assets/images/tabIcons/tab-inventory.png")}
-              style={[styles.tabIcon, !focused && styles.tabIconInactive]}
+            <StyledImage
+              source={require("@/assets/images/tabIcons/tab-quests.png")}
+              className={focused ? "h-10.5 w-11" : "h-10.5 w-11 opacity-45"}
               contentFit="contain"
             />
           ),
@@ -57,9 +82,9 @@ export default function TabsLayout() {
         options={{
           title: "Profile",
           tabBarIcon: ({ focused }) => (
-            <Image
+            <StyledImage
               source={require("@/assets/images/tabIcons/tab-profile.png")}
-              style={[styles.tabIcon, !focused && styles.tabIconInactive]}
+              className={focused ? "h-10.5 w-11" : "h-10.5 w-11 opacity-45"}
               contentFit="contain"
             />
           ),
@@ -68,30 +93,3 @@ export default function TabsLayout() {
     </Tabs>
   );
 }
-
-const styles = StyleSheet.create({
-  tabBar: {
-    backgroundColor: "#ffffff",
-    borderTopWidth: 1,
-    borderTopColor: colors.border,
-    height: Platform.OS === "ios" ? 88 : 72,
-    paddingTop: 10,
-    paddingBottom: Platform.OS === "ios" ? 28 : 12,
-    elevation: 4,
-    shadowColor: "#000000",
-    shadowOffset: { width: 0, height: -2 },
-    shadowOpacity: 0.05,
-    shadowRadius: 4,
-  },
-  tabBarItem: {
-    alignItems: "center",
-    justifyContent: "center",
-  },
-  tabIcon: {
-    width: 44,
-    height: 42,
-  },
-  tabIconInactive: {
-    opacity: 0.45,
-  },
-});

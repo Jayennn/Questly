@@ -137,8 +137,18 @@ class ErrorCode(StrEnum):
     USER_NOT_FOUND = "USER_NOT_FOUND"
     ACCOUNT_SUSPENDED = "ACCOUNT_SUSPENDED"
     ACCOUNT_BANNED = "ACCOUNT_BANNED"
+    ACCOUNT_DEACTIVATED = "ACCOUNT_DEACTIVATED"
     PROFILE_NOT_PUBLIC = "PROFILE_NOT_PUBLIC"
-    PHONE_ALREADY_REGISTERED = "PHONE_ALREADY_REGISTERED"
+    # A duplicate phone number is refused at registration by the serializer's
+    # uniqueness validator, which answers VALIDATION_ERROR with the field in
+    # `details`. There is no phone-change endpoint to raise a dedicated code
+    # from: the number is a contact identifier and is read-only after sign-up.
+    USERNAME_TAKEN = "USERNAME_TAKEN"
+    # Deactivation is refused while anything is still running: a quest in
+    # flight, escrow held for one, or a payout the bank has not answered. The
+    # account is not gone, so closing it would strand the other party.
+    ACCOUNT_HAS_ACTIVE_QUESTS = "ACCOUNT_HAS_ACTIVE_QUESTS"
+    ACCOUNT_HAS_PENDING_WITHDRAWAL = "ACCOUNT_HAS_PENDING_WITHDRAWAL"
 
     # Sanctions, as imposed by an Admin.
     SANCTION_INVALID = "SANCTION_INVALID"

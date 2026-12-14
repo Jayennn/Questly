@@ -5,6 +5,28 @@
     <link rel="icon" type="image/svg+xml" href="/favicon.svg" />
     <meta name="viewport" content="width=device-width, initial-scale=1.0" />
     <title>Questly Admin</title>
+    <script>
+      /*
+       * Resolve the theme before the first paint.
+       *
+       * The same key the theme provider writes. Without this, a dark-mode
+       * operator sees a white flash on every reload, because the class is
+       * applied from React after the first render. Kept tiny and inline: a
+       * separate file would be a second request before anything is visible.
+       */
+      (function () {
+        try {
+          var stored = localStorage.getItem("questly.admin.theme");
+          var dark =
+            stored === "dark" ||
+            ((stored === null || stored === "system") &&
+              window.matchMedia("(prefers-color-scheme: dark)").matches);
+          if (dark) document.documentElement.classList.add("dark");
+        } catch (error) {
+          /* Storage unavailable: the default light theme is correct enough. */
+        }
+      })();
+    </script>
   </head>
   <body>
     <div id="root"></div>

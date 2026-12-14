@@ -1,12 +1,30 @@
-import { AccountPicker, BankAccountForm } from "@/components/withdraw/account-picker";
+import { AccountPicker } from "@/components/withdraw/account-picker";
 import { AmountPanel, FEE, MAX_AMOUNT, MIN_AMOUNT } from "@/components/withdraw/amount-panel";
-import { styles } from "@/components/withdraw/styles";
+import {
+  backButtonClass,
+  balanceLineClass,
+  bottomSectionClass,
+  centeredBodyClass,
+  centeredButtonClass,
+  centeredButtonTextClass,
+  centeredClass,
+  centeredStatusClass,
+  contentContainerClass,
+  errorClass,
+  headerClass,
+} from "@/components/withdraw/styles";
 import { WithdrawalStatusView } from "@/components/withdraw/withdrawal-status";
+import { Button } from "@/components/ui/button";
+import { HStack } from "@/components/ui/hstack";
+import { Heading } from "@/components/ui/heading";
+import { Pressable } from "@/components/ui/pressable";
+import { Text } from "@/components/ui/text";
+import { VStack } from "@/components/ui/vstack";
+import { colors } from "@/constants/theme";
 import { describeError } from "@/lib/api";
 import { VERIFICATION_LABELS, formatRupiah } from "@/lib/format";
 import {
   useBankAccounts,
-  useCreateBankAccount,
   useCreateWithdrawal,
   useDeleteBankAccount,
   useMe,
@@ -16,17 +34,13 @@ import {
 } from "@/lib/queries";
 import type { Withdrawal } from "@/lib/types";
 import { Ionicons } from "@expo/vector-icons";
-import { LinearGradient } from "expo-linear-gradient";
 import { router } from "expo-router";
 import { useState } from "react";
 import {
   ActivityIndicator,
   KeyboardAvoidingView,
   Platform,
-  Pressable,
   ScrollView,
-  Text,
-  View,
 } from "react-native";
 import { SafeAreaView } from "react-native-safe-area-context";
 
@@ -44,28 +58,24 @@ import { SafeAreaView } from "react-native-safe-area-context";
  * after the funds have been reserved. This screen then only picks which of their
  * accounts the money leaves from.
  *
- * There is no default account, deliberately: a default is a silent destination, and
- * the failure mode of a silent destination is money sent to the wrong place by
- * someone in a hurry.
+ * The account the withdrawal starts from is the one the user named the default
+ * on the bank-account screens. It is a pre-selection, not a silent destination:
+ * the request names the account by id, so the user still confirms which one
+ * leaves before any funds are reserved.
  *
  * This file is the coordinator — state, mutations, and which of the three views
  * applies. The drawing lives in `src/components/withdraw/`.
  */
 export default function WithdrawScreen() {
-  const { data: me } = useMe();
+  const { data: me, error: meError, refetch: refetchMe } = useMe();
   const { data: wallet } = useWallet();
   const createWithdrawal = useCreateWithdrawal();
   const simulate = useSimulateWithdrawal();
   const { data: accounts } = useBankAccounts();
-  const createAccount = useCreateBankAccount();
   const deleteAccount = useDeleteBankAccount();
 
   const [amount, setAmount] = useState<string>("");
   const [selectedId, setSelectedId] = useState<string>("");
-  const [adding, setAdding] = useState(false);
-  const [bank, setBank] = useState<string>("");
-  const [accountNumber, setAccountNumber] = useState<string>("");
-  const [holderName, setHolderName] = useState<string>("");
   const [created, setCreated] = useState<Withdrawal | null>(null);
 
   const numericAmount = parseInt(amount.replace(/\D/g, ""), 10) || 0;
@@ -73,18 +83,18 @@ export default function WithdrawScreen() {
     wallet === undefined ? null : Number(wallet.available_balance);
 
   const isInRange = numericAmount >= MIN_AMOUNT && numericAmount <= MAX_AMOUNT;
-  const isAccountValid = /^\d{6,20}$/.test(accountNumber);
-  const isHolderValid = holderName.trim().length >= 3;
   const isCovered =
     available === null || (isInRange && numericAmount + FEE <= available);
 
-  // The account the user picked, or the only one they have. Never guessed from a
-  // default: with two accounts saved, one of them is not obviously "theirs".
+  // The account the user picked, then the one they named the default, then the
+  // only one they have. The default is a pre-selection they chose on the
+  // bank-account screen — not a guess: the payout request still names this id,
+  // so changing it is one tap and nothing moves unseen.
   const selected =
     accounts?.results.find((row) => row.id === selectedId) ??
+    accounts?.results.find((row) => row.is_default) ??
     (accounts?.results.length === 1 ? accounts.results[0] : undefined);
 
-  const canAddAccount = isAccountValid && isHolderValid && bank !== "";
   const canSubmit =
     isInRange && isCovered && selected !== undefined && !createWithdrawal.isPending;
 
@@ -103,39 +113,76 @@ export default function WithdrawScreen() {
     setCreated(null);
     setAmount("");
     setSelectedId("");
-    setAdding(false);
-    setBank("");
-    setAccountNumber("");
-    setHolderName("");
     createWithdrawal.reset();
     simulate.reset();
-    createAccount.reset();
   };
+
+  if (me === undefined && !meError) {
+    return (
+      <SafeAreaView className="flex-1 bg-background" edges={["top", "bottom"]}>
+        <VStack className={centeredClass}>
+          <ActivityIndicator color={colors.primary} />
+          <Text size="sm" className={centeredBodyClass}>
+            Loading your account…
+          </Text>
+        </VStack>
+      </SafeAreaView>
+    );
+  }
+
+  if (meError) {
+    return (
+      <SafeAreaView className="flex-1 bg-background" edges={["top", "bottom"]}>
+        <VStack className={centeredClass}>
+          <Ionicons name="cloud-offline-outline" size={40} color={colors.textSecondary} />
+          <Heading size="md" className="text-foreground">
+            Could not load your account
+          </Heading>
+          <Text size="sm" className={centeredBodyClass}>
+            {describeError(meError)}
+          </Text>
+          <Pressable
+            onPress={() => void refetchMe()}
+            className={centeredButtonClass}
+            accessibilityRole="button"
+          >
+            <Text size="sm" className={centeredButtonTextClass}>
+              Try again
+            </Text>
+          </Pressable>
+        </VStack>
+      </SafeAreaView>
+    );
+  }
 
   if (me !== undefined && me.verification_status !== "verified") {
     return (
-      <SafeAreaView style={styles.safeArea} edges={["top", "bottom"]}>
-        <View style={styles.centered}>
-          <Ionicons name="shield-outline" size={44} color="#8e8e93" />
-          <Text style={styles.centeredTitle}>Verifikasi diperlukan</Text>
-          <Text style={styles.centeredBody}>
+      <SafeAreaView className="flex-1 bg-background" edges={["top", "bottom"]}>
+        <VStack className={centeredClass}>
+          <Ionicons name="shield-outline" size={44} color={colors.textSecondary} />
+          <Heading size="md" className="text-foreground">
+            Verifikasi diperlukan
+          </Heading>
+          <Text size="sm" className={centeredBodyClass}>
             Hanya akun terverifikasi yang bisa menarik dana, dan nama pemilik
             rekening harus sama dengan identitas yang sudah disetujui.
           </Text>
-          <Text style={styles.centeredStatus}>
+          <Text size="xs" className={centeredStatusClass}>
             Status kamu: {VERIFICATION_LABELS[me.verification_status]}
           </Text>
-          <Pressable onPress={() => router.back()} style={styles.centeredButton}>
-            <Text style={styles.centeredButtonText}>Kembali</Text>
+          <Pressable onPress={() => router.back()} className={centeredButtonClass}>
+            <Text size="sm" className={centeredButtonTextClass}>
+              Kembali
+            </Text>
           </Pressable>
-        </View>
+        </VStack>
       </SafeAreaView>
     );
   }
 
   if (withdrawal) {
     return (
-      <SafeAreaView style={styles.safeArea} edges={["top", "bottom"]}>
+      <SafeAreaView className="flex-1 bg-background" edges={["top", "bottom"]}>
         <WithdrawalStatusView
           withdrawal={withdrawal}
           simulating={simulate.isPending}
@@ -154,33 +201,37 @@ export default function WithdrawScreen() {
   }
 
   return (
-    <SafeAreaView style={styles.safeArea} edges={["top", "bottom"]}>
+    <SafeAreaView className="flex-1 bg-background" edges={["top", "bottom"]}>
       <KeyboardAvoidingView
         behavior={Platform.OS === "ios" ? "padding" : "height"}
-        style={styles.keyboardView}
+        className="flex-1"
       >
         <ScrollView
-          style={styles.container}
-          contentContainerStyle={styles.contentContainer}
+          className="flex-1"
+          contentContainerClassName={contentContainerClass}
           showsVerticalScrollIndicator={false}
           keyboardShouldPersistTaps="handled"
         >
-          <View style={styles.header}>
+          <HStack className={headerClass}>
             <Pressable
-              style={styles.backButton}
+              className={backButtonClass}
               onPress={() => router.back()}
               hitSlop={8}
+              accessibilityRole="button"
+              accessibilityLabel="Go back"
             >
-              <Text style={styles.backArrow}>←</Text>
+              <Ionicons name="arrow-back" size={20} color={colors.textPrimary} />
             </Pressable>
-            <Text style={styles.headerTitle}>Tarik Dana</Text>
-          </View>
+            <Heading size="md" className="text-foreground">
+              Tarik Dana
+            </Heading>
+          </HStack>
 
-          <Text style={styles.balanceLine}>
+          <Text size="sm" className={balanceLineClass}>
             Saldo tersedia: {available === null ? "—" : formatRupiah(available)}
           </Text>
 
-          <View style={styles.bottomSection}>
+          <VStack className={bottomSectionClass}>
             <AmountPanel
               amount={numericAmount}
               available={available}
@@ -198,49 +249,18 @@ export default function WithdrawScreen() {
                 if (selected?.id === id) setSelectedId("");
                 deleteAccount.mutate(id);
               }}
-              adding={adding}
-              onToggleAdding={() => setAdding((open) => !open)}
+              onAddAccount={() => router.push("/bank-accounts/intro")}
             />
 
-            {adding || (accounts !== undefined && accounts.results.length === 0) ? (
-              <BankAccountForm
-                bank={bank}
-                accountNumber={accountNumber}
-                holderName={holderName}
-                canSubmit={canAddAccount}
-                pending={createAccount.isPending}
-                error={createAccount.error}
-                onBankChange={setBank}
-                onAccountNumberChange={setAccountNumber}
-                onHolderNameChange={setHolderName}
-                onSubmit={() =>
-                  createAccount.mutate(
-                    {
-                      bank_code: bank,
-                      account_number: accountNumber,
-                      account_holder_name: holderName.trim(),
-                    },
-                    {
-                      onSuccess: (account) => {
-                        setSelectedId(account.id);
-                        setAdding(false);
-                        setBank("");
-                        setAccountNumber("");
-                        setHolderName("");
-                      },
-                    },
-                  )
-                }
-              />
-            ) : null}
-
             {createWithdrawal.isError ? (
-              <Text style={styles.error}>
+              <Text size="sm" className={errorClass}>
                 {describeError(createWithdrawal.error)}
               </Text>
             ) : null}
 
-            <Pressable
+            <Button
+              text={createWithdrawal.isPending ? undefined : "Tarik Dana"}
+              disabled={!canSubmit}
               onPress={() =>
                 createWithdrawal.mutate(
                   {
@@ -252,28 +272,13 @@ export default function WithdrawScreen() {
                   { onSuccess: setCreated },
                 )
               }
-              disabled={!canSubmit}
-              style={({ pressed }) => [
-                styles.wrapper,
-                pressed && { opacity: 0.9 },
-                !canSubmit && { opacity: 0.5 },
-              ]}
-            >
-              <LinearGradient
-                colors={["#056DFF", "#3884FF"]}
-                start={{ x: 0, y: 1 }}
-                end={{ x: 0, y: 0 }}
-                style={styles.gradientButton}
-              >
-                <View style={styles.innerShadow} pointerEvents="none" />
-                {createWithdrawal.isPending ? (
-                  <ActivityIndicator color="#ffffff" />
-                ) : (
-                  <Text style={styles.buttonText}>Tarik Dana</Text>
-                )}
-              </LinearGradient>
-            </Pressable>
-          </View>
+              icon={
+                createWithdrawal.isPending ? (
+                  <ActivityIndicator color="white" />
+                ) : undefined
+              }
+            />
+          </VStack>
         </ScrollView>
       </KeyboardAvoidingView>
     </SafeAreaView>

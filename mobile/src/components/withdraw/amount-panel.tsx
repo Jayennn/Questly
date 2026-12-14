@@ -1,7 +1,23 @@
+import { HStack } from "@/components/ui/hstack";
+import { Pressable } from "@/components/ui/pressable";
+import { Text } from "@/components/ui/text";
+import { VStack } from "@/components/ui/vstack";
 import { formatRupiah } from "@/lib/format";
-import { Pressable, Text, TextInput, View } from "react-native";
+import { TextInput } from "react-native";
 
-import { styles, SummaryRow } from "./styles";
+import {
+  amountInputClass,
+  amountInputStyle,
+  centerSectionClass,
+  hintClass,
+  pillActiveClass,
+  pillClass,
+  pillTextActiveClass,
+  pillTextClass,
+  pillsRowClass,
+  summaryClass,
+  SummaryRow,
+} from "./styles";
 
 const QUICK_AMOUNTS = [50_000, 100_000, 250_000];
 
@@ -30,18 +46,20 @@ export function AmountPanel({
 }) {
   return (
     <>
-      <View style={styles.centerSection}>
+      <VStack className={centerSectionClass}>
         <TextInput
-          style={styles.amountInput}
+          className={amountInputClass}
+          style={amountInputStyle}
           keyboardType="numeric"
           placeholder="Min. Rp10.000"
           placeholderTextColor="rgba(30, 30, 30, 0.4)"
           value={amount > 0 ? `Rp${formatRupiah(amount).slice(3)}` : ""}
-          onChangeText={(text) => onChange(text.replace(/\D/g, ""))}
+          onChangeText={(text) => onChange(text.replace(/\D/g, "").slice(0, 8))}
+          maxLength={12}
           textAlign="center"
           autoFocus
         />
-        <Text style={styles.hint}>
+        <Text size="sm" className={hintClass}>
           {amount > 0 && amount < MIN_AMOUNT
             ? `Minimum ${formatRupiah(MIN_AMOUNT)}`
             : amount > MAX_AMOUNT
@@ -50,27 +68,36 @@ export function AmountPanel({
                 ? `Saldo tidak mencukupi: butuh ${formatRupiah(amount + FEE)} termasuk biaya.`
                 : `Biaya ${formatRupiah(FEE)} dipotong di luar nominal.`}
         </Text>
-      </View>
+      </VStack>
 
-      <View style={styles.pillsRow}>
+      <HStack className={pillsRowClass}>
         {QUICK_AMOUNTS.map((value) => {
           const isSelected = amount === value;
           return (
             <Pressable
               key={value}
-              style={[styles.pill, isSelected && styles.pillActive]}
+              className={
+                isSelected ? `${pillClass} ${pillActiveClass}` : pillClass
+              }
               onPress={() => onChange(value.toString())}
             >
-              <Text style={[styles.pillText, isSelected && styles.pillTextActive]}>
+              <Text
+                size="sm"
+                className={
+                  isSelected
+                    ? `${pillTextClass} ${pillTextActiveClass}`
+                    : pillTextClass
+                }
+              >
                 {formatRupiah(value)}
               </Text>
             </Pressable>
           );
         })}
-      </View>
+      </HStack>
 
       {amount > 0 ? (
-        <View style={styles.summary}>
+        <VStack className={summaryClass}>
           <SummaryRow label="Nominal" value={formatRupiah(amount)} />
           <SummaryRow label="Biaya" value={formatRupiah(FEE)} />
           <SummaryRow
@@ -78,7 +105,7 @@ export function AmountPanel({
             value={formatRupiah(amount + FEE)}
             total
           />
-        </View>
+        </VStack>
       ) : null}
     </>
   );

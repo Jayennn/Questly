@@ -5,7 +5,7 @@ from dataclasses import dataclass
 from typing import Any, cast
 
 from django.core.paginator import EmptyPage, Paginator
-from django.db import transaction
+from django.db import IntegrityError, transaction
 from django.db.models import Q
 
 from apps.users.enums import AccountStatus, VerificationStatus
@@ -57,20 +57,37 @@ def update_profile(
         )
 
     validated = cast(dict[str, Any], serializer.validated_data)
-    phone_number = validated.get("phone_number")
+    username = validated.get("username")
     if (
-        phone_number is not None
-        and User.objects.filter(phone_number=phone_number).exclude(pk=user.pk).exists()
+        username is not None
+        and User.objects.filter(username__iexact=username).exclude(pk=user.pk).exists()
     ):
         raise ServiceError(
-            "Phone number is already registered",
+            "This username is already taken",
             409,
-            {"phone_number": ["is already registered"]},
-            code=ErrorCode.PHONE_ALREADY_REGISTERED,
+            {"username": ["is already taken"]},
+            code=ErrorCode.USERNAME_TAKEN,
         )
 
-    with transaction.atomic():
-        return cast(User, serializer.save())
+    try:
+        with transaction.atomic():
+            return cast(User, serializer.save())
+    except IntegrityError as exc:
+        # The check above and the write are not one statement. A concurrent
+        # claim of the same name lands on the case-insensitive constraint, and
+        # that is the same refusal, not a 500.
+        if (
+            User.objects.filter(username__iexact=username or "")
+            .exclude(pk=user.pk)
+            .exists()
+        ):
+            raise ServiceError(
+                "This username is already taken",
+                409,
+                {"username": ["is already taken"]},
+                code=ErrorCode.USERNAME_TAKEN,
+            ) from exc
+        raise
 
 
 def list_accounts(params: Mapping[str, Any]) -> AccountPage:

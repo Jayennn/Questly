@@ -1,7 +1,12 @@
 import { useMutation, useQuery, useQueryClient } from "@tanstack/react-query";
 
 import { request } from "../api";
-import type { BankAccount, BankAccountList, Withdrawal } from "../types";
+import type {
+  BankAccount,
+  BankAccountList,
+  BankDirectoryEntry,
+  Withdrawal,
+} from "../types";
 import { queryKeys } from "./keys";
 import { invalidateLedger } from "./ledger";
 
@@ -63,6 +68,45 @@ export function useCreateBankAccount() {
       request<BankAccount>("/wallet/bank-accounts/", {
         method: "POST",
         body,
+      }),
+    onSuccess: () => {
+      void queryClient.invalidateQueries({ queryKey: queryKeys.bankAccounts });
+    },
+  });
+}
+
+/**
+ * The banks the platform can pay out to.
+ *
+ * The server owns the list: it is the same closed set the payout validates
+ * against, so a bank the picker offers cannot be one the save would refuse. A
+ * catalogue changes only when the platform adds a bank, which is why it is not
+ * re-read on every visit.
+ */
+export function useBanks() {
+  return useQuery({
+    queryKey: queryKeys.banks,
+    queryFn: () =>
+      request<{ results: BankDirectoryEntry[] }>("/wallet/banks/"),
+    staleTime: 24 * 60 * 60_000,
+  });
+}
+
+/**
+ * Name one saved destination the default, or take that name away.
+ *
+ * `is_default: false` is the switch's off position: the account stays saved and
+ * simply stops being where the withdrawal screen starts. The server keeps at
+ * most one default per user, so turning one on unsets the previous one.
+ */
+export function useSetDefaultBankAccount() {
+  const queryClient = useQueryClient();
+
+  return useMutation({
+    mutationFn: ({ id, isDefault }: { id: string; isDefault: boolean }) =>
+      request<BankAccount>(`/wallet/bank-accounts/${id}/default/`, {
+        method: "PATCH",
+        body: { is_default: isDefault },
       }),
     onSuccess: () => {
       void queryClient.invalidateQueries({ queryKey: queryKeys.bankAccounts });

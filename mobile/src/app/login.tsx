@@ -1,21 +1,17 @@
 import { Button } from "@/components/ui/button";
+import { Heading } from "@/components/ui/heading";
 import { Input } from "@/components/ui/input";
-import { colors } from "@/constants/theme";
+import { Pressable } from "@/components/ui/pressable";
+import { Text } from "@/components/ui/text";
+import { VStack } from "@/components/ui/vstack";
 import { describeError } from "@/lib/api";
 import { useSession } from "@/lib/session-provider";
-import { Controller, useForm } from "react-hook-form";
-import { useState } from "react";
-import {
-  Keyboard,
-  KeyboardAvoidingView,
-  Platform,
-  StyleSheet,
-  Text,
-  TouchableWithoutFeedback,
-  View,
-} from "react-native";
-import { SafeAreaView } from "react-native-safe-area-context";
 import { Image } from "expo-image";
+import { router } from "expo-router";
+import { useState } from "react";
+import { Controller, useForm } from "react-hook-form";
+import { Keyboard, KeyboardAvoidingView, Platform, ScrollView } from "react-native";
+import { SafeAreaView } from "react-native-safe-area-context";
 
 interface LoginFormInputs {
   email: string;
@@ -31,10 +27,7 @@ export default function Login() {
     handleSubmit,
     formState: { errors, isSubmitting },
   } = useForm<LoginFormInputs>({
-    defaultValues: {
-      email: "",
-      password: "",
-    },
+    defaultValues: { email: "", password: "" },
   });
 
   const onSubmit = async (data: LoginFormInputs) => {
@@ -50,16 +43,26 @@ export default function Login() {
   };
 
   return (
-    <SafeAreaView style={styles.container}>
+    <SafeAreaView className="flex-1 bg-background">
       <KeyboardAvoidingView
         behavior={Platform.OS === "ios" ? "padding" : "height"}
-        style={styles.keyboardView}
+        className="flex-1"
       >
-        <TouchableWithoutFeedback onPress={Keyboard.dismiss}>
-          <View style={styles.content}>
-            <Text style={styles.header}>Log In</Text>
+        <Pressable className="flex-1" onPress={Keyboard.dismiss}>
+          <ScrollView
+            contentContainerClassName="grow justify-center px-6 pt-12 pb-6"
+            keyboardShouldPersistTaps="handled"
+            showsVerticalScrollIndicator={false}
+          >
+            <Heading
+              size="3xl"
+              bold
+              className="mb-7 text-center tracking-tight text-foreground"
+            >
+              Log In
+            </Heading>
 
-            <View style={styles.form}>
+            <VStack space="sm" className="w-full">
               {/* Email Field */}
               <Controller
                 control={control}
@@ -73,6 +76,7 @@ export default function Login() {
                 }}
                 render={({ field: { onChange, onBlur, value } }) => (
                   <Input
+                    label="Email"
                     placeholder="name@example.com"
                     keyboardType="email-address"
                     autoCapitalize="none"
@@ -98,6 +102,7 @@ export default function Login() {
                 }}
                 render={({ field: { onChange, onBlur, value } }) => (
                   <Input
+                    label="Password"
                     placeholder="••••••••"
                     secureTextEntry
                     autoCapitalize="none"
@@ -110,10 +115,16 @@ export default function Login() {
               />
 
               {submitError ? (
-                <Text style={styles.submitError}>{submitError}</Text>
+                <Text
+                  size="sm"
+                  className="text-center text-destructive"
+                  accessibilityRole="alert"
+                >
+                  {submitError}
+                </Text>
               ) : null}
 
-              <View style={styles.buttonContainer}>
+              <VStack space="md" className="mt-3">
                 <Button
                   text={isSubmitting ? "Logging in…" : "Log In"}
                   disabled={isSubmitting}
@@ -131,63 +142,36 @@ export default function Login() {
                     />
                   }
                   text="Continue with Google"
+                  accessibilityHint="Google sign-in is not available yet"
                 />
-                <Text style={styles.footerText}>
-                  Accounts are created by an administrator.
+                <Text
+                  size="xs"
+                  className="-mt-0.5 text-center leading-snug text-muted-foreground"
+                >
+                  Google sign-in is coming soon. Use your email and password for
+                  now.
                 </Text>
-              </View>
-            </View>
-          </View>
-        </TouchableWithoutFeedback>
+                <Pressable
+                  className="items-center py-1"
+                  onPress={() => router.push("/register")}
+                  accessibilityRole="button"
+                  accessibilityLabel="Create an account"
+                >
+                  <Text
+                    size="xs"
+                    className="mt-1 text-center leading-snug text-tertiary-foreground"
+                  >
+                    Don&apos;t have an account?{" "}
+                    <Text size="xs" className="font-semibold text-primary">
+                      Create one
+                    </Text>
+                  </Text>
+                </Pressable>
+              </VStack>
+            </VStack>
+          </ScrollView>
+        </Pressable>
       </KeyboardAvoidingView>
     </SafeAreaView>
   );
 }
-
-const styles = StyleSheet.create({
-  submitError: {
-    fontSize: 13,
-    color: colors.error,
-    textAlign: "center",
-  },
-  container: {
-    flex: 1,
-    backgroundColor: colors.background,
-  },
-  keyboardView: {
-    flex: 1,
-  },
-  content: {
-    flex: 1,
-    paddingHorizontal: 24,
-    paddingTop: 48,
-    paddingBottom: 24,
-    justifyContent: "center",
-  },
-  header: {
-    fontSize: 40,
-    fontWeight: "700",
-    color: colors.textPrimary,
-    marginBottom: 32,
-    letterSpacing: -1,
-    textAlign: "center",
-  },
-  form: {
-    width: "100%",
-    gap: 8,
-  },
-  buttonContainer: {
-    marginTop: 12,
-    gap: 12,
-  },
-  footerText: {
-    textAlign: "center",
-    color: "#888888",
-    fontSize: 14,
-    marginTop: 4,
-  },
-  footerLink: {
-    color: "#056DFF",
-    fontWeight: "600",
-  },
-});

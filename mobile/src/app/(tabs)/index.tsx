@@ -2,8 +2,15 @@ import { NotificationBell } from "@/components/notification-bell";
 import { QuestCard } from "@/components/quest-card";
 import { RunningMissionCard } from "@/components/running-mission-card";
 import { WalletBalance } from "@/components/wallet-balance";
-import { Fonts } from "@/constants/theme";
+import { Box } from "@/components/ui/box";
+import { HStack } from "@/components/ui/hstack";
+import { Heading } from "@/components/ui/heading";
+import { Pressable } from "@/components/ui/pressable";
+import { Text } from "@/components/ui/text";
+import { VStack } from "@/components/ui/vstack";
+import { colors } from "@/constants/theme";
 import { describeError } from "@/lib/api";
+import { isRunningQuest } from "@/lib/completion";
 import {
   CATEGORY_LABELS,
   VERIFICATION_LABELS,
@@ -14,16 +21,10 @@ import {
 } from "@/lib/format";
 import { currentPosition } from "@/lib/location";
 import { useGuild, useMe, useQuestHistory, useWallet } from "@/lib/queries";
+import { Ionicons } from "@expo/vector-icons";
 import { router } from "expo-router";
 import { useEffect, useState } from "react";
-import {
-  ActivityIndicator,
-  Pressable,
-  ScrollView,
-  StyleSheet,
-  Text,
-  View,
-} from "react-native";
+import { ActivityIndicator, ScrollView } from "react-native";
 import { SafeAreaView } from "react-native-safe-area-context";
 
 /**
@@ -35,9 +36,11 @@ import { SafeAreaView } from "react-native-safe-area-context";
  * it stays inert rather than showing an invented number.
  */
 export default function HomeScreen() {
-  const { data: me } = useMe();
-  const { data: working } = useQuestHistory("assigned");
-  const { data: wallet } = useWallet();
+  const me = useMe();
+  const working = useQuestHistory("assigned");
+  const wallet = useWallet();
+  const { data: user } = me;
+  const { data: walletData } = wallet;
 
   const [position, setPosition] = useState<{
     latitude: number;
@@ -62,9 +65,10 @@ export default function HomeScreen() {
   const guild = useGuild(position);
 
   /*
-    A quest is "running" while it is accepted but not yet paid, and the card shows
-    the one the caller is working on — `scope=assigned`, where the caller is the
-    Adventurer.
+    A quest is "running" while it is accepted or in progress *and* its deadline has
+    not passed — the status alone is not enough, because the expiry sweep may not
+    have run yet. The card shows the one the caller is working on — `scope=assigned`,
+    where the caller is the Adventurer.
 
     Not `scope=mine`: on that side `quest_giver` is the caller, so a card that
     names the other party would print the caller's own name. The payload carries no
@@ -73,64 +77,97 @@ export default function HomeScreen() {
     by definition, and the card is a shortcut into the list rather than a full read
     of it.
   */
-  const running = working?.pages[0]?.results.find(
-    (quest) => quest.status === "accepted" || quest.status === "in_progress",
+  const running = working.data?.pages[0]?.results.find((quest) =>
+    isRunningQuest(quest),
   );
 
   const nearby = guild.data?.results ?? [];
 
   return (
-    <SafeAreaView style={styles.safeArea} edges={["top"]}>
+    <SafeAreaView className="flex-1 bg-background" edges={["top"]}>
       <ScrollView
-        style={styles.container}
-        contentContainerStyle={styles.contentContainer}
+        className="flex-1 bg-background"
+        contentContainerClassName="gap-5 px-5 pt-2 pb-8"
         showsVerticalScrollIndicator={false}
       >
-        <View style={styles.header}>
-          <View style={styles.userInfo}>
-            <View style={styles.avatarWrapper}>
-              <View style={styles.avatar}>
-                <Text style={styles.avatarText}>
-                  {(me?.username ?? "?").slice(0, 1).toUpperCase()}
+        <HStack className="items-center justify-between py-1">
+          <HStack space="md" className="flex-1 items-center">
+            <Box className="h-13 w-13">
+              <Box className="h-13 w-13 items-center justify-center rounded-full border-2 border-primary bg-primary">
+                <Text className="text-xl font-bold text-primary-foreground">
+                  {(user?.username ?? "?").slice(0, 1).toUpperCase()}
                 </Text>
-              </View>
-              {me ? (
-                <View style={styles.levelBadge}>
-                  <Text style={styles.levelBadgeText}>Lv.{me.level}</Text>
-                </View>
-              ) : null}
-            </View>
-
-            <View style={styles.userMeta}>
-              <Text style={styles.userName} numberOfLines={1}>
-                {me?.username ?? "Loading…"}
-              </Text>
-              {me ? (
-                <View style={styles.roleTag}>
-                  <Text style={styles.roleText}>
-                    {VERIFICATION_LABELS[me.verification_status]}
+              </Box>
+              {user ? (
+                <Box className="absolute -right-0.5 -bottom-1 items-center justify-center rounded-full border border-primary-variant bg-primary px-1.5 py-px">
+                  <Text className="text-[9px] font-bold text-primary-foreground">
+                    Lv.{user.level}
                   </Text>
-                </View>
+                </Box>
               ) : null}
-            </View>
-          </View>
+            </Box>
+
+            <VStack space="xs" className="flex-1">
+              <Text size="sm" bold className="text-foreground" numberOfLines={1}>
+                {user?.username ?? (me.isPending ? "Loading…" : "Account unavailable")}
+              </Text>
+              {user ? (
+                <Text size="2xs" bold className="text-primary">
+                  {VERIFICATION_LABELS[user.verification_status]}
+                </Text>
+              ) : null}
+            </VStack>
+          </HStack>
 
           <NotificationBell />
-        </View>
+        </HStack>
+
+        {me.error || wallet.error || working.error ? (
+          <HStack className="items-center gap-2 rounded-2xl bg-destructive/10 p-3">
+            <Ionicons name="cloud-offline-outline" size={18} color={colors.error} />
+            <Text size="xs" className="flex-1 leading-snug text-destructive">
+              Some of this screen could not load:{" "}
+              {describeError(me.error ?? wallet.error ?? working.error)}
+            </Text>
+            <Pressable
+              onPress={() => {
+                void me.refetch();
+                void wallet.refetch();
+                void working.refetch();
+              }}
+              hitSlop={6}
+              accessibilityRole="button"
+            >
+              <Text size="xs" bold className="text-destructive">
+                Retry
+              </Text>
+            </Pressable>
+          </HStack>
+        ) : null}
 
         <WalletBalance
-          balance={wallet ? formatRupiah(Number(wallet.available_balance)) : "—"}
+          balance={
+            walletData
+              ? formatRupiah(Number(walletData.available_balance))
+              : wallet.isPending
+                ? "Loading…"
+                : "—"
+          }
           onTopUp={() => router.push("/top-up")}
           onWithdraw={() => router.push("/withdraw")}
         />
 
-        <View style={styles.section}>
-          <View style={styles.sectionHeader}>
-            <Text style={styles.sectionTitle}>Running Mission</Text>
+        <VStack space="md">
+          <HStack className="items-center justify-between">
+            <Heading size="md" className="text-foreground">
+              Running Mission
+            </Heading>
             <Pressable onPress={() => router.push("/history")}>
-              <Text style={styles.sectionAction}>History</Text>
+              <Text size="sm" bold className="text-primary">
+                History
+              </Text>
             </Pressable>
-          </View>
+          </HStack>
 
           {running ? (
             <RunningMissionCard
@@ -140,22 +177,31 @@ export default function HomeScreen() {
                 questGiver: running.quest_giver.username,
                 remainingTime: formatRemaining(running.expires_at),
               }}
+              onDetails={() => router.push(`/quest/${running.id}`)}
             />
+          ) : working.isPending ? (
+            <EmptyCard>
+              <ActivityIndicator color={colors.primary} />
+            </EmptyCard>
           ) : (
             <EmptyCard text="Nothing running right now." />
           )}
-        </View>
+        </VStack>
 
-        <View style={styles.section}>
-          <View style={styles.sectionHeader}>
-            <Text style={styles.sectionTitle}>Quest Nearby</Text>
+        <VStack space="md">
+          <HStack className="items-center justify-between">
+            <Heading size="md" className="text-foreground">
+              Quest Nearby
+            </Heading>
             <Pressable onPress={() => router.push("/explore")}>
-              <Text style={styles.sectionAction}>See all</Text>
+              <Text size="sm" bold className="text-primary">
+                See all
+              </Text>
             </Pressable>
-          </View>
+          </HStack>
 
           {guild.isPending ? (
-            <ActivityIndicator color="#056DFF" style={styles.spinner} />
+            <ActivityIndicator color={colors.primary} className="my-3" />
           ) : null}
 
           {guild.error ? (
@@ -204,117 +250,31 @@ export default function HomeScreen() {
               }}
             />
           ))}
-        </View>
+        </VStack>
       </ScrollView>
     </SafeAreaView>
   );
 }
 
-function EmptyCard({ text }: { text: string }) {
+/**
+ * The placeholder a section shows when it has nothing to list. It accepts
+ * children so the loading state can put a spinner in the same frame, which is
+ * why it is not just a `text` prop.
+ */
+function EmptyCard({
+  text,
+  children,
+}: {
+  text?: string;
+  children?: React.ReactNode;
+}) {
   return (
-    <View style={styles.emptyCard}>
-      <Text style={styles.emptyText}>{text}</Text>
-    </View>
+    <Box className="min-h-18 justify-center rounded-2xl border border-border bg-muted/60 p-5">
+      {children ?? (
+        <Text size="xs" className="text-center text-tertiary-foreground">
+          {text}
+        </Text>
+      )}
+    </Box>
   );
 }
-
-const styles = StyleSheet.create({
-  safeArea: { flex: 1, backgroundColor: "#ffffff" },
-  container: { flex: 1, backgroundColor: "#ffffff" },
-  contentContainer: {
-    paddingHorizontal: 20,
-    paddingTop: 8,
-    paddingBottom: 32,
-    gap: 20,
-  },
-  header: {
-    flexDirection: "row",
-    alignItems: "center",
-    justifyContent: "space-between",
-    paddingVertical: 4,
-  },
-  userInfo: { flexDirection: "row", alignItems: "center", gap: 12, flex: 1 },
-  avatarWrapper: { position: "relative", width: 52, height: 52 },
-  avatar: {
-    width: 52,
-    height: 52,
-    borderRadius: 26,
-    borderWidth: 2,
-    borderColor: "#056DFF",
-    backgroundColor: "#056DFF",
-    alignItems: "center",
-    justifyContent: "center",
-  },
-  avatarText: {
-    color: "#ffffff",
-    fontSize: 20,
-    fontWeight: "700",
-    fontFamily: Fonts?.sans,
-  },
-  levelBadge: {
-    position: "absolute",
-    bottom: -3,
-    right: -2,
-    backgroundColor: "#056DFF",
-    borderWidth: 1.5,
-    borderColor: "#3884FF",
-    borderRadius: 999,
-    paddingHorizontal: 6,
-    paddingVertical: 1,
-    alignItems: "center",
-    justifyContent: "center",
-  },
-  levelBadgeText: {
-    color: "#ffffff",
-    fontSize: 9,
-    fontWeight: "700",
-    fontFamily: Fonts?.sans,
-  },
-  userMeta: { flex: 1, gap: 2 },
-  userName: {
-    fontSize: 14,
-    fontWeight: "600",
-    color: "#1e1e1e",
-    fontFamily: Fonts?.sans,
-  },
-  roleTag: { alignSelf: "flex-start" },
-  roleText: {
-    fontSize: 11,
-    fontWeight: "600",
-    color: "#056DFF",
-    fontFamily: Fonts?.sans,
-  },
-  section: { gap: 12 },
-  sectionHeader: {
-    flexDirection: "row",
-    alignItems: "center",
-    justifyContent: "space-between",
-  },
-  sectionTitle: {
-    fontSize: 17,
-    fontWeight: "600",
-    color: "#1e1e1e",
-    fontFamily: Fonts?.sans,
-    letterSpacing: -0.3,
-  },
-  sectionAction: {
-    fontSize: 14,
-    fontWeight: "600",
-    color: "#056DFF",
-    fontFamily: Fonts?.sans,
-  },
-  spinner: { marginVertical: 12 },
-  emptyCard: {
-    borderRadius: 18,
-    borderWidth: 1,
-    borderColor: "#ededed",
-    padding: 20,
-    backgroundColor: "#fafafa",
-  },
-  emptyText: {
-    fontSize: 13,
-    color: "#8e8e93",
-    fontFamily: Fonts?.sans,
-    textAlign: "center",
-  },
-});

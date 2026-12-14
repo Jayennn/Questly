@@ -20,7 +20,7 @@ file:
 bunx @usebruno/cli@latest run -r --env questly --env-var baseUrl=http://127.0.0.1:8012
 ```
 
-All 117 requests and 374 tests pass against a clean database.
+All 123 requests and 393 tests pass against a clean database.
 
 | Request | Endpoint | Auth | Success |
 |---|---|---|---|
@@ -28,10 +28,15 @@ All 117 requests and 374 tests pass against a clean database.
 | `system/Request ID Correlation` | `GET /api/v1/health/` | none, `X-Request-ID` sent | 200 with the id echoed |
 | `system/Readiness Check` | `GET /api/v1/health/ready/` | none | 200 database + cache, or `503` naming the failing one |
 | `auth/Register` | `POST /api/v1/auth/register/` | none | 201 user |
+| `auth/Register (duplicate username)` | `POST /api/v1/auth/register/` | none | 400 `VALIDATION_ERROR`, `details.username` |
+| `auth/Register (invalid fields)` | `POST /api/v1/auth/register/` | none | 400 naming `phone_number` (local `0812…`) and `password` (no digit) |
 | `auth/Login` | `POST /api/v1/auth/login/` | none | 200 user + token pair |
 | `auth/Refresh Access Token` | `POST /api/v1/auth/refresh/` | refresh token in body | 200 access token |
 | `users/Read My Profile` | `GET /api/v1/users/me/` | bearer | 200 own profile |
 | `users/Update My Profile` | `PATCH /api/v1/users/me/` | bearer | 200 own profile |
+| `users/Upload Avatar` | `POST /api/v1/users/me/avatar/` | bearer, multipart | 200 profile with signed `photo_url` |
+| `users/Remove Avatar` | `DELETE /api/v1/users/me/avatar/` | bearer | 200 profile with `photo_url: null` |
+| `users/Deactivate Account (validation)` | `DELETE /api/v1/users/me/` | bearer | 400 without a password |
 | `users/Register Second Account` | `POST /api/v1/auth/register/` | none | 201 second user |
 | `users/Login Second Account` | `POST /api/v1/auth/login/` | none | 200 second token |
 | `users/Read Public Profile` | `GET /api/v1/users/{id}/` | bearer | 200 public profile |
@@ -98,13 +103,16 @@ All 117 requests and 374 tests pass against a clean database.
 | `wallet/Read Top-Up` | `GET /api/v1/wallet/top-ups/{id}/` | bearer | 200 top-up |
 | `wallet/Create Bank Account` | `POST /api/v1/wallet/bank-accounts/` | bearer, verified | 201 saved account |
 | `wallet/List Bank Accounts` | `GET /api/v1/wallet/bank-accounts/` | bearer | 200 saved accounts |
+| `wallet/List Banks` | `GET /api/v1/wallet/banks/` | bearer | 200 conventional banks, no e-wallets |
 | `wallet/Save Bank Account Again` | `POST /api/v1/wallet/bank-accounts/` | bearer, verified | 409 already saved |
+| `wallet/Set Default Bank Account` | `PATCH /api/v1/wallet/bank-accounts/{id}/default/` | bearer | 200 flag on, idempotent |
 | `wallet/Create Withdrawal` | `POST /api/v1/wallet/withdrawals/` | bearer, verified | 201 created |
 | `wallet/Retry Withdrawal` | `POST /api/v1/wallet/withdrawals/` | bearer, verified | 200 same row, nothing new |
 | `wallet/Read Withdrawal` | `GET /api/v1/wallet/withdrawals/{id}/` | bearer | 200 withdrawal |
 | `wallet/Simulate Withdrawal` | `POST /api/v1/wallet/withdrawals/{id}/simulate/` | bearer | 200 succeeded |
 | `wallet/Delete Bank Account` | `DELETE /api/v1/wallet/bank-accounts/{id}/` | bearer | 200 removed |
 | `wallet/Bank Accounts After Delete` | `GET /api/v1/wallet/bank-accounts/` | bearer | 200 without it |
+| `wallet/Clear Default Bank Account` | `PATCH /api/v1/wallet/bank-accounts/{id}/default/` | bearer | 200 flag off, account kept |
 | `wallet/Withdrawal Inline Destination Refused` | `POST /api/v1/wallet/withdrawals/` | bearer | 400 |
 | `wallet/List Withdrawals` | `GET /api/v1/wallet/withdrawals/` | bearer | 200 own payouts |
 | `wallet/List Withdrawals (unauthenticated)` | `GET /api/v1/wallet/withdrawals/` | none | 401 |
@@ -184,7 +192,7 @@ The collection is stateful: tokens and ids are captured as it runs. The folder
 `seq` values encode this order, so a plain `-r` run does the right thing.
 
 1. `system/Health Check` — is the server up? Then `system/Readiness Check` for its dependencies, and `system/Request ID Correlation` for the log id.
-2. `auth/Register` — creates the caller, generates `email`/`phone`/`password`, captures `userId`
+2. `auth/Register` — creates the caller, generates `email`/`phone`/`password`, captures `userId`. `auth/Register (duplicate username)` follows it: the same name in another case, a fresh email and phone, expecting `400` with `details.username` and no account. `auth/Register (invalid fields)` sends a local-format phone number and a password with no digit, expecting both fields named
 3. `auth/Login` — captures `accessToken` and `refreshToken`
 4. `auth/Refresh Access Token` — replaces `accessToken`
 5. `users/Read My Profile`
@@ -249,7 +257,10 @@ route there that moves money on an operator's decision: a withdrawal is created
 and simulated (steps 8-11), the admin queue reads it (17-19), and steps 20-24
 create a second payout the gateway never answers, refuse reconciliation to an
 ordinary account, resolve it as `failed` with a provider reference and a reason,
-and read the audit entry that recorded the decision.
+and read the audit entry that recorded the decision. Steps 25-27 then exercise
+the default flag both ways on the account step 21 created (clear, set again), so
+the pair cannot disturb the payout chain, and read the bank directory the form's
+picker uses.
 
 The directory requests follow the audit log, at the end of that folder:
 `users/Admin List Users` reads `GET /admin/users/` as the admin and checks that a
@@ -850,6 +861,8 @@ actually does, so the differences are listed rather than hidden:
 | Evidence removal | Not defined | `POST /api/v1/quests/{id}/evidence/{evidence_id}/remove/` — Admin, `reason` 10–300 chars, object deleted |
 | KTP retention | Spec v2.11 §5.7: retained forever, no purge | **5 years** from the decision (`KTP_RETENTION_YEARS`), `retention_until` returned to clients, `manage.py purge_expired_documents` deletes the image; the row survives as `purged` |
 | Withdrawal destination | Inline `bank_code`/`account_number`/`account_holder_name` | `bank_account_id` of a saved account, name-checked against the verified legal name at save time. `GET`/`POST /wallet/bank-accounts/`, `DELETE …/{id}/` |
+| Bank directory | Not defined | `GET /wallet/banks/` serves the closed set `POST` accepts |
+| Default destination | Not defined (deliberately) | `is_default` per account, one per user; the first save is the default and the withdrawal pre-selects it. `PATCH …/{id}/default/` moves or clears it; the payout still names `bank_account_id` |
 | Settlement without a gateway | Not defined | `POST /wallet/top-ups/{id}/simulate/`, `POST /wallet/withdrawals/{id}/simulate/` — **dev/staging only**, gated by `SIMULATION_ENABLED` |
 | Account directory | `E-57` lists *reported* users only | `GET /api/v1/admin/users/` lists **every** account, filterable by account and verification status |
 | Probes | `GET /api/health` implied | `GET /api/v1/health/` (liveness) and `GET /api/v1/health/ready/` (database + cache, `503` naming the failing dependency) |

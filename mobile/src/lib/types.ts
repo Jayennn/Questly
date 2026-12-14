@@ -12,6 +12,17 @@ export interface User {
   username: string;
   email: string;
   phone_number: string;
+  /**
+   * The legal name on the approved identity submission, uppercased by the screen
+   * that draws it. `null` for a verified account with no submission on file
+   * (a seeded one) and for every unverified account — never invented.
+   */
+  full_name: string | null;
+  /** A signed URL for the avatar, or `null` when none is set. Expires. */
+  photo_url: string | null;
+  bio: string;
+  /** One handle or URL, as typed. Empty when the user has not added one. */
+  social_media: string;
   account_status: AccountStatus;
   verification_status: VerificationStatus;
   level: number;
@@ -355,6 +366,10 @@ export interface Wallet {
 export interface BankAccount {
   id: string;
   bank_code: string;
+  /** Presentation name, e.g. `Bank BNI`. The server owns the catalogue. */
+  bank_short_name: string;
+  /** Legal name, e.g. `PT Bank Negara Indonesia (Persero) Tbk`. */
+  bank_full_name: string;
   account_number: string;
   account_holder_name: string;
   /**
@@ -366,11 +381,23 @@ export interface BankAccount {
    * describe `identity` as though it were `provider`.
    */
   name_checked_by: "identity" | "provider";
+  /**
+   * The account the withdrawal screen starts from. `false` on every row until
+   * the user names one; the server keeps at most one `true` per user.
+   */
+  is_default: boolean;
   created_at: string;
 }
 
 export interface BankAccountList {
   results: BankAccount[];
+}
+
+/** One bank the platform can pay out to, as `GET /wallet/bank-accounts/banks/`. */
+export interface BankDirectoryEntry {
+  bank_code: string;
+  short_name: string;
+  full_name: string;
 }
 
 /**

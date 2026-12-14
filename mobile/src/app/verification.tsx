@@ -2,8 +2,34 @@ import { DecidedView } from "@/components/verification/decided-view";
 import { DetailsStep } from "@/components/verification/details-step";
 import { CardFrame, IntroView } from "@/components/verification/intro-view";
 import { SettledView } from "@/components/verification/settled-view";
-import { styles, MUTED } from "@/components/verification/styles";
+import {
+  backClass,
+  centeredClass,
+  containerClass,
+  errorBoxClass,
+  errorClass,
+  errorTitleClass,
+  flexClass,
+  headerClass,
+  headerTitleClass,
+  hintBodyClass,
+  hintClass,
+  hintTitleClass,
+  progressClass,
+  segmentActiveClass,
+  segmentClass,
+  stepLabelClass,
+  titlesClass,
+  cameraClass,
+} from "@/components/verification/styles";
 import { WizardFooter } from "@/components/verification/wizard-footer";
+import { Box } from "@/components/ui/box";
+import { Button } from "@/components/ui/button";
+import { Heading } from "@/components/ui/heading";
+import { HStack } from "@/components/ui/hstack";
+import { Pressable } from "@/components/ui/pressable";
+import { Text } from "@/components/ui/text";
+import { VStack } from "@/components/ui/vstack";
 import { colors } from "@/constants/theme";
 import { describeError } from "@/lib/api";
 import { useSubmitVerification, useVerification } from "@/lib/queries";
@@ -21,9 +47,6 @@ import {
   ActivityIndicator,
   KeyboardAvoidingView,
   Platform,
-  Pressable,
-  Text,
-  View,
 } from "react-native";
 import { SafeAreaView, useSafeAreaInsets } from "react-native-safe-area-context";
 
@@ -245,20 +268,20 @@ export default function VerificationScreen() {
   };
 
   return (
-    <SafeAreaView style={styles.container} edges={["top"]}>
+    <SafeAreaView className={containerClass} edges={["top"]}>
       <KeyboardAvoidingView
-        style={styles.flex}
-        behavior={Platform.OS === "ios" ? "padding" : undefined}
+        className={flexClass}
+        behavior={Platform.OS === "ios" ? "padding" : "height"}
       >
-        <View style={styles.header}>
+        <HStack className={headerClass}>
           <Pressable
-            style={styles.back}
+            className={backClass}
             onPress={goBack}
             hitSlop={8}
             accessibilityRole="button"
             accessibilityLabel={step === 2 ? "Back to the photo step" : "Go back"}
           >
-            <Ionicons name="arrow-back" size={18} color="#ffffff" />
+            <Ionicons name="arrow-back" size={18} color={colors.background} />
           </Pressable>
 
           {/*
@@ -268,39 +291,44 @@ export default function VerificationScreen() {
           */}
           {showWizard ? (
             started ? (
-              <View style={styles.titles}>
-                <Text style={styles.stepLabel}>Step {step} of 2</Text>
+              <VStack className={titlesClass}>
+                <Text size="xs" className={stepLabelClass}>
+                  Step {step} of 2
+                </Text>
                 {/*
                   One segment per step, filled up to the current one. The design
                   draws both segments filled on step 1, which reads as "finished"
                   while the label says otherwise.
                 */}
-                <View style={styles.progress}>
+                <HStack className={progressClass}>
                   {[1, 2].map((index) => (
-                    <View
+                    <Box
                       key={index}
-                      style={[
-                        styles.segment,
-                        index <= step ? styles.segmentActive : null,
-                      ]}
+                      className={
+                        index <= step
+                          ? `${segmentClass} ${segmentActiveClass}`
+                          : segmentClass
+                      }
                     />
                   ))}
-                </View>
-              </View>
+                </HStack>
+              </VStack>
             ) : (
               /*
                 The intro is step zero: no counter and no segments, because a
                 "Step 0 of 2" bar would be a fourth timeline that says nothing.
               */
-              <Text style={styles.headerTitle}>Identity Verification</Text>
+              <Heading size="lg" className={headerTitleClass}>
+                Identity Verification
+              </Heading>
             )
           ) : null}
-        </View>
+        </HStack>
 
         {isPending ? (
-          <View style={styles.centered}>
+          <VStack className={centeredClass}>
             <ActivityIndicator color={colors.primary} />
-          </View>
+          </VStack>
         ) : null}
 
         {/*
@@ -312,29 +340,34 @@ export default function VerificationScreen() {
           thing this screen must not do.
         */}
         {error && !isPending ? (
-          <View style={styles.centered}>
-            <View style={styles.errorBox}>
-              <Ionicons name="cloud-offline-outline" size={30} color={MUTED} />
-              <Text style={styles.errorTitle}>
+          <VStack className={centeredClass}>
+            <VStack className={errorBoxClass}>
+              <Ionicons
+                name="cloud-offline-outline"
+                size={30}
+                color={colors.textSecondary}
+              />
+              <Heading size="md" className={errorTitleClass}>
                 We could not load your verification status
+              </Heading>
+              <Text size="sm" className={errorClass}>
+                {describeError(error)}
               </Text>
-              <Text style={styles.error}>{describeError(error)}</Text>
 
-              <Pressable
-                style={[styles.primary, styles.errorRetry]}
+              <Button
+                text={isRefetching ? undefined : "Coba lagi"}
                 onPress={() => void refetch()}
                 disabled={isRefetching}
                 accessibilityRole="button"
                 accessibilityLabel="Coba lagi"
-              >
-                {isRefetching ? (
-                  <ActivityIndicator color="#ffffff" />
-                ) : (
-                  <Text style={styles.primaryLabel}>Coba lagi</Text>
-                )}
-              </Pressable>
-            </View>
-          </View>
+                icon={
+                  isRefetching ? (
+                    <ActivityIndicator color="white" />
+                  ) : undefined
+                }
+              />
+            </VStack>
+          </VStack>
         ) : null}
 
         {settled && !error && submission ? (
@@ -350,22 +383,22 @@ export default function VerificationScreen() {
         ) : null}
 
         {showWizard && !isPending && !error && started && step === 1 ? (
-          <View style={styles.camera}>
+          <VStack className={cameraClass}>
             <CardFrame
               uri={document?.uri}
               onPress={() => void captureDocument()}
             />
 
-            <View style={styles.hint}>
-              <Text style={styles.hintTitle}>
+            <VStack className={hintClass}>
+              <Text size="sm" className={hintTitleClass}>
                 Place your e-KTP inside the frame
               </Text>
-              <Text style={styles.hintBody}>
+              <Text size="sm" className={hintBodyClass}>
                 Use the physical card. Make sure all four corners and the NIK are
                 readable.
               </Text>
-            </View>
-          </View>
+            </VStack>
+          </VStack>
         ) : null}
 
         {showWizard && !isPending && !error && started && step === 2 ? (

@@ -1,26 +1,25 @@
 import { QuestMiniMap } from "@/components/map/quest-mini-map";
 import { QuestEvidenceSection } from "@/components/quest-evidence";
 import { QuestRatingSection } from "@/components/quest-rating";
-import { Fonts, colors } from "@/constants/theme";
+import { Button } from "@/components/ui/button";
+import { Heading } from "@/components/ui/heading";
+import { HStack } from "@/components/ui/hstack";
+import { Pressable } from "@/components/ui/pressable";
+import { Text } from "@/components/ui/text";
+import { VStack } from "@/components/ui/vstack";
+import { colors } from "@/constants/theme";
 import { describeError } from "@/lib/api";
-import { footerAction } from "@/lib/completion";
+import { canStartWork, footerAction } from "@/lib/completion";
 import { formatLocation, formatRupiah, formatSchedule } from "@/lib/format";
 import { questMapTarget } from "@/lib/map";
-import { useApplyToQuest, useQuest } from "@/lib/queries";
+import { useApplyToQuest, useQuest, useStartWork } from "@/lib/queries";
 import { Ionicons } from "@expo/vector-icons";
 import { router } from "expo-router";
 import {
   default as BottomSheet,
   BottomSheetScrollView,
 } from "@expo/ui/community/bottom-sheet";
-import {
-  ActivityIndicator,
-  Platform,
-  Pressable,
-  StyleSheet,
-  Text,
-  View,
-} from "react-native";
+import { ActivityIndicator, Platform } from "react-native";
 import { useSafeAreaInsets } from "react-native-safe-area-context";
 
 export interface QuestDetailSheetProps {
@@ -60,10 +59,29 @@ const SNAP_POINTS = Platform.OS === "android" ? ["50%", "100%"] : ["83%"];
  * field is recomputed from a friendlier-looking default.
  */
 export function QuestDetailSheet({ questId, onClose }: QuestDetailSheetProps) {
-  const { data: quest, isPending, error } = useQuest(questId);
+  const { data: quest, isPending, error, refetch } = useQuest(questId);
   const apply = useApplyToQuest();
+  const start = useStartWork(questId);
   const insets = useSafeAreaInsets();
   const action = quest ? footerAction(quest) : null;
+  // E-31 and E-22 share one footer control: only one of them can apply to the
+  // quest as it stands, so the button asks the decision, not the status.
+  const canStart = quest ? canStartWork(quest) : false;
+  const footerPending = canStart ? start.isPending : apply.isPending;
+  const footerError = canStart ? start.error : apply.error;
+
+  const runFooterAction = () => {
+    if (!quest) {
+      return;
+    }
+    if (canStart) {
+      start.mutate();
+      return;
+    }
+    if (action?.disabled === false) {
+      apply.mutate({ id: quest.id });
+    }
+  };
 
   return (
     <BottomSheet
@@ -71,67 +89,117 @@ export function QuestDetailSheet({ questId, onClose }: QuestDetailSheetProps) {
       snapPoints={SNAP_POINTS}
       enablePanDownToClose
       onClose={onClose}
-      backgroundStyle={styles.sheetBackground}
     >
-      <View style={styles.sheet}>
-        <View style={styles.header}>
-          <Text style={styles.headerTitle}>Quest Details</Text>
+      {/*
+        The native sheet draws its own drag handle and corner radius, so the
+        surface colour lives on this view; `backgroundStyle` is a native-only
+        colour string and cannot take a className.
+      */}
+      <VStack className="flex-1 gap-4 bg-card px-6">
+        <HStack className="items-center justify-between">
+          <Heading size="lg" className="text-foreground">
+            Quest Details
+          </Heading>
           <Pressable
-            style={styles.closeButton}
+            className="h-8 w-8 items-center justify-center rounded-full bg-primary"
             onPress={onClose}
             hitSlop={8}
             accessibilityRole="button"
             accessibilityLabel="Close quest details"
           >
-            <Ionicons name="close-circle-outline" size={16} color="#ffffff" />
+            <Ionicons
+              name="close-circle-outline"
+              size={16}
+              color={colors.background}
+            />
           </Pressable>
-        </View>
+        </HStack>
 
         {isPending ? (
-          <ActivityIndicator color={colors.primary} style={styles.spinner} />
+          <VStack className="flex-1 items-center justify-center gap-2.5 p-6">
+            <ActivityIndicator color={colors.primary} />
+            <Text size="sm" className="text-tertiary-foreground">
+              Loading quest…
+            </Text>
+          </VStack>
         ) : null}
 
-        {error ? <Text style={styles.error}>{describeError(error)}</Text> : null}
+        {error && !quest ? (
+          <VStack className="flex-1 items-center justify-center gap-2.5 p-6">
+            <Ionicons
+              name="cloud-offline-outline"
+              size={24}
+              color={colors.textTertiary}
+            />
+            <Text size="sm" className="text-destructive">
+              {describeError(error)}
+            </Text>
+            <Pressable
+              className="rounded-full bg-secondary px-4 py-2.5"
+              onPress={() => void refetch()}
+              accessibilityRole="button"
+            >
+              <Text size="sm" bold className="text-primary">
+                Try again
+              </Text>
+            </Pressable>
+          </VStack>
+        ) : null}
+
+        {!isPending && !error && !quest ? (
+          <VStack className="flex-1 items-center justify-center gap-2.5 p-6">
+            <Ionicons
+              name="help-circle-outline"
+              size={24}
+              color={colors.textTertiary}
+            />
+            <Text size="sm" className="text-destructive">
+              This quest could not be found.
+            </Text>
+          </VStack>
+        ) : null}
 
         {quest ? (
           <>
             <BottomSheetScrollView
-              style={styles.body}
-              contentContainerStyle={styles.bodyContent}
+              className="flex-1"
+              contentContainerClassName="gap-4 pb-2"
               showsVerticalScrollIndicator={false}
             >
-              <View style={styles.titleBlock}>
-                <Text style={styles.title}>{quest.title}</Text>
-                <Text style={styles.requester}>
+              <VStack className="gap-1">
+                <Text size="lg" className="font-medium leading-snug text-foreground">
+                  {quest.title}
+                </Text>
+                <Text className="text-[13px] leading-snug text-tertiary-foreground">
                   Requested by {quest.quest_giver.username}
                 </Text>
-              </View>
+              </VStack>
 
               {/*
-                Quests carry no photograph yet — the API has no media field — so
-                the frame reserves the space instead of showing an image that is
-                not the quest's.
+                No photo frame: quests carry no media field, and a placeholder
+                image reads as a broken photo rather than as an absent feature.
               */}
-              <View style={styles.media}>
-                <Ionicons
-                  name="image-outline"
-                  size={28}
-                  color={colors.textSecondary}
-                />
-              </View>
+              <VStack className="gap-1.5">
+                <Text size="sm" className="font-medium text-foreground">
+                  Description
+                </Text>
+                <Text size="sm" className="leading-relaxed text-tertiary-foreground">
+                  {quest.description}
+                </Text>
+              </VStack>
 
-              <View style={styles.descriptionBlock}>
-                <Text style={styles.sectionLabel}>Description</Text>
-                <Text style={styles.description}>{quest.description}</Text>
-              </View>
-
-              <View style={styles.tileRow}>
-                <View style={[styles.tile, styles.tileHalf]}>
-                  <Text style={styles.tileLabel}>Time</Text>
-                  <Text style={styles.tileValue}>
+              <HStack className="gap-3">
+                <VStack className="flex-1 gap-1 rounded-xl bg-secondary p-3">
+                  <Text
+                    size="xs"
+                    className="font-medium leading-tight text-tertiary-foreground"
+                  >
+                    Time
+                  </Text>
+                  <Text size="sm" className="font-medium text-foreground">
                     {formatSchedule(quest.start_by)}
                   </Text>
-                </View>
+                </VStack>
 
                 {/*
                   The count is owner-only: to an applicant it would tell them how
@@ -139,24 +207,36 @@ export function QuestDetailSheet({ questId, onClose }: QuestDetailSheetProps) {
                   rather than inventing a number.
                 */}
                 {quest.application_count !== null ? (
-                  <View style={[styles.tile, styles.tileHalf]}>
-                    <Text style={styles.tileLabel}>Applicants</Text>
-                    <Text style={styles.tileValue}>
+                  <VStack className="flex-1 gap-1 rounded-xl bg-secondary p-3">
+                    <Text
+                      size="xs"
+                      className="font-medium leading-tight text-tertiary-foreground"
+                    >
+                      Applicants
+                    </Text>
+                    <Text size="sm" className="font-medium text-foreground">
                       {quest.application_count}
                     </Text>
-                  </View>
+                  </VStack>
                 ) : null}
-              </View>
+              </HStack>
 
-              <View style={styles.tile}>
-                <Text style={styles.tileLabel}>Apply By</Text>
-                <Text style={styles.tileValue}>
+              <VStack className="gap-1 rounded-xl bg-secondary p-3">
+                <Text
+                  size="xs"
+                  className="font-medium leading-tight text-tertiary-foreground"
+                >
+                  Apply By
+                </Text>
+                <Text size="sm" className="font-medium text-foreground">
                   {formatSchedule(quest.expires_at)}
                 </Text>
-              </View>
+              </VStack>
 
-              <View style={styles.locationBlock}>
-                <Text style={styles.sectionLabel}>Location</Text>
+              <VStack className="gap-2">
+                <Text size="sm" className="font-medium text-foreground">
+                  Location
+                </Text>
 
                 {/*
                   The preview is read-only; the full-screen route view is where
@@ -167,17 +247,26 @@ export function QuestDetailSheet({ questId, onClose }: QuestDetailSheetProps) {
                 {questMapTarget(quest) ? (
                   <QuestMiniMap
                     quest={quest}
-                    onOpen={() => router.push(`/quest/${quest.id}/route`)}
+                    onOpen={() => {
+                      // Replace, not push. On Android this sheet is a
+                      // Material3 dialog window, and a pushed screen mounts
+                      // in the Activity underneath it: the map opened behind
+                      // the sheet and closing the sheet popped it away. A
+                      // replacement unmounts the dialog before the route
+                      // screen mounts, so the map is the screen the user is
+                      // actually looking at on every platform.
+                      router.replace(`/quest/${quest.id}/route`);
+                    }}
                   />
                 ) : null}
 
-                <View style={styles.locationTile}>
+                <HStack className="items-center gap-3 rounded-xl bg-secondary p-3">
                   <Ionicons name="location" size={20} color={colors.primary} />
-                  <Text style={styles.locationText}>
+                  <Text size="sm" className="flex-1 text-foreground">
                     {formatLocation(quest.location)}
                   </Text>
-                </View>
-              </View>
+                </HStack>
+              </VStack>
 
               {/*
                 Proof of work, for the two people it is between (E-34/E-35).
@@ -200,211 +289,53 @@ export function QuestDetailSheet({ questId, onClose }: QuestDetailSheetProps) {
               <QuestRatingSection quest={quest} />
             </BottomSheetScrollView>
 
-            <View
-              style={[
-                styles.footer,
-                // The home indicator sits over this edge on a device, so the
-                // button clears it; on a platform that reports no inset the
-                // floor keeps the pill off the screen edge rather than flush.
-                { paddingBottom: Math.max(insets.bottom, 16) },
-              ]}
+            <VStack
+              className="gap-3 pt-1"
+              // The home indicator sits over this edge on a device, so the
+              // button clears it; on a platform that reports no inset the
+              // floor keeps the pill off the screen edge rather than flush.
+              style={{ paddingBottom: Math.max(insets.bottom, 16) }}
             >
-              <Text style={styles.price}>
+              <Text size="xl" className="font-medium text-foreground">
                 {formatRupiah(quest.payment_amount)}
               </Text>
 
-              <Pressable
-                style={[
-                  styles.applyButton,
-                  action?.disabled && styles.applyButtonDisabled,
-                ]}
-                disabled={action?.disabled !== false || apply.isPending}
-                onPress={() => apply.mutate({ id: quest.id })}
+              <Button
+                variant={action?.disabled ? "secondary" : "primary"}
+                disabled={action?.disabled !== false || footerPending}
+                onPress={runFooterAction}
                 accessibilityRole="button"
                 accessibilityLabel={action?.label}
+                icon={
+                  footerPending ? (
+                    <ActivityIndicator color={colors.background} />
+                  ) : undefined
+                }
               >
-                {apply.isPending ? (
-                  <ActivityIndicator color="#ffffff" />
-                ) : (
+                {footerPending ? null : (
                   <Text
-                    style={[
-                      styles.applyLabel,
-                      action?.disabled && styles.applyLabelDisabled,
-                    ]}
+                    size="sm"
+                    className={
+                      action?.disabled
+                        ? "font-medium text-secondary-foreground"
+                        : "font-medium text-primary-foreground"
+                    }
+                    numberOfLines={1}
                   >
                     {action?.label}
                   </Text>
                 )}
-              </Pressable>
+              </Button>
 
-              {apply.error ? (
-                <Text style={styles.error}>{describeError(apply.error)}</Text>
+              {footerError ? (
+                <Text size="sm" className="text-destructive">
+                  {describeError(footerError)}
+                </Text>
               ) : null}
-            </View>
+            </VStack>
           </>
         ) : null}
-      </View>
+      </VStack>
     </BottomSheet>
   );
 }
-
-const styles = StyleSheet.create({
-  // The native sheet draws its own drag handle and corner radius, so the
-  // background is only told to be the surface colour.
-  sheetBackground: {
-    backgroundColor: "#ffffff",
-  },
-  sheet: {
-    flex: 1,
-    paddingHorizontal: 24,
-    gap: 16,
-  },
-  header: {
-    flexDirection: "row",
-    alignItems: "center",
-    justifyContent: "space-between",
-  },
-  headerTitle: {
-    fontSize: 20,
-    fontWeight: "500",
-    color: colors.textPrimary,
-    fontFamily: Fonts?.sans,
-  },
-  closeButton: {
-    width: 32,
-    height: 32,
-    borderRadius: 16,
-    backgroundColor: colors.primary,
-    alignItems: "center",
-    justifyContent: "center",
-  },
-  spinner: {
-    marginTop: 8,
-  },
-  body: {
-    flex: 1,
-  },
-  bodyContent: {
-    gap: 16,
-    paddingBottom: 8,
-  },
-  titleBlock: {
-    gap: 4,
-  },
-  title: {
-    fontSize: 18,
-    fontWeight: "500",
-    lineHeight: 23,
-    color: colors.textPrimary,
-    fontFamily: Fonts?.sans,
-  },
-  requester: {
-    fontSize: 13,
-    lineHeight: 18,
-    color: colors.textTertiary,
-    fontFamily: Fonts?.sans,
-  },
-  media: {
-    height: 136,
-    borderRadius: 9,
-    borderWidth: 1,
-    borderColor: colors.border,
-    alignItems: "center",
-    justifyContent: "center",
-  },
-  descriptionBlock: {
-    gap: 6,
-  },
-  sectionLabel: {
-    fontSize: 14,
-    fontWeight: "500",
-    color: colors.textPrimary,
-    fontFamily: Fonts?.sans,
-  },
-  description: {
-    fontSize: 14,
-    lineHeight: 21,
-    color: colors.textTertiary,
-    fontFamily: Fonts?.sans,
-  },
-  tileRow: {
-    flexDirection: "row",
-    gap: 12,
-  },
-  tile: {
-    backgroundColor: colors.surface,
-    borderRadius: 12,
-    padding: 12,
-    gap: 4,
-  },
-  tileHalf: {
-    flex: 1,
-  },
-  tileLabel: {
-    fontSize: 12,
-    fontWeight: "500",
-    lineHeight: 14,
-    color: colors.textTertiary,
-    fontFamily: Fonts?.sans,
-  },
-  tileValue: {
-    fontSize: 14,
-    fontWeight: "500",
-    lineHeight: 20,
-    color: colors.textPrimary,
-    fontFamily: Fonts?.sans,
-  },
-  locationBlock: {
-    gap: 8,
-  },
-  locationTile: {
-    flexDirection: "row",
-    alignItems: "center",
-    gap: 12,
-    backgroundColor: colors.surface,
-    borderRadius: 12,
-    padding: 12,
-  },
-  locationText: {
-    flex: 1,
-    fontSize: 14,
-    color: colors.textPrimary,
-    fontFamily: Fonts?.sans,
-  },
-  footer: {
-    gap: 12,
-    paddingTop: 4,
-  },
-  price: {
-    fontSize: 20,
-    fontWeight: "500",
-    color: colors.textPrimary,
-    fontFamily: Fonts?.sans,
-  },
-  applyButton: {
-    height: 46,
-    borderRadius: 999,
-    backgroundColor: colors.primary,
-    flexDirection: "row",
-    alignItems: "center",
-    justifyContent: "center",
-    paddingHorizontal: 24,
-  },
-  applyButtonDisabled: {
-    backgroundColor: "#e0e1e6",
-  },
-  applyLabel: {
-    fontSize: 14,
-    fontWeight: "500",
-    color: "#ffffff",
-    fontFamily: Fonts?.sans,
-  },
-  applyLabelDisabled: {
-    color: colors.textSecondary,
-  },
-  error: {
-    fontSize: 13,
-    color: colors.error,
-    fontFamily: Fonts?.sans,
-  },
-});

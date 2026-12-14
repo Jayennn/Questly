@@ -10,6 +10,7 @@ from apps.wallet.enums import SUPPORTED_BANKS
 
 from .bank_accounts import add as add_bank_account
 from .bank_accounts import delete as delete_bank_account
+from .bank_accounts import set_default as set_default_bank_account
 from .escrow import (
     COMMISSION_ACCOUNT_CODE,
     Release,
@@ -95,6 +96,7 @@ __all__ = [
     "refund_escrow",
     "release_escrow",
     "request_withdrawal",
+    "set_default_bank_account",
     "settle",
     "settle_withdrawal",
     "simulate_payment",

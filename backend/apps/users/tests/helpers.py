@@ -30,6 +30,9 @@ class ApiTestMixin(ThrottleIsolatedTestCase):
     def patch(self, path: str, data: dict[str, Any]) -> HttpResponse:
         return cast(HttpResponse, self.api.patch(path, data, format="json"))
 
+    def delete(self, path: str, data: dict[str, Any] | None = None) -> HttpResponse:
+        return cast(HttpResponse, self.api.delete(path, data or {}, format="json"))
+
     def get(self, path: str) -> HttpResponse:
         return cast(HttpResponse, self.api.get(path))
 

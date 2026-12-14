@@ -87,22 +87,76 @@ def add(user: User, data: Mapping[str, Any]) -> BankAccount:
             code=ErrorCode.BANK_ACCOUNT_HOLDER_MISMATCH,
         )
 
+    # The first destination the user saves becomes the default. There is no
+    # "no default yet" state to remember: the withdrawal screen starts from
+    # whatever is marked, and a user's first account is where their money
+    # would go. Done inside the insert's transaction, so the read of "how many
+    # do I have" and the write cannot interleave with another save.
+    is_first = not BankAccount.objects.filter(user=user).exists()
+
     try:
         with db_transaction.atomic():
             return BankAccount.objects.create(
                 user=user,
+                is_default=is_first,
                 name_checked_by=NameCheckedBy.IDENTITY,
                 **fields,
             )
     except IntegrityError as exc:
-        # The unique constraint is the authority; this translates it. A second
-        # identical row would appear in the picker as two rows a user cannot tell
-        # apart, and picking either would be the same payout.
-        raise ServiceError(
-            "This bank account is already saved",
-            409,
-            code=ErrorCode.BANK_ACCOUNT_ALREADY_SAVED,
-        ) from exc
+        # Two constraints can fire here, and the difference matters to the
+        # caller: a duplicate destination is a refusal, while losing the race
+        # for *first* account is not — the destination is still new and simply
+        # does not get the flag.
+        saved = BankAccount.objects.filter(
+            user=user,
+            bank_code=fields["bank_code"],
+            account_number=fields["account_number"],
+        ).first()
+        if saved is not None:
+            # The unique constraint is the authority; this translates it. A
+            # second identical row would appear in the picker as two rows a
+            # user cannot tell apart, and picking either is the same payout.
+            raise ServiceError(
+                "This bank account is already saved",
+                409,
+                code=ErrorCode.BANK_ACCOUNT_ALREADY_SAVED,
+            ) from exc
+
+        # The single-default constraint refused the flag, not the row: another
+        # save committed its default in the gap between the count and the
+        # insert. Save this destination without one.
+        with db_transaction.atomic():
+            return BankAccount.objects.create(
+                user=user,
+                is_default=False,
+                name_checked_by=NameCheckedBy.IDENTITY,
+                **fields,
+            )
+
+
+def set_default(user: User, account_id: Any, *, is_default: bool = True) -> BankAccount:
+    """Name one account the default, or take that name away.
+
+    Setting one unsets the previous default in the same transaction, so no
+    reader can observe two defaults at once — the state a pre-selected
+    destination must not be able to reach. Clearing only unsets this row;
+    another account is not promoted, because a promotion would name a payout
+    destination nobody chose.
+    """
+    account = get_user_bank_account(user, account_id)
+
+    with db_transaction.atomic():
+        if is_default:
+            BankAccount.objects.filter(user=user).exclude(pk=account.pk).update(
+                is_default=False
+            )
+        BankAccount.objects.filter(pk=account.pk).update(is_default=is_default)
+
+    # Re-read rather than trusting the in-flight instance: the refresh is what
+    # makes the return value the row as it is now stored, not as this caller
+    # wished it.
+    account.refresh_from_db()
+    return account
 
 
 def delete(user: User, account_id: Any) -> uuid.UUID:
@@ -117,5 +171,10 @@ def delete(user: User, account_id: Any) -> uuid.UUID:
     """
     account = get_user_bank_account(user, account_id)
     deleted_id = account.id
+    # No promotion. Removing the account the user chose removes the choice; a
+    # service that promoted the next-newest row would silently name a payout
+    # destination nobody picked. The withdrawal screen already starts from the
+    # only account when exactly one is saved, and the user can name a new
+    # default from the detail screen in one tap.
     account.delete()
     return deleted_id

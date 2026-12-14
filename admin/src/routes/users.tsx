@@ -1,11 +1,38 @@
 import { useState } from "react";
+import { SearchIcon } from "lucide-react";
 
 import { AccountPanel } from "@/components/moderation/account-panel";
-import { EmptyState, ErrorNotice, PageHeader, Pagination } from "@/components/page";
-import { Badge } from "@/components/ui/badge";
+import {
+  CopyId,
+  DataState,
+  DetailSheet,
+  PageHeader,
+  Pagination,
+} from "@/components/page";
+import { StatusBadge } from "@/components/status-badge";
 import { Button } from "@/components/ui/button";
-import { Input } from "@/components/ui/input";
-import { formatDateTime, humanize } from "@/lib/format";
+import {
+  InputGroup,
+  InputGroupAddon,
+  InputGroupInput,
+} from "@/components/ui/input-group";
+import {
+  Select,
+  SelectContent,
+  SelectItem,
+  SelectTrigger,
+  SelectValue,
+} from "@/components/ui/select";
+import { Spinner } from "@/components/ui/spinner";
+import {
+  Table,
+  TableBody,
+  TableCell,
+  TableHead,
+  TableHeader,
+  TableRow,
+} from "@/components/ui/table";
+import { formatDateTime } from "@/lib/format";
 import { useUserDirectory, type DirectoryFilters } from "@/lib/queries";
 
 /**
@@ -18,13 +45,13 @@ import { useUserDirectory, type DirectoryFilters } from "@/lib/queries";
  *
  * Read from `GET /admin/users/`, which is `IsAdmin` and returns the moderation
  * shape. The public `GET /users/` is untouched and still returns
- * `PublicProfileSerializer`: it carries no status, so a directory built on it could
- * filter by a field it could not show. That is the whole reason the admin listing
- * exists rather than a widened public one.
+ * `PublicProfileSerializer`: it carries no status, so a directory built on it
+ * could filter by a field it could not show.
  *
- * The panel is the same component the reported-accounts queue opens, because it is
- * the same resource — the decision and its audit trail do not change with how the
- * account was found.
+ * The search is a form, not a live query: the endpoint matches on a substring of
+ * username or email, and a request per keystroke would be a request per character
+ * of an email address. The panel is the same component the reported-accounts
+ * queue opens, because it is the same resource.
  */
 export function UserDirectoryRoute() {
   const [draft, setDraft] = useState<DirectoryFilters>(NO_FILTERS);
@@ -42,125 +69,165 @@ export function UserDirectoryRoute() {
       />
 
       <form
-        className="flex flex-wrap items-end gap-3 text-sm"
+        className="flex flex-wrap items-center gap-2"
         onSubmit={(event) => {
           event.preventDefault();
           setApplied({ ...draft, page: 1 });
           setSelected(null);
         }}
       >
-        <label className="flex flex-col gap-1">
-          <span className="text-xs uppercase tracking-wide text-muted-foreground">
-            Search
-          </span>
-          <Input
-            className="w-72"
+        <InputGroup className="w-full sm:w-80">
+          <InputGroupAddon>
+            <SearchIcon />
+          </InputGroupAddon>
+          <InputGroupInput
             placeholder="Username or email"
             value={draft.search}
             onChange={(event) =>
               setDraft((current) => ({ ...current, search: event.target.value }))
             }
           />
-        </label>
+        </InputGroup>
 
-        <label className="flex flex-col gap-1">
-          <span className="text-xs uppercase tracking-wide text-muted-foreground">
-            Account
-          </span>
-          <select
-            className="h-8 rounded-lg border bg-transparent px-2 text-sm"
-            value={draft.accountStatus}
-            onChange={(event) =>
-              setDraft((current) => ({
-                ...current,
-                accountStatus: event.target.value,
-              }))
-            }
-          >
+        <Select
+          value={draft.accountStatus === "" ? "any" : draft.accountStatus}
+          onValueChange={(value) =>
+            setDraft((current) => ({
+              ...current,
+              accountStatus: value === "any" ? "" : value,
+            }))
+          }
+        >
+          <SelectTrigger size="sm" className="w-40">
+            <SelectValue placeholder="Account" />
+          </SelectTrigger>
+          <SelectContent>
+            <SelectItem value="any">Any status</SelectItem>
             {ACCOUNT_STATUSES.map((option) => (
-              <option key={option.value} value={option.value}>
+              <SelectItem key={option.value} value={option.value}>
                 {option.label}
-              </option>
+              </SelectItem>
             ))}
-          </select>
-        </label>
+          </SelectContent>
+        </Select>
 
-        <label className="flex flex-col gap-1">
-          <span className="text-xs uppercase tracking-wide text-muted-foreground">
-            Verification
-          </span>
-          <select
-            className="h-8 rounded-lg border bg-transparent px-2 text-sm"
-            value={draft.verificationStatus}
-            onChange={(event) =>
-              setDraft((current) => ({
-                ...current,
-                verificationStatus: event.target.value,
-              }))
-            }
-          >
+        <Select
+          value={
+            draft.verificationStatus === "" ? "any" : draft.verificationStatus
+          }
+          onValueChange={(value) =>
+            setDraft((current) => ({
+              ...current,
+              verificationStatus: value === "any" ? "" : value,
+            }))
+          }
+        >
+          <SelectTrigger size="sm" className="w-44">
+            <SelectValue placeholder="Verification" />
+          </SelectTrigger>
+          <SelectContent>
+            <SelectItem value="any">Any verification</SelectItem>
             {VERIFICATION_STATUSES.map((option) => (
-              <option key={option.value} value={option.value}>
+              <SelectItem key={option.value} value={option.value}>
                 {option.label}
-              </option>
+              </SelectItem>
             ))}
-          </select>
-        </label>
+          </SelectContent>
+        </Select>
 
-        <div className="flex items-center gap-2">
-          <Button type="submit">Search</Button>
-          <Button
-            type="button"
-            variant="outline"
-            onClick={() => {
-              setDraft(NO_FILTERS);
-              setApplied(NO_FILTERS);
-              setSelected(null);
-            }}
-            disabled={isBlank(draft) && isBlank(applied)}
-          >
-            Clear
-          </Button>
-        </div>
+        {/*
+         * Always enabled. A search that is only enabled once the box differs from
+         * the last search reads as broken on first load — the operator has typed
+         * nothing yet and the control already looks unavailable.
+         */}
+        <Button type="submit" size="sm">
+          Search
+        </Button>
+        <Button
+          type="button"
+          variant="outline"
+          size="sm"
+          onClick={() => {
+            setDraft(NO_FILTERS);
+            setApplied(NO_FILTERS);
+            setSelected(null);
+          }}
+          disabled={isBlank(draft) && isBlank(applied)}
+        >
+          Clear
+        </Button>
+
+        {directory.isFetching && !directory.isPending ? (
+          <Spinner className="text-muted-foreground" />
+        ) : null}
       </form>
 
-      <ErrorNotice error={directory.error} />
-
-      {directory.isPending ? (
-        <EmptyState>Loading accounts…</EmptyState>
-      ) : directory.isError ? null : rows.length === 0 ? (
-        <EmptyState>No account matches these filters.</EmptyState>
-      ) : (
-        <div className="flex flex-col gap-2">
-          {rows.map((row) => (
-            <button
-              key={row.id}
-              type="button"
-              onClick={() => setSelected(selected === row.id ? null : row.id)}
-              className={`flex flex-col gap-1 rounded-lg border px-4 py-3 text-left text-sm transition-colors hover:bg-muted/50 ${
-                selected === row.id ? "border-ring bg-muted/40" : ""
-              }`}
-            >
-              <div className="flex flex-wrap items-center gap-2">
-                <span className="font-medium">{row.username}</span>
-                <Badge variant="outline">{humanize(row.account_status)}</Badge>
-                <Badge variant="secondary">
-                  {humanize(row.verification_status)}
-                </Badge>
-                <span className="text-xs text-muted-foreground">
-                  Level {row.level} · Trust {row.trust_score}
-                </span>
-                <span className="ml-auto font-mono text-xs text-muted-foreground">
-                  {row.id}
-                </span>
-              </div>
-              <span className="text-xs text-muted-foreground">
-                {row.email} · joined {formatDateTime(row.created_at)}
-              </span>
-            </button>
-          ))}
+      <DataState
+        isPending={directory.isPending}
+        isError={directory.isError}
+        error={directory.error}
+        isEmpty={rows.length === 0}
+        loading="accounts"
+        empty="No account matches these filters."
+      >
+        <div className="overflow-hidden rounded-lg border">
+          <Table>
+            <TableHeader>
+              <TableRow>
+                <TableHead>Account</TableHead>
+                <TableHead className="hidden lg:table-cell">Email</TableHead>
+                <TableHead>Status</TableHead>
+                <TableHead className="hidden md:table-cell">
+                  Verification
+                </TableHead>
+                <TableHead className="text-right">Level</TableHead>
+                <TableHead className="text-right">Trust</TableHead>
+                <TableHead className="hidden lg:table-cell">Joined</TableHead>
+                <TableHead className="w-24 text-right">Action</TableHead>
+              </TableRow>
+            </TableHeader>
+            <TableBody>
+              {rows.map((row) => (
+                <TableRow key={row.id}>
+                  <TableCell>
+                    <div className="flex min-w-0 flex-col">
+                      <span className="truncate font-medium">{row.username}</span>
+                      <CopyId value={row.id} />
+                    </div>
+                  </TableCell>
+                  <TableCell className="hidden max-w-64 truncate text-muted-foreground lg:table-cell">
+                    {row.email}
+                  </TableCell>
+                  <TableCell>
+                    <StatusBadge value={row.account_status} />
+                  </TableCell>
+                  <TableCell className="hidden md:table-cell">
+                    <StatusBadge value={row.verification_status} />
+                  </TableCell>
+                  <TableCell className="text-right tabular-nums">
+                    {row.level}
+                  </TableCell>
+                  <TableCell className="text-right tabular-nums">
+                    {row.trust_score}
+                  </TableCell>
+                  <TableCell className="hidden text-muted-foreground lg:table-cell">
+                    {formatDateTime(row.created_at)}
+                  </TableCell>
+                  <TableCell className="text-right">
+                    <Button
+                      variant="outline"
+                      size="sm"
+                      onClick={() => setSelected(row.id)}
+                    >
+                      Open
+                    </Button>
+                  </TableCell>
+                </TableRow>
+              ))}
+            </TableBody>
+          </Table>
         </div>
-      )}
+      </DataState>
 
       {directory.data ? (
         <Pagination
@@ -174,7 +241,18 @@ export function UserDirectoryRoute() {
         />
       ) : null}
 
-      {selected !== null ? <AccountPanel key={selected} id={selected} /> : null}
+      <DetailSheet
+        open={selected !== null}
+        onOpenChange={(open) => {
+          if (!open) {
+            setSelected(null);
+          }
+        }}
+        title="Account"
+        description="Suspend, ban or lift. Each is a separate decision with its own consequence."
+      >
+        {selected !== null ? <AccountPanel key={selected} id={selected} /> : null}
+      </DetailSheet>
     </div>
   );
 }
@@ -193,14 +271,12 @@ const NO_FILTERS: DirectoryFilters = {
  * refusal, not an empty page that reads as "no such account".
  */
 const ACCOUNT_STATUSES = [
-  { value: "", label: "Any status" },
   { value: "active", label: "Active" },
   { value: "suspended", label: "Suspended" },
   { value: "banned", label: "Banned" },
 ];
 
 const VERIFICATION_STATUSES = [
-  { value: "", label: "Any verification" },
   { value: "verified", label: "Verified" },
   { value: "pending_review", label: "Pending review" },
   { value: "unverified", label: "Unverified" },

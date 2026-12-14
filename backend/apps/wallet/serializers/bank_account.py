@@ -2,6 +2,7 @@
 
 from typing import Any
 
+from apps.wallet.enums import BANK_META
 from apps.wallet.models import BankAccount
 
 
@@ -15,6 +16,19 @@ def mask_account_number(number: str) -> str:
     return f"{'*' * (len(number) - 4)}{number[-4:]}" if len(number) > 4 else "****"
 
 
+def bank_directory_payload() -> list[dict[str, Any]]:
+    """The catalogue the picker renders.
+
+    Server-side, not copied into the client, so a bank added here appears
+    everywhere at once and no screen can show a stale list. Alphabetical:
+    the order is presentation, and the client adds nothing to it.
+    """
+    return [
+        {"bank_code": code, "short_name": short_name, "full_name": full_name}
+        for code, (short_name, full_name) in sorted(BANK_META.items())
+    ]
+
+
 def bank_account_payload(account: BankAccount) -> dict[str, Any]:
     """One saved destination.
 
@@ -26,8 +40,11 @@ def bank_account_payload(account: BankAccount) -> dict[str, Any]:
     return {
         "id": str(account.id),
         "bank_code": account.bank_code,
+        "bank_short_name": BANK_META[account.bank_code][0],
+        "bank_full_name": BANK_META[account.bank_code][1],
         "account_number": mask_account_number(account.account_number),
         "account_holder_name": account.account_holder_name,
         "name_checked_by": account.name_checked_by,
+        "is_default": account.is_default,
         "created_at": account.created_at.isoformat(),
     }

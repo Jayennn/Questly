@@ -1,0 +1,58 @@
+info:
+  name: Set Default Bank Account
+  type: http
+  seq: 26
+  tags:
+    - withdrawal
+
+http:
+  method: PATCH
+  url: "{{baseUrl}}/api/v1/wallet/bank-accounts/{{reconcileBankAccountId}}/default/"
+  auth:
+    type: bearer
+    token: "{{verifiedAccessToken}}"
+  body:
+    type: json
+    data: |-
+      {
+        "is_default": true
+      }
+
+runtime:
+  scripts:
+    - type: tests
+      code: |-
+        test("returns 200 and the flag is on", function () {
+          expect(res.getStatus()).to.equal(200);
+          expect(res.getBody().data.is_default).to.equal(true);
+        });
+        test("naming it again is idempotent", function () {
+          expect(res.getBody().data.id).to.equal(bru.getVar("reconcileBankAccountId"));
+        });
+
+docs: |-
+  Name the default destination (`PATCH
+  /api/v1/wallet/bank-accounts/{id}/default/`, `{"is_default": true}`). Owner
+  only.
+
+  It runs after `wallet/Clear Default Bank Account` on the same account, so the
+  pair exercises both positions of the switch. The server keeps **at most one**
+  default per user — a partial unique index enforces it in the database — and
+  naming this one unsets any previous default in the same transaction.
+
+  The **first** account a user saves is the default automatically. Every later
+  one starts `false`.
+
+  This is a pre-selection for the withdrawal form, not an instruction to pay: a
+  withdrawal still names `bank_account_id`, so a default can only decide where
+  the form starts.
+
+  Errors: 401; 404 someone else's account (not 403 — the row is not revealed to
+  exist); 429 too many.
+
+settings:
+  encodeUrl: true
+  timeout: 0
+  followRedirects: true
+  maxRedirects: 5
+  forwardAuthorizationHeader: false

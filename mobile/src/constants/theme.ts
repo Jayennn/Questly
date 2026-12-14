@@ -35,8 +35,11 @@ export const colors = {
   surface: "#f2f2f7",
   border: "#ededed",
   textPrimary: "#1e1e1e",
-  textSecondary: "#8e8e93",
-  textTertiary: "#6f727b",
+  // Darker than the old #8e8e93: that grey sat at ~3:1 on white, which is below
+  // AA for the 11–13px captions it was used on. The hierarchy is preserved
+  // (secondary > tertiary) while both now clear 4.5:1.
+  textSecondary: "#5f6368",
+  textTertiary: "#73767e",
   success: "#34c759",
   warning: "#fec149",
   error: "#ff3b30",

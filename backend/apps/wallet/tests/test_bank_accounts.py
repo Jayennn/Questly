@@ -9,22 +9,27 @@ The rules these tests hold:
   for a string comparison would be the platform asserting a check it never ran.
 - Deleting an account does not touch a payout that used it: the withdrawal copied
   the destination when it was created.
+- Exactly one account per user is the default, and the database — not only the
+  service — holds that invariant. The default is a pre-selection for the
+  withdrawal screen; it never moves money on its own.
 """
 
 import json
 from typing import Any, cast
 from unittest.mock import patch
 
+from django.db import IntegrityError
 from django.http import HttpResponse
 from rest_framework.test import APIClient
 
 from apps.users.enums import VerificationStatus
-from apps.wallet.enums import NameCheckedBy
+from apps.wallet.enums import SUPPORTED_BANKS, NameCheckedBy
 from apps.wallet.models import BankAccount
 from apps.wallet.selectors import get_user_bank_accounts
 from apps.wallet.services import (
     add_bank_account,
     delete_bank_account,
+    set_default_bank_account,
     xendit,
 )
 from apps.wallet.services import withdrawals as withdrawal_service
@@ -160,6 +165,28 @@ class AddTests(ThrottleIsolatedTestCase):
 
         self.assertEqual(BankAccount.objects.count(), 2)
 
+    def test_the_first_account_is_the_default(self) -> None:
+        account = add_bank_account(self.user, ACCOUNT)
+
+        self.assertTrue(account.is_default)
+
+    def test_a_second_account_is_not_the_default(self) -> None:
+        """A second save must not silently take over the destination."""
+        add_bank_account(self.user, ACCOUNT)
+        second = add_bank_account(self.user, {**ACCOUNT, "bank_code": "BNI"})
+
+        self.assertFalse(second.is_default)
+        self.assertTrue(BankAccount.objects.get(bank_code="BCA").is_default)
+
+    def test_each_user_gets_their_own_default(self) -> None:
+        other = make_user()
+
+        mine = add_bank_account(self.user, ACCOUNT)
+        theirs = add_bank_account(other, ACCOUNT)
+
+        self.assertTrue(mine.is_default)
+        self.assertTrue(theirs.is_default)
+
     def test_two_users_can_save_the_same_destination(self) -> None:
         other = make_user()
 
@@ -167,6 +194,73 @@ class AddTests(ThrottleIsolatedTestCase):
         add_bank_account(other, ACCOUNT)
 
         self.assertEqual(BankAccount.objects.count(), 2)
+
+
+class DefaultTests(ThrottleIsolatedTestCase):
+    def setUp(self) -> None:
+        self.user = make_user()
+
+    def test_naming_a_default_unsets_the_previous_one(self) -> None:
+        first = add_bank_account(self.user, ACCOUNT)
+        second = add_bank_account(self.user, {**ACCOUNT, "bank_code": "BNI"})
+
+        set_default_bank_account(self.user, second.id)
+
+        self.assertEqual(
+            list(
+                BankAccount.objects.filter(user=self.user, is_default=True).values_list(
+                    "id", flat=True
+                )
+            ),
+            [second.id],
+        )
+        first.refresh_from_db()
+        self.assertFalse(first.is_default)
+
+    def test_naming_the_current_default_is_idempotent(self) -> None:
+        account = add_bank_account(self.user, ACCOUNT)
+
+        set_default_bank_account(self.user, account.id)
+
+        self.assertTrue(BankAccount.objects.get(pk=account.id).is_default)
+
+    def test_someone_elses_account_is_not_found(self) -> None:
+        other = make_user()
+        account = add_bank_account(other, ACCOUNT)
+
+        with self.assertRaises(ServiceError) as caught:
+            set_default_bank_account(self.user, account.id)
+
+        self.assertEqual(caught.exception.status_code, 404)
+        self.assertEqual(caught.exception.code, ErrorCode.BANK_ACCOUNT_NOT_FOUND)
+        account.refresh_from_db()
+        self.assertTrue(account.is_default)
+
+    def test_the_database_refuses_a_second_default(self) -> None:
+        """The invariant is a constraint, not a convention the service keeps.
+
+        Written directly, bypassing the service, so this fails if the partial
+        unique index is ever dropped.
+        """
+        add_bank_account(self.user, ACCOUNT)
+        second = add_bank_account(self.user, {**ACCOUNT, "bank_code": "BNI"})
+
+        with self.assertRaises(IntegrityError):
+            BankAccount.objects.filter(pk=second.pk).update(is_default=True)
+
+    def test_deleting_the_default_leaves_no_default(self) -> None:
+        """No promotion: the service must not name a destination nobody picked."""
+        add_bank_account(self.user, ACCOUNT)
+        second = add_bank_account(self.user, {**ACCOUNT, "bank_code": "BNI"})
+        default = BankAccount.objects.get(user=self.user, is_default=True)
+
+        delete_bank_account(self.user, default.id)
+
+        self.assertFalse(
+            BankAccount.objects.filter(user=self.user, is_default=True).exists()
+        )
+        # The remaining account is still saved; it simply is not the default.
+        self.assertTrue(BankAccount.objects.filter(pk=second.pk).exists())
 
 
 class ListTests(ThrottleIsolatedTestCase):
@@ -275,8 +369,11 @@ class EndpointTests(ThrottleIsolatedTestCase):
         self.assertEqual(response.status_code, 201)
         data = json.loads(response.content)["data"]
         self.assertEqual(data["bank_code"], "BCA")
+        self.assertEqual(data["bank_short_name"], "Bank BCA")
+        self.assertEqual(data["bank_full_name"], "PT Bank Central Asia Tbk")
         self.assertEqual(data["account_number"], "******7890")
         self.assertEqual(data["name_checked_by"], "identity")
+        self.assertTrue(data["is_default"])
         self.assertNotIn("1234567890", response.content.decode())
 
     def test_a_mismatched_name_answers_403(self) -> None:
@@ -334,6 +431,76 @@ class EndpointTests(ThrottleIsolatedTestCase):
             json.loads(response.content)["error"]["code"],
             ErrorCode.BANK_ACCOUNT_NOT_FOUND,
         )
+
+    def test_naming_a_default_moves_it(self) -> None:
+        first = json.loads(self.post(ACCOUNT).content)["data"]
+        second = json.loads(self.post({**ACCOUNT, "bank_code": "BNI"}).content)["data"]
+
+        response = cast(
+            HttpResponse,
+            self.api.patch(f"/api/v1/wallet/bank-accounts/{second['id']}/default/"),
+        )
+
+        self.assertEqual(response.status_code, 200)
+        self.assertTrue(json.loads(response.content)["data"]["is_default"])
+
+        rows = json.loads(
+            cast(HttpResponse, self.api.get("/api/v1/wallet/bank-accounts/")).content
+        )["data"]["results"]
+        defaults = [row["id"] for row in rows if row["is_default"]]
+        self.assertEqual(defaults, [second["id"]])
+        self.assertNotEqual(first["id"], second["id"])
+
+    def test_clearing_the_default_keeps_the_account(self) -> None:
+        account = json.loads(self.post(ACCOUNT).content)["data"]
+
+        response = cast(
+            HttpResponse,
+            self.api.patch(
+                f"/api/v1/wallet/bank-accounts/{account['id']}/default/",
+                {"is_default": False},
+                format="json",
+            ),
+        )
+
+        self.assertEqual(response.status_code, 200)
+        self.assertFalse(json.loads(response.content)["data"]["is_default"])
+        self.assertTrue(BankAccount.objects.filter(pk=account["id"]).exists())
+
+    def test_naming_someone_elses_account_answers_404(self) -> None:
+        theirs = make_bank_account(make_user())
+
+        response = cast(
+            HttpResponse,
+            self.api.patch(f"/api/v1/wallet/bank-accounts/{theirs.id}/default/"),
+        )
+
+        self.assertEqual(response.status_code, 404)
+        self.assertEqual(
+            json.loads(response.content)["error"]["code"],
+            ErrorCode.BANK_ACCOUNT_NOT_FOUND,
+        )
+        theirs.refresh_from_db()
+        self.assertFalse(theirs.is_default)
+
+    def test_naming_a_default_requires_authentication(self) -> None:
+        created = json.loads(self.post(ACCOUNT).content)["data"]
+        self.api.force_authenticate(None)
+
+        response = cast(
+            HttpResponse,
+            self.api.patch(f"/api/v1/wallet/bank-accounts/{created['id']}/default/"),
+        )
+
+        self.assertEqual(response.status_code, 401)
+
+    def test_the_bank_directory_is_the_supported_set(self) -> None:
+        response = cast(HttpResponse, self.api.get("/api/v1/wallet/banks/"))
+
+        self.assertEqual(response.status_code, 200)
+        rows = json.loads(response.content)["data"]["results"]
+        self.assertEqual({row["bank_code"] for row in rows}, set(SUPPORTED_BANKS))
+        self.assertEqual(set(rows[0]), {"bank_code", "short_name", "full_name"})
 
     def test_an_unknown_id_answers_404(self) -> None:
         response = cast(

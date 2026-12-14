@@ -11,6 +11,9 @@ urlpatterns = [
     # Profile endpoints
     path("users/", views.index, name="user-list"),
     path("users/me/", views.me, name="profile-me"),
+    # The profile photo is its own resource: a multipart upload and a delete,
+    # neither of which belongs in the JSON profile body.
+    path("users/me/avatar/", views.avatar, name="profile-avatar"),
     path(
         "users/me/verification/",
         views.my_verification,

@@ -22,9 +22,14 @@ const MESSAGES: Record<string, string> = {
   REFRESH_TOKEN_WRONG_USER: "Sesi kamu sudah berakhir. Silakan masuk lagi.",
   ACCOUNT_SUSPENDED: "Akun kamu sedang ditangguhkan. Hubungi dukungan.",
   ACCOUNT_BANNED: "Akun kamu diblokir permanen.",
+  ACCOUNT_DEACTIVATED: "Akun ini sudah dinonaktifkan.",
+  ACCOUNT_HAS_ACTIVE_QUESTS:
+    "Masih ada misi yang berjalan. Selesaikan atau batalkan dulu sebelum menutup akun.",
+  ACCOUNT_HAS_PENDING_WITHDRAWAL:
+    "Masih ada penarikan yang sedang diproses. Tunggu sampai selesai.",
 
   // Profile
-  PHONE_ALREADY_REGISTERED: "Nomor telepon ini sudah terdaftar.",
+  USERNAME_TAKEN: "Nama pengguna ini sudah dipakai. Coba yang lain.",
   PROFILE_NOT_PUBLIC: "Profil ini tidak tersedia.",
 
   // Identity
@@ -34,9 +39,9 @@ const MESSAGES: Record<string, string> = {
     "Akun kamu terverifikasi, tapi tidak ada identitas tersimpan untuk dicocokkan.",
   VERIFICATION_ALREADY_PENDING: "Pengajuan verifikasi kamu masih menunggu tinjauan.",
   ACCOUNT_ALREADY_VERIFIED: "Akun kamu sudah terverifikasi.",
-  DOCUMENT_TOO_LARGE: "Berkas terlalu besar. Maksimal 5 MB.",
+  DOCUMENT_TOO_LARGE: "Berkas terlalu besar. Unggah gambar yang lebih kecil.",
   DOCUMENT_TOO_SMALL:
-    "Foto terlalu kecil. Minimal 640×480 supaya nomor identitas terbaca.",
+    "Gambar terlalu kecil. Unggah foto dengan resolusi lebih tinggi.",
   DOCUMENT_FORMAT_UNSUPPORTED: "Format harus JPEG, PNG, atau WebP.",
   DOCUMENT_UNREADABLE: "Berkas tidak bisa dibaca sebagai gambar.",
   DOCUMENT_UNPROCESSABLE: "Gambar terlalu besar untuk diproses.",
@@ -61,6 +66,8 @@ const MESSAGES: Record<string, string> = {
     "Misi ini sudah tidak menunggu konfirmasi. Muat ulang untuk melihat status terbarunya.",
   QUEST_LEVEL_REQUIREMENT_NOT_MET: "Level kamu belum cukup untuk misi ini.",
   QUEST_NOT_AWAITING_START: "Misi ini belum bisa dimulai.",
+  START_WINDOW_CLOSED:
+    "Batas waktu untuk memulai misi ini sudah lewat. Misi akan dibuka kembali untuk pelaksana lain.",
   EVIDENCE_INVALID: "Berkas bukti tidak valid.",
   EVIDENCE_NOT_FOUND: "Foto bukti itu tidak ditemukan.",
   EVIDENCE_FORBIDDEN: "Kamu bukan peserta misi ini.",

@@ -4,8 +4,11 @@ import * as SplashScreen from "expo-splash-screen";
 import { useEffect } from "react";
 
 import { AnimatedSplashOverlay } from "@/components/animated-icon";
+import { GluestackUIProvider } from "@/components/ui/gluestack-ui-provider";
 import { ApiError } from "@/lib/api";
 import { SessionProvider, useSession } from "@/lib/session-provider";
+
+import "@/global.css";
 
 SplashScreen.preventAutoHideAsync();
 
@@ -41,52 +44,84 @@ const queryClient = new QueryClient({
 const PUBLIC_ROUTES: Record<string, true> = {
   welcome: true,
   login: true,
+  register: true,
 };
 
 export default function RootLayout() {
   return (
-    <QueryClientProvider client={queryClient}>
-      <SessionProvider>
-        <AnimatedSplashOverlay />
-        <AuthGate />
-        <Stack screenOptions={{ headerShown: false }}>
-          <Stack.Screen name="(tabs)" />
-          <Stack.Screen name="welcome" />
-          <Stack.Screen name="login" />
-          <Stack.Screen name="top-up" />
-          <Stack.Screen name="withdraw" />
-          <Stack.Screen name="verification" />
-          {/*
-            The wallet statement. A pushed screen rather than a tab: the tab bar
-            is the quest board, and money that moved is reached from the profile's
-            Transaction History row.
-          */}
-          <Stack.Screen name="statement" />
-          {/*
-            The inbox. A pushed screen rather than a tab: the bell in each
-            header is the entry point, and a notification is read once and
-            acted on, not lived in.
-          */}
-          <Stack.Screen name="notifications" />
-          {/*
-            Publishing, and the full-screen map for one quest. Both are pushed
-            screens rather than tabs: a form and a map are things you finish,
-            not places you return to.
-          */}
-          <Stack.Screen name="publish" />
-          <Stack.Screen name="quest/[id]/route" />
-          {/*
-            The quest sheet is a transparent modal: the screen that opened it
-            stays visible behind the scrim, which is what makes it read as a
-            drawer over the map rather than a page of its own.
-          */}
-          <Stack.Screen
-            name="quest/[id]"
-            options={{ presentation: "transparentModal", animation: "fade" }}
-          />
-        </Stack>
-      </SessionProvider>
-    </QueryClientProvider>
+    /*
+      `light`, not `system`. The app was drawn on white: every screen's surface,
+      card and icon colour is the light palette, and the dark tokens exist in
+      `global.css` but nothing was designed against them. Following the phone's
+      scheme would render a dark surface under light-palette icon colours — the
+      notification bell disappearing into its own button, for one.
+
+      Wiring dark properly is a design task, not a migration one: it means a
+      theme-aware colour for every `Ionicons` prop, which is 40-odd call sites.
+      Until then this states the app's actual appearance instead of leaving it to
+      the device.
+    */
+    <GluestackUIProvider mode="light">
+      <QueryClientProvider client={queryClient}>
+        <SessionProvider>
+          <AnimatedSplashOverlay />
+          <AuthGate />
+          <Stack screenOptions={{ headerShown: false }}>
+            <Stack.Screen name="(tabs)" />
+            <Stack.Screen name="welcome" />
+            <Stack.Screen name="login" />
+            <Stack.Screen name="register" />
+            <Stack.Screen name="top-up" />
+            <Stack.Screen name="withdraw" />
+            <Stack.Screen name="verification" />
+            {/*
+              The saved payout destinations: the list, the explanation before the
+              form, the form, and one account's detail. Four routes rather than
+              modals, because adding an account is a task with steps and a detail
+              is a page a user returns to from the list.
+            */}
+            <Stack.Screen name="bank-accounts/index" />
+            <Stack.Screen name="bank-accounts/intro" />
+            <Stack.Screen name="bank-accounts/new" />
+            <Stack.Screen name="bank-accounts/[id]" />
+            {/*
+              The wallet statement. A pushed screen rather than a tab: the tab bar
+              is the quest board, and money that moved is reached from the profile's
+              Transaction History row.
+            */}
+            <Stack.Screen name="statement" />
+            {/*
+              The caller's own profile, reached from the Profile tab's My Profile
+              row. A pushed screen rather than a tab: it is where an account is
+              edited and closed, which is a task, not a place to live.
+            */}
+            <Stack.Screen name="my-profile" />
+            {/*
+              The inbox. A pushed screen rather than a tab: the bell in each
+              header is the entry point, and a notification is read once and
+              acted on, not lived in.
+            */}
+            <Stack.Screen name="notifications" />
+            {/*
+              Publishing, and the full-screen map for one quest. Both are pushed
+              screens rather than tabs: a form and a map are things you finish,
+              not places you return to.
+            */}
+            <Stack.Screen name="publish" />
+            <Stack.Screen name="quest/[id]/route" />
+            {/*
+              The quest sheet is a transparent modal: the screen that opened it
+              stays visible behind the scrim, which is what makes it read as a
+              drawer over the map rather than a page of its own.
+            */}
+            <Stack.Screen
+              name="quest/[id]"
+              options={{ presentation: "transparentModal", animation: "fade" }}
+            />
+          </Stack>
+        </SessionProvider>
+      </QueryClientProvider>
+    </GluestackUIProvider>
   );
 }
 

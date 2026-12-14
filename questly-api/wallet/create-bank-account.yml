@@ -70,8 +70,10 @@ docs: |-
   `wallet/Save Bank Account Again`. The same number at two banks is two accounts,
   because an account number is only unique within a bank.
 
-  There is no default account and no way to mark one: the user picks per
-  withdrawal. A silent default is how money reaches the wrong place.
+  **The first account saved becomes the default**; later ones start unmarked.
+  `wallet/Set Default Bank Account` moves the flag, and the withdrawal screen
+  starts from it — but a payout still names `bank_account_id`, so the default
+  only decides where the form starts, never where money goes unseen.
 
   Errors: 400 a bad bank, number or name; 401; 403 unverified, or the name does
   not match; 409 already saved; 429 too many.

@@ -1,20 +1,30 @@
 import { AmountPanel, MAX_AMOUNT, MIN_AMOUNT } from "@/components/top-up/amount-panel";
 import { PaymentView } from "@/components/top-up/payment-view";
-import { styles } from "@/components/top-up/styles";
+import {
+  backButtonClass,
+  bottomSectionClass,
+  contentContainerClass,
+  errorClass,
+  headerClass,
+} from "@/components/top-up/styles";
+import { Button } from "@/components/ui/button";
+import { HStack } from "@/components/ui/hstack";
+import { Pressable } from "@/components/ui/pressable";
+import { Text } from "@/components/ui/text";
+import { VStack } from "@/components/ui/vstack";
+import { Heading } from "@/components/ui/heading";
+import { colors } from "@/constants/theme";
 import { describeError } from "@/lib/api";
+import { Ionicons } from "@expo/vector-icons";
 import { useCreateTopUp, useSimulateTopUp, useTopUpStatus } from "@/lib/queries";
 import type { TopUp } from "@/lib/types";
-import { LinearGradient } from "expo-linear-gradient";
 import { router } from "expo-router";
 import { useState } from "react";
 import {
   ActivityIndicator,
   KeyboardAvoidingView,
   Platform,
-  Pressable,
   ScrollView,
-  Text,
-  View,
 } from "react-native";
 import { SafeAreaView } from "react-native-safe-area-context";
 
@@ -73,7 +83,7 @@ export default function TopUpScreen() {
 
   if (topUp) {
     return (
-      <SafeAreaView style={styles.safeArea} edges={["top", "bottom"]}>
+      <SafeAreaView className="flex-1 bg-background" edges={["top", "bottom"]}>
         <PaymentView
           topUp={topUp}
           simulating={simulate.isPending}
@@ -87,59 +97,52 @@ export default function TopUpScreen() {
   }
 
   return (
-    <SafeAreaView style={styles.safeArea} edges={["top", "bottom"]}>
+    <SafeAreaView className="flex-1 bg-background" edges={["top", "bottom"]}>
       <KeyboardAvoidingView
         behavior={Platform.OS === "ios" ? "padding" : "height"}
-        style={styles.keyboardView}
+        className="flex-1"
       >
         <ScrollView
-          style={styles.container}
-          contentContainerStyle={styles.contentContainer}
+          className="flex-1"
+          contentContainerClassName={contentContainerClass}
           showsVerticalScrollIndicator={false}
           keyboardShouldPersistTaps="handled"
         >
-          <View style={styles.header}>
+          <HStack className={headerClass}>
             <Pressable
-              style={styles.backButton}
+              className={backButtonClass}
               onPress={() => router.back()}
               hitSlop={8}
+              accessibilityRole="button"
+              accessibilityLabel="Go back"
             >
-              <Text style={styles.backArrow}>←</Text>
+              <Ionicons name="arrow-back" size={20} color={colors.textPrimary} />
             </Pressable>
-            <Text style={styles.headerTitle}>Top Up Saldo</Text>
-          </View>
+            <Heading size="md" className="text-foreground">
+              Top Up Saldo
+            </Heading>
+          </HStack>
 
-          <View style={styles.bottomSection}>
+          <VStack className={bottomSectionClass}>
             <AmountPanel amount={numericAmount} onChange={setAmount} />
 
             {createTopUp.isError ? (
-              <Text style={styles.error}>{describeError(createTopUp.error)}</Text>
+              <Text size="sm" className={errorClass}>
+                {describeError(createTopUp.error)}
+              </Text>
             ) : null}
 
-            <Pressable
-              onPress={handlePay}
+            <Button
+              text={createTopUp.isPending ? undefined : "Bayar Sekarang"}
               disabled={!isInRange || createTopUp.isPending}
-              style={({ pressed }) => [
-                styles.wrapper,
-                pressed && { opacity: 0.9 },
-                (!isInRange || createTopUp.isPending) && { opacity: 0.5 },
-              ]}
-            >
-              <LinearGradient
-                colors={["#056DFF", "#3884FF"]}
-                start={{ x: 0, y: 1 }}
-                end={{ x: 0, y: 0 }}
-                style={styles.gradientButton}
-              >
-                <View style={styles.innerShadow} pointerEvents="none" />
-                {createTopUp.isPending ? (
-                  <ActivityIndicator color="#ffffff" />
-                ) : (
-                  <Text style={styles.buttonText}>Bayar Sekarang</Text>
-                )}
-              </LinearGradient>
-            </Pressable>
-          </View>
+              onPress={handlePay}
+              icon={
+                createTopUp.isPending ? (
+                  <ActivityIndicator color="white" />
+                ) : undefined
+              }
+            />
+          </VStack>
         </ScrollView>
       </KeyboardAvoidingView>
     </SafeAreaView>

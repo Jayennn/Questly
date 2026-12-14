@@ -1,8 +1,8 @@
 # Questly — Implementation Status
 
 **File:** `docs/IMPLEMENTATION-STATUS.md`
-**Version:** 1.0
-**Date:** 2 December 2026
+**Version:** 1.6
+**Date:** 14 December 2026
 **Status:** Authoritative. The codebase is the source of truth; this document is its map.
 
 ---
@@ -44,7 +44,7 @@ one. See §1.3 for that decision.
 
 | ID | Contract title | Implemented route | Methods | Status |
 |---|---|---|---|---|
-| E-01 | Register an account | `/api/v1/auth/register/` | `POST` | ✅ Implemented |
+| E-01 | Register an account | `/api/v1/auth/register/` | `POST` | ✅ Implemented (no tokens issued; every field rule is a `400 VALIDATION_ERROR` naming its field, including a case-insensitive duplicate username/email and a phone number not written `+62…`) |
 | E-02 | Log in | `/api/v1/auth/login/` | `POST` | ✅ Implemented |
 | E-03 | Refresh tokens | `/api/v1/auth/refresh/` | `POST` | ✅ Implemented (access only, not rotated) |
 | E-04 | Log out | `/api/v1/auth/logout/` | `POST` | ✅ Implemented (`200` + body, not `204`) |
@@ -111,8 +111,10 @@ one. See §1.3 for that decision.
 | E-65 | Admin: list withdrawals awaiting reconciliation | `/api/v1/admin/withdrawals/` | `GET` | ✅ Implemented |
 | E-66 | Admin: reconcile one withdrawal | `/api/v1/admin/withdrawals/{id}/reconcile/` | `POST` | ✅ Implemented |
 | **E-67** | **Read closed conversations of a quest** | — | — | ⛔ **Post-MVP / Not Implemented** |
+| E-68 | Upload or remove my avatar | `/api/v1/users/me/avatar/` | `POST`, `DELETE` | ✅ Implemented (own private bucket, EXIF stripped) |
+| E-69 | Deactivate my account | `/api/v1/users/me/` | `DELETE` | ✅ Implemented (soft; guarded by running quests and in-flight payouts) |
 
-**Totals: 60 implemented, 7 not implemented.**
+**Totals: 62 implemented, 7 not implemented.**
 
 Deferred set, stated explicitly: `E-21`, `E-32`, `E-33`, `E-39`, `E-40`, `E-46`,
 `E-67`.
@@ -137,8 +139,10 @@ by why they exist.
 | `/api/v1/health/ready/` | `GET` | Readiness probe. `SELECT 1` on the database plus a write-then-read on the shared cache; `503` naming the failing dependency, never the exception. |
 | `/api/v1/quests/{id}/complete/` | `POST` | **Split from E-34.** The Adventurer asserts the work is done; refuses with `409 EVIDENCE_REQUIRED` when the quest carries no active evidence. |
 | `/api/v1/quests/{id}/evidence/{evidence_id}/remove/` | `POST` | Admin removal of one photo. Required `reason` (10–300 chars), object deleted from the bucket, audited as `quest_evidence_removed`. |
-| `/api/v1/wallet/bank-accounts/` | `GET`, `POST` | Saved payout destinations, checked against the verified legal name at save time. |
+| `/api/v1/wallet/bank-accounts/` | `GET`, `POST` | Saved payout destinations, checked against the verified legal name at save time. The first saved account is the default automatically. |
 | `/api/v1/wallet/bank-accounts/{id}/` | `DELETE` | Soft-removal of a saved destination. Withdrawals keep a copy, so deleting never rewrites history. |
+| `/api/v1/wallet/bank-accounts/{id}/default/` | `PATCH` | Moves or clears the default pre-selection; one per user, enforced by a partial unique index. |
+| `/api/v1/wallet/banks/` | `GET` | The conventional-bank catalogue `POST` validates against; no e-wallets or virtual accounts. |
 | `/api/v1/wallet/withdrawals/{id}/` | `GET` | One payout, owner-scoped. |
 | `/api/v1/wallet/top-ups/{id}/simulate/` | `POST` | **Dev/staging only.** Settles a top-up without the gateway. |
 | `/api/v1/wallet/withdrawals/{id}/simulate/` | `POST` | **Dev/staging only.** Settles a payout without the gateway. |
@@ -283,7 +287,6 @@ notification gap is recorded here instead of papered over.
 | **Chat** | E-39, E-40, E-46, E-67; FR-024–026; US 43–46 | Not built | Needs `CONVERSATION`/`MESSAGE`, a polling watermark, and message moderation. The largest remaining product gap. |
 | **Push transport** | FR-036–038 (the delivery half) | Built as a seam, not a provider | `E-47`…`E-51` are implemented and every live transition emits a `NOTIFICATION` row, so the in-app inbox is authoritative. Delivery to a phone is a `PushDispatcher` seam whose shipped implementation (`LocalDispatcher`) makes no network call: there is no Expo credential in this build. A deployment sets `PUSH_DISPATCHER` to its own implementation. |
 | **Periodic location updates** | E-32, E-33; FR-022/023; US 26/35 | Not built | Needs `LOCATION_UPDATE`. Location is a static per-quest point; fuzzy before acceptance, precise after. |
-| **Profile photo upload** | FR-005 ("name, photo, and phone number"); US 10 | Not built | `User` has no photo column; `PATCH /users/me/` accepts `username` and `phone_number`. |
 | **Badges** | FR-033; `BADGE`/`USER_BADGE` | Not built | No catalogue exists. `GET /gamification/me/` returns `badges: []` — the truthful answer rather than a placeholder award. |
 | **Terminal coordinate purge** | NFR Privacy ("precise coordinates deleted after terminal status") | Not built | Coordinates are hidden by the serializer at terminal status but still stored. No purge job exists. |
 | **Gamification nightly reconciliation** | IMPL "Key Technical Decisions" | Not built | `recalculate()` is the function it would call; nothing schedules it. Reads already recompute, so the cached columns self-heal on access. |
@@ -355,18 +358,24 @@ it exists. `manage.py purge_orphan_objects` sweeps both buckets in one run.
 
 | Screen | Route | State |
 |---|---|---|
-| Welcome | `/welcome` | ✅ Built |
-| Login | `/login` | ✅ Built (email + password; "Continue with Google" is a disabled placeholder) |
+| Welcome | `/welcome` | ✅ Built — Log In, and Create Account for a caller with no account |
+| Login | `/login` | ✅ Built (email + password; "Continue with Google" is a disabled placeholder; a link to `/register`) |
+| **Register** | `/register` | ✅ Built — `E-01`. Username, email, phone number and password, all validated on the device against the server's rules; the phone is normalised from `0812…` to `+62…` before it is sent. A successful registration signs in through `POST /auth/login/`, because `E-01` issues no tokens |
 | Home | `/(tabs)/index` | ✅ Built — wallet card, running mission, quest board teaser |
-| **Explore** | `/(tabs)/explore` | ✅ Built — Guild list + **Map** toggle, category chips, on-page search, pin preview card, recenter; notification bell in the header |
+| **Explore** | `/(tabs)/explore` | ✅ Built — Guild list + **Map** toggle, category chips, on-page search, pin preview card, recenter; notification bell in the header. The nearby query and the map share one location source: it waits for the first fix, then re-reads from the real coordinates, and falls back to campus only after a failed attempt (with the reason shown and a Retry) |
 | **Notifications** | `/notifications` | ✅ Built — All/Unread filters, mark-all, unread dot, deep link per type, pull-to-refresh, pagination. Bell with a live unread badge on Home and Explore |
-| **Publish** | `/publish` | ✅ Built — quest form with an interactive **map pin picker** (`LocationPickerMap`), plus "use current location" |
+| **Publish** | `/publish` | ✅ Built — quest form with an interactive **map pin picker** (`LocationPickerMap`), plus "use current location". The picker adopts the first real fix as the pin until the user taps or drags; a failed fix shows the location status pill |
 | History | `/(tabs)/history` | ✅ Built — both scopes (`mine`, `assigned`) |
-| Profile | `/(tabs)/profile` | ✅ Built — trust score, rating average, verification state, navigation |
-| Quest detail sheet | `/quest/[id]` | ✅ Built — apply, evidence, complete, confirm payout, two-way rating, **Location mini-map** |
+| Profile | `/(tabs)/profile` | ✅ Built — trust score, rating average, verification state, navigation, the **My Profile** row, and the uploaded photo when there is one |
+| **My Profile** | `/my-profile` | ✅ Built — avatar upload/remove (`expo-image-picker`, camera on native only), editable Username/Bio/Social Media with per-field validation and a saved banner, masked private rows (legal name from the approved identity, phone, email) behind an eye toggle, identity section from `users/me/verification/`, and **Delete Account** as a warning → password → `DELETE /users/me/` flow |
+| Quest detail sheet | `/quest/[id]` | ✅ Built — apply, **start work (E-31)**, evidence, complete, confirm payout, two-way rating, **Location mini-map**. The footer offers Start work on an `accepted` quest to its assigned Adventurer; before that the only way to reach `in_progress` was the API |
 | **Quest map & route** | `/quest/[id]/route` | ✅ Built — full-screen in-app map, exact pin vs fuzzy ring, OSRM route polyline + distance/ETA, external-maps link as a secondary action |
 | Top-up | `/top-up` | ✅ Built — QRIS |
-| Withdraw | `/withdraw` | ✅ Built — saved destinations, payout status |
+| Withdraw | `/withdraw` | ✅ Built — saved destinations (default pre-selected), payout status |
+| **Withdrawal Bank Account** | `/bank-accounts` | ✅ Built — saved destinations, add (`+`), Verified/Default badges, pull-to-refresh, save confirmation |
+| **Add Bank Account (intro)** | `/bank-accounts/intro` | ✅ Built — the holder-name-must-match notice, Continue / Maybe later |
+| **Add Bank Account (form)** | `/bank-accounts/new` | ✅ Built — read-only legal name from the approved identity, searchable bank picker from `GET /wallet/banks/`, numeric account number with the server's 6–20-digit rule, CTA gated until both are valid; unverified callers are routed to verification |
+| **Bank Account Detail** | `/bank-accounts/[id]` | ✅ Built — full bank name, masked number, holder, Verified status, default switch with an info dialog |
 | Statement | `/statement` | ✅ Built — paginated ledger |
 | Verification | `/verification` | ✅ Built — KTP wizard |
 
@@ -375,10 +384,10 @@ working features):
 
 | Element | Where | What is missing |
 |---|---|---|
-| **"Chat" button** | `components/running-mission-card.tsx:61` fires `onChat` | `app/(tabs)/index.tsx:138` never passes the prop, and there is no chat route, no chat hook, and no chat API. The button does nothing. |
-| **"Continue with Google"** | `app/login.tsx` | `disabled` with an explanatory footer. No OAuth flow exists. |
-| **Quest photo on the sheet** | `components/quest-detail-sheet.tsx` | Renders an `image-outline` placeholder: quests carry no media field. |
-| **Periodic live location** | — | `E-32`/`E-33` live location tracking stays deferred (no `LOCATION_UPDATE` table, no endpoint). The map reads a single foreground fix; it does not stream positions. |
+| **"Chat" affordance** | Removed from `components/running-mission-card.tsx` | There is no chat route, chat hook or chat API, so the card draws no Chat button. It offers **View details** only; a disabled control would still be a promise the app cannot keep. |
+| **"Continue with Google"** | `app/login.tsx` | `disabled`, with a visible "coming soon" line under it. No OAuth flow exists. |
+| **Quest photo on the sheet** | Removed from `components/quest-detail-sheet.tsx` | Quests carry no media field, so the sheet no longer reserves a photo frame. The old `image-outline` placeholder read as a broken image. |
+| **Periodic live location** | — | `E-32`/`E-33` live location tracking stays deferred (no `LOCATION_UPDATE` table, no endpoint). The map reads a single foreground fix per attempt (`useCurrentLocation`); it does not stream positions. A failed fix is a visible state — `denied`, `unavailable`, `insecure_context`, `timeout` — with a Retry, never a silent fallback. |
 | **Guild search** | `app/(tabs)/explore.tsx` | The listing has no free-text parameter, so the search box filters the page already fetched. It says "Search on this page" rather than implying a server-side search. |
 | **Guild radius** | `app/(tabs)/explore.tsx` | Displayed, not adjustable: `radius_km` is fixed at 2 km server-side and any other value is a `400`. |
 
@@ -409,10 +418,11 @@ See [`ERD.md`](ERD.md) §"Implementation alignment" for the table-level markers.
 `quests_quest_evidence`, `wallet_ledger_account`, `wallet_ledger_transaction`,
 `wallet_ledger_entry`, `wallet_escrow_hold`, `wallet_top_up`, `wallet_withdrawal`,
 `wallet_bank_account`, `ratings_rating`, `gamification_xp_transaction`,
-`moderation_report`, `moderation_action`, `audit_audit_log`, `questly_cache`.
+`moderation_report`, `moderation_action`, `audit_audit_log`, `questly_cache`,
+`notifications_notification`, `notifications_push_device`.
 
 **Declared in the ERD but not built:** `CONVERSATION`, `MESSAGE`,
-`NOTIFICATION`, `LOCATION_UPDATE`, `BADGE`, `USER_BADGE`.
+`LOCATION_UPDATE`, `BADGE`, `USER_BADGE`, `USER_GAMIFICATION`.
 
 **Schema deviations from the ERD:**
 
@@ -422,6 +432,7 @@ See [`ERD.md`](ERD.md) §"Implementation alignment" for the table-level markers.
 | `WITHDRAWAL.status` (`unsettled`/`settled`/`late_settled`/`reconciling`) | `processing`/`succeeded`/`failed`/`reversed` |
 | `WITHDRAWAL.reconciliation_state` | `reconciled_at` + `reconciled_by` + `reconciliation_reference` + `reconciliation_note` |
 | `QUEST_LOCATION` as a separate table | `QUEST.latitude`/`longitude` + serializer-side fuzziness |
+| `USER_GAMIFICATION` aggregate row | Level, `experience` and `trust_score` are columns on `USER`; XP history is `gamification_xp_transaction` |
 | PostGIS geometry | Plain `Decimal` columns with a computed distance filter |
 
 ---
@@ -438,7 +449,7 @@ See [`ERD.md`](ERD.md) §"Implementation alignment" for the table-level markers.
 | Deploy checks | `uv run python manage.py check --deploy` (production env) | 0 warnings, 0 errors |
 | Migrations | `uv run python manage.py makemigrations --check --dry-run` | no changes |
 | Bruno collection | `bunx @usebruno/cli run -r --env questly` | 95 requests, 320 tests, all pass |
-| Mobile | `bun run test` / `bunx tsc --noEmit` / `bunx expo lint` | 82 tests pass, clean, clean |
+| Mobile | `bun run test` / `bunx tsc --noEmit` / `bunx expo lint` | 195 tests pass, clean, clean |
 | Admin | `bun run lint` / `bun run build` | clean, builds |
 
 ---
@@ -447,5 +458,11 @@ See [`ERD.md`](ERD.md) §"Implementation alignment" for the table-level markers.
 
 | Version | Date | Change |
 |---|---|---|
+| 1.7 | 14 Dec 2026 | **E-01's stated rules are enforced.** The serializer previously took whatever the model column accepted, so a local `0812…` phone number was stored as typed, `Case@x.com` and `case@x.com` were two accounts, and `12345678` was an acceptable password. Now: `email` is lowercased and unique ignoring case, `phone_number` must already be `+62…`, `password` needs 8+ characters with a letter and a digit and at most 72 **bytes**, and `password` is no longer whitespace-trimmed on `E-01` or `E-02` (DRF's default trimmed it, storing a credential nobody typed). The mobile `/register` screen mirrors every rule, reports the server's per-field refusals, refuses a double submit, and distinguishes "account created but sign-in failed" from a registration failure. |
+| 1.6 | 14 Dec 2026 | **Sign-up in the app.** `mobile/` gains `/register` (`E-01`): username, email, phone number and password, validated on the device against the server's rules, with the phone normalised from `0812…` to `+62…` before it is sent. A successful registration signs in through `E-02`, because `E-01` issues no tokens. `app/login.tsx` no longer claims accounts are created by an administrator. Backend: a registration reusing a display name, in any case, answered `500 IntegrityError` — `username` is not a unique column, and `user_username_ci_unique` is invisible to DRF's field validators — so `RegisterSerializer` now checks it and answers `400 VALIDATION_ERROR` with `details.username`, and `register_user` maps a racing duplicate to the same refusal instead of a 500. |
+| 1.5 | 14 Dec 2026 | **My Profile.** `USER` gains `avatar_key`, `bio` (160) and `social_media` (100), and `username` becomes unique case-insensitively (partial-free `Lower("username")` constraint; all existing rows were already unique). `E-11` now returns `full_name` (derived from the approved submission) and a signed `photo_url`; `E-12` accepts only `username`/`bio`/`social_media` and refuses phone/email/legal name/photo as read-only; `E-13` carries avatar, bio and social. New `E-68` (avatar, `questly-avatar` bucket, EXIF stripped, 5 MB / 96×96) and `E-69` (`DELETE /users/me/` → `deactivated`, password-confirmed, refused while quests run or a payout is in flight). Mobile: the `/my-profile` screen, the Profile row that opens it, `lib/mask.ts` for the private rows. `SID`, investor profile and FTIN were evaluated and rejected: they are securities-account fields. |
+| 1.4 | 14 Dec 2026 | Three client-surface fixes, no endpoint or status transition changed. (1) The quest sheet offers **Start work** (`E-31`) to the assigned Adventurer on an `accepted` quest and shows `START_WINDOW_CLOSED`; `start/` already existed but the client could not reach `in_progress`, so it could never show the evidence section. (2) Home's running-mission card now requires the deadline to be in the future, not just `accepted`/`in_progress`, so a quest past `expires_at` before the sweep runs is no longer advertised as live. (3) `AWS_S3_PUBLIC_ENDPOINT_URL` lets presigned reads be signed for the host a reader uses — on a device that is not the loopback the API writes through, so completion photos rendered as blank tiles. |
+| 1.3 | 14 Dec 2026 | Withdrawal Bank Account management: `BANK_ACCOUNT.is_default` (partial unique index, first account auto-default), `PATCH /wallet/bank-accounts/{id}/default/`, `GET /wallet/banks/`, and the four mobile screens under `/bank-accounts`. The withdrawal screen starts from the default. |
+| 1.2 | 11 Dec 2026 | Client surface cleanup: the running-mission card no longer draws a dead Chat button, the quest sheet no longer reserves a photo frame for a field the API does not have, Google sign-in is disabled and labelled as coming soon, and every mobile screen's loading/empty/error presentation — including the location-failure notice in the Guild list — was normalized. No endpoint, model or status transition changed. |
 | 1.1 | 2 Dec 2026 | In-app notifications (`E-47`…`E-51`) implemented: `NOTIFICATION` and `PUSH_DEVICE`, a cursor listing with `after_seq`, owner-scoped read/read-all, device registration and removal, and an emitter at each live transition (15 of the contract's 17 types). Endpoint totals move from 55/12 to 60/7. Push delivery is a `PUSH_DISPATCHER` seam whose shipped implementation makes no network call. §1.6 records the subsystem, its transaction rules, and the one emitter the contract does not name. |
 | 1.0 | 2 Dec 2026 | First version. Created to reconcile `SPECIFICATION.md` v2.11, `API-CONTRACT.md` v1.11, `IMPLEMENTATION.md` and `ERD.md` with the built system. Records 55 implemented / 12 deferred endpoints, the `/api/v1/` decision, the evidence and withdrawal shape evolutions, the 5-year KTP retention policy, and the client surface gaps. |

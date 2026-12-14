@@ -9,7 +9,14 @@ import MapView, {
   type Region,
 } from "react-native-maps";
 
-import { isValidCoordinate } from "@/lib/map";
+import {
+  CAMERA_START,
+  cameraAfterPan,
+  cameraGate,
+  cameraKey as regionKey,
+  isValidCoordinate,
+  type CameraGate,
+} from "@/lib/map";
 
 import { AREA_COLOR, MARKER_COLOR, type QuestMapProps } from "./types";
 
@@ -26,9 +33,15 @@ import { AREA_COLOR, MARKER_COLOR, type QuestMapProps } from "./types";
  * each pan would be snapped back mid-gesture; here the camera moves only when
  * the parent asks it to, and a user's own pan is reported back instead of
  * overwritten.
+ *
+ * When it moves is `cameraGate` in `src/lib/map.ts` — the same function the web
+ * renderer uses. `initialRegion` is only the first frame; a fix that arrives
+ * after mount is applied by the effect, and a recenter to the coordinates the
+ * map already shows is applied because the parent bumped `cameraToken`.
  */
 export function QuestMap({
   region,
+  cameraToken = 0,
   markers = [],
   circles = [],
   polyline,
@@ -47,14 +60,18 @@ export function QuestMap({
 
   // Only the values matter: the parent rebuilds the object on every render, and
   // animating to an identical camera on each one would make the map twitch.
-  const cameraKey = [
-    region.latitude.toFixed(5),
-    region.longitude.toFixed(5),
-    region.latitudeDelta.toFixed(5),
-    region.longitudeDelta.toFixed(5),
-  ].join(":");
+  const cameraKey = regionKey(region);
+
+  // Written by the gesture callback and the camera effect, never during render.
+  const gate = useRef<CameraGate>(CAMERA_START);
 
   useEffect(() => {
+    const decision = cameraGate(gate.current, cameraToken, cameraKey);
+    if (!decision.apply) {
+      return;
+    }
+    gate.current = decision.next;
+
     const target = cameraKey.split(":").map(Number);
     mapRef.current?.animateToRegion(
       {
@@ -65,8 +82,9 @@ export function QuestMap({
       },
       320,
     );
-    // `cameraKey` is the whole camera; the object is not a dependency on purpose.
-  }, [cameraKey]);
+    // `cameraKey` is the whole camera and `cameraToken` the explicit command;
+    // the region object is not a dependency on purpose.
+  }, [cameraKey, cameraToken]);
 
   const routeCoordinates = useMemo(
     () =>
@@ -91,6 +109,15 @@ export function QuestMap({
       pitchEnabled={false}
       scrollEnabled={interactive}
       zoomEnabled={interactive}
+      // `onPanDrag` is the gesture, not a camera move: it is what tells the gate
+      // the user has taken the map, so a later region change must not yank it.
+      onPanDrag={
+        interactive
+          ? () => {
+              gate.current = cameraAfterPan(gate.current);
+            }
+          : undefined
+      }
       onPress={
         interactive && onPress
           ? (event) => {
@@ -99,17 +126,22 @@ export function QuestMap({
             }
           : undefined
       }
-      onRegionChangeComplete={
-        onRegionChange
-          ? (next: Region) =>
-              onRegionChange({
-                latitude: next.latitude,
-                longitude: next.longitude,
-                latitudeDelta: next.latitudeDelta,
-                longitudeDelta: next.longitudeDelta,
-              })
-          : undefined
-      }
+      onRegionChangeComplete={(next: Region, details?: { isGesture?: boolean }) => {
+        // `isGesture` is Google Maps only, so it is read as a tri-state:
+        // `true` is the user, `false` is our own `animateToRegion`, and
+        // `undefined` (Apple Maps) says nothing — `onPanDrag` already covered
+        // that case. Guessing from the region's values instead would misfire on
+        // the first layout and set follow=false for no reason.
+        if (details?.isGesture === true) {
+          gate.current = cameraAfterPan(gate.current);
+        }
+        onRegionChange?.({
+          latitude: next.latitude,
+          longitude: next.longitude,
+          latitudeDelta: next.latitudeDelta,
+          longitudeDelta: next.longitudeDelta,
+        });
+      }}
     >
       {circles.map((circle) => (
         <Circle

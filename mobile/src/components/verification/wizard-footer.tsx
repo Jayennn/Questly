@@ -1,7 +1,22 @@
+import { Button } from "@/components/ui/button";
+import { HStack } from "@/components/ui/hstack";
+import { Pressable } from "@/components/ui/pressable";
+import { Text } from "@/components/ui/text";
+import { VStack } from "@/components/ui/vstack";
+import { colors } from "@/constants/theme";
 import { Ionicons } from "@expo/vector-icons";
-import { ActivityIndicator, Pressable, Text, View } from "react-native";
+import { ActivityIndicator } from "react-native";
 
-import { BLUE, styles } from "./styles";
+import {
+  chipClass,
+  chipLabelClass,
+  errorClass,
+  footerClass,
+  footerHintClass,
+  secondaryClass,
+  secondaryLabelClass,
+  tipsClass,
+} from "./styles";
 
 /**
  * The action bar under the wizard.
@@ -41,66 +56,83 @@ export function WizardFooter({
   onSubmit: () => void;
 }) {
   return (
-    <View style={[styles.footer, { paddingBottom: Math.max(bottomInset, 20) }]}>
+    <VStack
+      className={footerClass}
+      style={{ paddingBottom: Math.max(bottomInset, 20) }}
+    >
       {!started ? (
         <>
-          <Text style={styles.footerHint}>
+          <Text size="xs" className={footerHintClass}>
             Have your e-KTP ready before you start.
           </Text>
 
-          <Pressable
-            style={styles.primary}
+          <Button
+            text="Mulai verifikasi"
             onPress={onStart}
             accessibilityRole="button"
             accessibilityLabel="Mulai verifikasi"
-          >
-            <Text style={styles.primaryLabel}>Mulai verifikasi</Text>
-          </Pressable>
+          />
         </>
       ) : step === 1 ? (
         <>
-          <View style={styles.tips}>
+          <HStack className={tipsClass}>
             {["No glare", "Not expired", "Not a photocopy"].map((tip) => (
-              <View key={tip} style={styles.chip}>
-                <Ionicons name="checkmark-circle" size={12} color="#5ad18b" />
-                <Text style={styles.chipLabel}>{tip}</Text>
-              </View>
+              <HStack key={tip} className={chipClass}>
+                <Ionicons
+                  name="checkmark-circle"
+                  size={12}
+                  color={colors.success}
+                />
+                <Text size="xs" className={chipLabelClass}>
+                  {tip}
+                </Text>
+              </HStack>
             ))}
-          </View>
+          </HStack>
 
           {hasDocument ? (
             <>
-              <Pressable
-                style={styles.primary}
+              <Button
+                text="Lanjutkan"
                 onPress={onContinue}
                 accessibilityRole="button"
                 accessibilityLabel="Continue to details"
-              >
-                <Text style={styles.primaryLabel}>Lanjutkan</Text>
-                <Ionicons name="arrow-forward" size={16} color="#ffffff" />
-              </Pressable>
+                rightIcon={
+                  <Ionicons
+                    name="arrow-forward"
+                    size={16}
+                    color={colors.background}
+                  />
+                }
+              />
 
               <Pressable
-                style={styles.secondary}
+                className={secondaryClass}
                 onPress={onCapture}
                 accessibilityRole="button"
                 accessibilityLabel="Ambil ulang foto"
               >
-                <Ionicons name="camera-outline" size={16} color={BLUE} />
-                <Text style={styles.secondaryLabel}>Ambil ulang foto</Text>
+                <Ionicons
+                  name="camera-outline"
+                  size={16}
+                  color={colors.primary}
+                />
+                <Text size="sm" className={secondaryLabelClass}>
+                  Ambil ulang foto
+                </Text>
               </Pressable>
             </>
           ) : (
             <>
-              <Pressable
-                style={styles.primary}
+              <Button
+                text="Ambil foto"
                 onPress={onCapture}
                 accessibilityRole="button"
                 accessibilityLabel="Ambil foto"
-              >
-                <Ionicons name="camera" size={20} color="#ffffff" />
-                <Text style={styles.primaryLabel}>Ambil foto</Text>
-              </Pressable>
+                icon={
+                  <Ionicons name="camera" size={20} color={colors.background} />
+                }
+              />
 
               {/*
                 The gallery stays one tap away: a simulator, a desktop build, or a
@@ -108,46 +140,50 @@ export function WizardFooter({
                 the photograph.
               */}
               <Pressable
-                style={styles.secondary}
+                className={secondaryClass}
                 onPress={onPickFromLibrary}
                 accessibilityRole="button"
                 accessibilityLabel="Pilih dari galeri"
               >
-                <Text style={styles.secondaryLabel}>Pilih dari galeri</Text>
+                <Text size="sm" className={secondaryLabelClass}>
+                  Pilih dari galeri
+                </Text>
               </Pressable>
             </>
           )}
 
-          {cameraError ? <Text style={styles.error}>{cameraError}</Text> : null}
+          {cameraError ? (
+            <Text size="sm" className={errorClass}>
+              {cameraError}
+            </Text>
+          ) : null}
         </>
       ) : (
         <>
-          <Text style={styles.footerHint}>Review takes 1-2 business days.</Text>
+          <Text size="xs" className={footerHintClass}>
+            Review takes 1-2 business days.
+          </Text>
 
-          <Pressable
-            style={[styles.primary, !canSubmit && styles.primaryDisabled]}
+          <Button
+            text={submitting ? undefined : "Kirim untuk ditinjau"}
             disabled={!canSubmit}
             onPress={onSubmit}
             accessibilityRole="button"
             accessibilityLabel="Kirim untuk ditinjau"
-          >
-            {submitting ? (
-              <ActivityIndicator color="#ffffff" />
-            ) : (
-              <Text
-                style={[
-                  styles.primaryLabel,
-                  !canSubmit && styles.primaryLabelDisabled,
-                ]}
-              >
-                Kirim untuk ditinjau
-              </Text>
-            )}
-          </Pressable>
+            icon={
+              submitting ? (
+                <ActivityIndicator color="white" />
+              ) : undefined
+            }
+          />
 
-          {submitError ? <Text style={styles.error}>{submitError}</Text> : null}
+          {submitError ? (
+            <Text size="sm" className={errorClass}>
+              {submitError}
+            </Text>
+          ) : null}
         </>
       )}
-    </View>
+    </VStack>
   );
 }

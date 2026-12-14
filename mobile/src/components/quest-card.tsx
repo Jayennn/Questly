@@ -1,13 +1,17 @@
-import { Fonts } from "@/constants/theme";
+import { Box } from "@/components/ui/box";
+import { HStack } from "@/components/ui/hstack";
+import { Pressable } from "@/components/ui/pressable";
+import { Text } from "@/components/ui/text";
+import { VStack } from "@/components/ui/vstack";
+import { colors } from "@/constants/theme";
 import { Ionicons } from "@expo/vector-icons";
-import { Image } from "expo-image";
-import { Pressable, StyleSheet, Text, View } from "react-native";
+import { StyledImage } from "@/components/ui/interop";
 
 export interface QuestCreator {
   name: string;
   role: string;
   level?: string;
-  avatar?: any;
+  avatar?: string;
 }
 
 export interface QuestItem {
@@ -23,259 +27,135 @@ export interface QuestItem {
 }
 
 export interface QuestCardProps {
-  quest?: QuestItem;
+  quest: QuestItem;
   onPress?: () => void;
+  /** Omitted when there is no menu to open, so no dead ellipsis is drawn. */
   onOptionsPress?: () => void;
 }
 
-const DEFAULT_QUEST: QuestItem = {
-  title: "Angkatin Galon",
-  status: "Active",
-  postedAt: "Posted 2h ago",
-  creator: {
-    name: "Gian Al Haritz Ueldy S.",
-    role: "Quest Giver",
-    level: "Lv.4",
-  },
-  location: "Karang Joang",
-  scheduledTime: "Hari ini, 4:00 PM",
-  applicantsCount: "12 applicants",
-  bounty: "Rp 50.000",
-};
-
-export function QuestCard({
-  quest = DEFAULT_QUEST,
-  onPress,
-  onOptionsPress,
-}: QuestCardProps) {
-  const avatarSource =
-    quest.creator.avatar || require("@/assets/images/avatar.png");
+/**
+ * One quest, as the Guild and Home list it.
+ *
+ * Everything it prints is already formatted by the caller: the distance, the
+ * schedule, the bounty and the applicant count each come from `lib/format` or
+ * from the server's own number, and the card does not re-derive them. That is
+ * why `location` is a string and not coordinates — a card that measured distance
+ * itself would disagree with the map pin beside it.
+ */
+export function QuestCard({ quest, onPress, onOptionsPress }: QuestCardProps) {
+  const avatarSource = quest.creator.avatar ?? require("@/assets/images/avatar.png");
 
   return (
-    <Pressable style={styles.card} onPress={onPress}>
+    <Pressable
+      className="gap-3 rounded-2xl border border-border bg-card p-4"
+      onPress={onPress}
+    >
       {/* Card Header Status */}
-      <View style={styles.cardHeader}>
-        <View style={styles.statusGroup}>
-          <View style={styles.activeBadge}>
-            <View style={styles.activeDot} />
-            <Text style={styles.activeText}>{quest.status || "Active"}</Text>
-          </View>
+      <HStack className="items-center justify-between">
+        <HStack className="shrink items-center gap-2">
+          <HStack className="items-center gap-1.5 rounded-full bg-accent px-2.5 py-1">
+            <Box className="h-1.5 w-1.5 rounded-full bg-primary" />
+            <Text size="xs" bold className="text-accent-foreground">
+              {quest.status || "Active"}
+            </Text>
+          </HStack>
           {quest.postedAt ? (
-            <Text style={styles.postedTime}>{quest.postedAt}</Text>
+            <Text size="xs" className="text-muted-foreground">
+              {quest.postedAt}
+            </Text>
           ) : null}
-        </View>
+        </HStack>
 
-        <Pressable hitSlop={8} onPress={onOptionsPress}>
-          <Ionicons name="ellipsis-horizontal" size={18} color="#8e8e93" />
-        </Pressable>
-      </View>
+        {onOptionsPress ? (
+          <Pressable
+            hitSlop={8}
+            onPress={onOptionsPress}
+            accessibilityRole="button"
+            accessibilityLabel="Quest options"
+          >
+            <Ionicons
+              name="ellipsis-horizontal"
+              size={18}
+              color={colors.textSecondary}
+            />
+          </Pressable>
+        ) : null}
+      </HStack>
 
       {/* Quest Description */}
-      <Text style={styles.questTitle}>{quest.title}</Text>
+      <Text size="lg" bold className="leading-snug text-foreground" numberOfLines={2}>
+        {quest.title}
+      </Text>
 
       {/* Creator Row */}
-      <View style={styles.creatorRow}>
-        <View style={styles.miniAvatarWrapper}>
-          <Image
+      <HStack space="sm" className="items-center">
+        <Box className="h-9 w-9">
+          <StyledImage
             source={avatarSource}
-            style={styles.miniAvatar}
+            className="h-9 w-9 rounded-full border-[1.5px] border-primary"
             contentFit="cover"
           />
           {quest.creator.level ? (
-            <View style={styles.miniLevelBadge}>
-              <Text style={styles.miniLevelText}>{quest.creator.level}</Text>
-            </View>
+            <Box className="absolute -right-0.5 -bottom-0.5 rounded-full border border-primary-variant bg-primary px-1 py-px">
+              <Text className="text-[7.5px] font-bold text-primary-foreground">
+                {quest.creator.level}
+              </Text>
+            </Box>
           ) : null}
-        </View>
+        </Box>
 
-        <View style={styles.creatorMeta}>
-          <Text style={styles.creatorName}>{quest.creator.name}</Text>
-          <Text style={styles.creatorRole}>{quest.creator.role}</Text>
-        </View>
-      </View>
+        <VStack space="xs" className="flex-1">
+          <Text size="xs" bold className="text-foreground" numberOfLines={1}>
+            {quest.creator.name}
+          </Text>
+          <Text size="xs" bold className="text-primary" numberOfLines={1}>
+            {quest.creator.role}
+          </Text>
+        </VStack>
+      </HStack>
 
       {/* Location & Time Info */}
-      <View style={styles.metaRow}>
-        <View style={styles.metaItem}>
-          <Ionicons name="location-sharp" size={14} color="#056DFF" />
-          <Text style={styles.locationText}>{quest.location}</Text>
-        </View>
+      <HStack className="flex-wrap items-center gap-3 pt-0.5">
+        <HStack className="min-w-0 flex-1 items-center gap-1">
+          <Ionicons name="location-sharp" size={14} color={colors.primary} />
+          <Text size="xs" bold className="shrink text-primary" numberOfLines={1}>
+            {quest.location}
+          </Text>
+        </HStack>
 
-        <View style={styles.metaItem}>
-          <Ionicons name="time-outline" size={14} color="#8e8e93" />
-          <Text style={styles.timeText}>{quest.scheduledTime}</Text>
-        </View>
-      </View>
+        <HStack className="shrink-0 items-center gap-1">
+          <Ionicons
+            name="time-outline"
+            size={14}
+            color={colors.textSecondary}
+          />
+          <Text size="xs" className="text-muted-foreground" numberOfLines={1}>
+            {quest.scheduledTime}
+          </Text>
+        </HStack>
+      </HStack>
 
       {/* Card Footer: Applicants & Bounty */}
-      <View style={styles.cardFooter}>
-        <View style={styles.applicantsGroup}>
-          <Ionicons name="people-outline" size={16} color="#8e8e93" />
-          <Text style={styles.applicantsText}>
+      <HStack className="items-center justify-between">
+        <HStack className="min-w-0 shrink items-center gap-1.5">
+          <Ionicons
+            name="people-outline"
+            size={16}
+            color={colors.textSecondary}
+          />
+          <Text size="xs" className="text-muted-foreground" numberOfLines={1}>
             {typeof quest.applicantsCount === "number"
               ? `${quest.applicantsCount} applicants`
               : quest.applicantsCount}
           </Text>
-        </View>
+        </HStack>
 
-        <View style={styles.bountyBadge}>
-          <Text style={styles.bountyText}>{quest.bounty}</Text>
-        </View>
-      </View>
+        <Box className="shrink-0 rounded-full bg-accent px-2.5 py-1">
+          <Text size="xs" bold className="text-accent-foreground">
+            {quest.bounty}
+          </Text>
+        </Box>
+      </HStack>
     </Pressable>
   );
 }
-
-const styles = StyleSheet.create({
-  card: {
-    backgroundColor: "#ffffff",
-    borderRadius: 18,
-    borderWidth: 1,
-    borderColor: "#ededed",
-    padding: 16,
-    gap: 12,
-  },
-  cardHeader: {
-    flexDirection: "row",
-    alignItems: "center",
-    justifyContent: "space-between",
-  },
-  statusGroup: {
-    flexDirection: "row",
-    alignItems: "center",
-    gap: 8,
-  },
-  activeBadge: {
-    flexDirection: "row",
-    alignItems: "center",
-    gap: 6,
-    backgroundColor: "#e8f0fe",
-    borderRadius: 999,
-    paddingHorizontal: 10,
-    paddingVertical: 4,
-  },
-  activeDot: {
-    width: 6,
-    height: 6,
-    borderRadius: 3,
-    backgroundColor: "#056DFF",
-  },
-  activeText: {
-    color: "#056DFF",
-    fontSize: 12,
-    fontWeight: "600",
-    fontFamily: Fonts?.sans,
-  },
-  postedTime: {
-    fontSize: 12,
-    color: "#8e8e93",
-    fontFamily: Fonts?.sans,
-  },
-  questTitle: {
-    fontSize: 17,
-    fontWeight: "600",
-    color: "#1e1e1e",
-    fontFamily: Fonts?.sans,
-    lineHeight: 22,
-  },
-  creatorRow: {
-    flexDirection: "row",
-    alignItems: "center",
-    gap: 10,
-  },
-  miniAvatarWrapper: {
-    position: "relative",
-    width: 36,
-    height: 36,
-  },
-  miniAvatar: {
-    width: 36,
-    height: 36,
-    borderRadius: 18,
-    borderWidth: 1.5,
-    borderColor: "#056DFF",
-  },
-  miniLevelBadge: {
-    position: "absolute",
-    bottom: -2,
-    right: -2,
-    backgroundColor: "#056DFF",
-    borderRadius: 999,
-    borderWidth: 1,
-    borderColor: "#3884FF",
-    paddingHorizontal: 4,
-    paddingVertical: 0.5,
-  },
-  miniLevelText: {
-    color: "#ffffff",
-    fontSize: 7.5,
-    fontWeight: "700",
-  },
-  creatorMeta: {
-    gap: 2,
-  },
-  creatorName: {
-    fontSize: 12,
-    fontWeight: "600",
-    color: "#1e1e1e",
-    fontFamily: Fonts?.sans,
-  },
-  creatorRole: {
-    fontSize: 12,
-    fontWeight: "600",
-    color: "#056DFF",
-    fontFamily: Fonts?.sans,
-  },
-  metaRow: {
-    flexDirection: "row",
-    alignItems: "center",
-    gap: 16,
-    paddingTop: 2,
-  },
-  metaItem: {
-    flexDirection: "row",
-    alignItems: "center",
-    gap: 4,
-  },
-  locationText: {
-    fontSize: 12,
-    fontWeight: "600",
-    color: "#056DFF",
-    fontFamily: Fonts?.sans,
-  },
-  timeText: {
-    fontSize: 12,
-    color: "#8e8e93",
-    fontFamily: Fonts?.sans,
-  },
-  cardFooter: {
-    flexDirection: "row",
-    alignItems: "center",
-    justifyContent: "space-between",
-    paddingTop: 4,
-    borderTopWidth: 1,
-    borderTopColor: "#f5f5f7",
-  },
-  applicantsGroup: {
-    flexDirection: "row",
-    alignItems: "center",
-    gap: 6,
-  },
-  applicantsText: {
-    fontSize: 13,
-    color: "#8e8e93",
-    fontFamily: Fonts?.sans,
-  },
-  bountyBadge: {
-    backgroundColor: "#056DFF",
-    borderRadius: 999,
-    paddingHorizontal: 14,
-    paddingVertical: 6,
-  },
-  bountyText: {
-    color: "#ffffff",
-    fontSize: 12,
-    fontWeight: "500",
-    fontFamily: Fonts?.sans,
-  },
-});

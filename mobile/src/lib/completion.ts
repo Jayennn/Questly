@@ -34,6 +34,41 @@ export interface FooterAction {
 }
 
 /**
+ * Whether a quest is still in flight, as the Home card understands it.
+ *
+ * The status alone is not enough. An `accepted` or `in_progress` quest whose
+ * deadline passed stays in that status until the expiry sweep runs, and a card
+ * that trusted the status alone would advertise a quest that is already over —
+ * "Remaining: Expired" over a live-looking mission. The card judges by the same
+ * deadline it prints, so the two cannot disagree.
+ */
+export function isRunningQuest(
+  quest: Pick<Quest, "status" | "expires_at">,
+  now: number = Date.now(),
+): boolean {
+  if (quest.status !== "accepted" && quest.status !== "in_progress") {
+    return false;
+  }
+  const deadline = Date.parse(quest.expires_at);
+  // A deadline that cannot be read is not evidence the quest is alive.
+  return Number.isNaN(deadline) ? false : deadline > now;
+}
+
+/**
+ * Whether to offer E-31.
+ *
+ * The server refuses `start/` to anyone but the assigned Adventurer and only on
+ * `accepted`; the footer offers it under exactly that pair. `in_progress` is not
+ * offered because there is nothing left to start — the evidence section takes
+ * over from there.
+ */
+export function canStartWork(
+  quest: Pick<Quest, "status" | "my_role">,
+): boolean {
+  return quest.my_role === "accepted_adventurer" && quest.status === "accepted";
+}
+
+/**
  * What the sheet's footer button says, and whether it does anything.
  *
  * Derived from the viewer's role and the quest's status rather than from a local
@@ -59,6 +94,11 @@ export function footerAction(quest: Pick<Quest, "status" | "my_role">): FooterAc
   }
 
   if (quest.my_role === "accepted_adventurer") {
+    // `accepted` is the one status where the Adventurer has an action left
+    // before the work: say so, rather than a label that reads like a dead end.
+    if (quest.status === "accepted") {
+      return { label: "Start work", disabled: false };
+    }
     return { label: "You are on this quest", disabled: true };
   }
 

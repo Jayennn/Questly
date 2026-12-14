@@ -1,0 +1,61 @@
+info:
+  name: List Banks
+  type: http
+  seq: 27
+  tags:
+    - withdrawal
+
+http:
+  method: GET
+  url: "{{baseUrl}}/api/v1/wallet/banks/"
+  auth:
+    type: bearer
+    token: "{{verifiedAccessToken}}"
+
+runtime:
+  scripts:
+    - type: tests
+      code: |-
+        test("returns 200", function () {
+          expect(res.getStatus()).to.equal(200);
+        });
+        test("contains the banks the save endpoint accepts", function () {
+          const codes = res.getBody().data.results.map((row) => row.bank_code);
+          expect(codes).to.include("BCA");
+          expect(codes).to.include("MANDIRI");
+        });
+        test("no e-wallet or virtual account is offered", function () {
+          const names = res
+            .getBody()
+            .data.results.map((row) => `${row.bank_code} ${row.short_name}`.toLowerCase())
+            .join(" ");
+          ["ovo", "gopay", "shopeepay"].forEach((wallet) => {
+            expect(names).to.not.include(wallet);
+          });
+        });
+        test("every row carries both names the picker renders", function () {
+          res.getBody().data.results.forEach((row) => {
+            expect(row.short_name).to.be.a("string").and.not.be.empty;
+            expect(row.full_name).to.be.a("string").and.not.be.empty;
+          });
+        });
+
+docs: |-
+  The bank directory (`GET /api/v1/wallet/banks/`). Authenticated; any role.
+
+  The picker asks the server rather than keeping a copy, so the list a user
+  chooses from is exactly the closed set `POST /wallet/bank-accounts/` accepts.
+  A client-side list drifts, and the failure it produces is a form that offers a
+  bank the save refuses.
+
+  Only conventional banks: no e-wallets, no virtual accounts. Each row is
+  `{bank_code, short_name, full_name}`, alphabetically by code.
+
+  Errors: 401; 429 too many.
+
+settings:
+  encodeUrl: true
+  timeout: 0
+  followRedirects: true
+  maxRedirects: 5
+  forwardAuthorizationHeader: false

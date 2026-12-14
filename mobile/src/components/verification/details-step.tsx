@@ -1,9 +1,20 @@
+import { Heading } from "@/components/ui/heading";
 import { Input } from "@/components/ui/input";
-import { Image } from "expo-image";
-import { ScrollView, Text, View } from "react-native";
+import { StyledImage } from "@/components/ui/interop";
+import { Text } from "@/components/ui/text";
+import { VStack } from "@/components/ui/vstack";
+import { ScrollView } from "react-native";
 
 import { maskBirthDate, NIK_LENGTH } from "@/lib/verification";
-import { styles } from "./styles";
+import {
+  contentClass,
+  descriptionClass,
+  fieldsClass,
+  flexClass,
+  headingClass,
+  introClass,
+  previewClass,
+} from "./styles";
 
 /**
  * Step two: the details printed on the card just photographed.
@@ -38,23 +49,29 @@ export function DetailsStep({
 }) {
   return (
     <ScrollView
-      style={styles.flex}
-      contentContainerStyle={styles.content}
+      className={flexClass}
+      contentContainerClassName={contentClass}
       showsVerticalScrollIndicator={false}
       keyboardShouldPersistTaps="handled"
     >
-      <View style={styles.intro}>
-        <Text style={styles.heading}>Confirm your details</Text>
-        <Text style={styles.description}>
+      <VStack className={introClass}>
+        <Heading size="xl" className={headingClass}>
+          Confirm your details
+        </Heading>
+        <Text size="sm" className={descriptionClass}>
           Type them exactly as printed on the e-KTP you just photographed.
         </Text>
-      </View>
+      </VStack>
 
       {uri ? (
-        <Image source={{ uri }} style={styles.preview} contentFit="contain" />
+        <StyledImage
+          source={{ uri }}
+          className={previewClass}
+          contentFit="contain"
+        />
       ) : null}
 
-      <View style={styles.fields}>
+      <VStack className={fieldsClass}>
         <Input
           label="Full name on the e-KTP"
           placeholder="Nama lengkap sesuai KTP"
@@ -85,7 +102,7 @@ export function DetailsStep({
           onChangeText={(text) => onBirthDateChange(maskBirthDate(text))}
           error={birthDateError}
         />
-      </View>
+      </VStack>
     </ScrollView>
   );
 }

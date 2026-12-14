@@ -1,18 +1,15 @@
 import { Ionicons } from "@expo/vector-icons";
 import { router } from "expo-router";
-import {
-  ActivityIndicator,
-  FlatList,
-  Pressable,
-  RefreshControl,
-  StyleSheet,
-  Text,
-  View,
-} from "react-native";
+import { ActivityIndicator, FlatList, RefreshControl } from "react-native";
 import { SafeAreaView } from "react-native-safe-area-context";
 
 import { Button } from "@/components/ui/button";
-import { colors, Fonts } from "@/constants/theme";
+import { Heading } from "@/components/ui/heading";
+import { HStack } from "@/components/ui/hstack";
+import { Pressable } from "@/components/ui/pressable";
+import { Text } from "@/components/ui/text";
+import { VStack } from "@/components/ui/vstack";
+import { colors } from "@/constants/theme";
 import { describeError } from "@/lib/api";
 import {
   EVENT_TYPE_LABELS,
@@ -52,20 +49,19 @@ export default function StatementScreen() {
   const total = data?.pages[0]?.count ?? 0;
 
   return (
-    <SafeAreaView style={styles.container} edges={["top", "bottom"]}>
+    <SafeAreaView className="flex-1 bg-background" edges={["top", "bottom"]}>
       <FlatList
         data={rows}
         keyExtractor={(row) => String(row.seq)}
-        contentContainerStyle={[
-          styles.content,
-          rows.length === 0 && styles.contentEmpty,
-        ]}
+        contentContainerClassName={
+          rows.length === 0 ? "grow px-4 pt-2 pb-8" : "px-4 pt-2 pb-8"
+        }
         showsVerticalScrollIndicator={false}
         ListHeaderComponent={
-          <View style={styles.header}>
-            <View style={styles.headerRow}>
+          <VStack className="gap-0.5 pb-4">
+            <HStack className="items-center gap-2">
               <Pressable
-                style={styles.backButton}
+                className="h-8 w-8 items-center justify-center rounded-full"
                 onPress={() => {
                   // A deep link into this route has nothing behind it, so the
                   // profile is the honest destination rather than a `back()`
@@ -80,56 +76,77 @@ export default function StatementScreen() {
                 accessibilityRole="button"
                 accessibilityLabel="Go back"
               >
-                <Ionicons name="arrow-back" size={18} color={colors.textPrimary} />
+                <Ionicons
+                  name="arrow-back"
+                  size={18}
+                  color={colors.textPrimary}
+                />
               </Pressable>
-              <Text style={styles.title}>Transaction History</Text>
-            </View>
+              <Heading
+                size="2xl"
+                bold
+                className="tracking-tight text-foreground"
+              >
+                Transaction History
+              </Heading>
+            </HStack>
             {total > 0 ? (
-              <Text style={styles.subtitle}>
+              <Text size="xs" className="pl-10 text-muted-foreground">
                 {total === 1 ? "1 posting" : `${total} postings`}
               </Text>
             ) : null}
-          </View>
+          </VStack>
         }
         renderItem={({ item }) => <StatementItem row={item} />}
         ListEmptyComponent={
           isPending ? (
-            <ActivityIndicator color={colors.primary} style={styles.spinner} />
+            <ActivityIndicator color={colors.primary} className="mt-8" />
           ) : error ? (
-            <View style={styles.errorCard}>
-              <Text style={styles.errorText}>{describeError(error)}</Text>
+            <VStack className="gap-3 rounded-2xl bg-destructive/10 p-4">
+              <Text size="sm" className="text-destructive">
+                {describeError(error)}
+              </Text>
               <Button
                 text="Try again"
                 variant="outline"
                 onPress={() => void refetch()}
               />
-            </View>
+            </VStack>
           ) : (
-            <View style={styles.empty}>
+            <VStack className="flex-1 items-center justify-center gap-2">
               <Ionicons
                 name="receipt-outline"
                 size={28}
                 color={colors.textTertiary}
               />
-              <Text style={styles.emptyTitle}>No transactions yet</Text>
-              <Text style={styles.emptyBody}>
+              <Text size="md" className="font-medium text-foreground">
+                No transactions yet
+              </Text>
+              <Text
+                size="sm"
+                className="text-center leading-relaxed text-tertiary-foreground"
+              >
                 A top-up, a quest payment or a withdrawal will appear here.
               </Text>
-            </View>
+            </VStack>
           )
         }
         ListFooterComponent={
           isFetchingNextPage ? (
-            <ActivityIndicator color={colors.primary} style={styles.footer} />
+            <ActivityIndicator color={colors.primary} className="mt-4" />
           ) : error && rows.length > 0 ? (
             /*
               A page that failed after the first one left rows on screen, so the
               empty-state error never renders. Without this line the list would
               simply stop and look complete.
             */
-            <Text style={styles.footerError}>{describeError(error)}</Text>
+            <Text size="xs" className="mt-4 text-center text-destructive">
+              {describeError(error)}
+            </Text>
           ) : !hasNextPage && rows.length > 0 ? (
-            <Text style={styles.end}>That is the whole statement.</Text>
+            <Text size="2xs" className="mt-5 text-center text-tertiary-foreground">
+              That is the whole statement.
+            </Text>
           ) : undefined
         }
         onEndReachedThreshold={0.4}
@@ -158,14 +175,23 @@ function StatementItem({ row }: { row: StatementRow }) {
   const credit = row.direction === "credit";
 
   return (
-    <View style={styles.row}>
-      <View style={styles.rowText}>
-        <Text style={styles.rowTitle}>{EVENT_TYPE_LABELS[row.event_type]}</Text>
-        <Text style={styles.rowDate}>{formatTimestamp(row.created_at)}</Text>
-      </View>
+    <HStack className="items-center gap-3 border-b border-input py-3">
+      <VStack className="min-w-0 flex-1 gap-0.5">
+        <Text size="sm" className="font-medium text-foreground" numberOfLines={1}>
+          {EVENT_TYPE_LABELS[row.event_type]}
+        </Text>
+        <Text size="xs" className="text-muted-foreground">
+          {formatTimestamp(row.created_at)}
+        </Text>
+      </VStack>
 
-      <View style={styles.rowAmounts}>
-        <Text style={[styles.amount, credit ? styles.amountCredit : null]}>
+      <VStack className="shrink-0 items-end gap-0.5">
+        <Text
+          size="sm"
+          bold
+          className={credit ? "text-success" : "text-foreground"}
+          numberOfLines={1}
+        >
           {formatSignedRupiah(row.signed_amount)}
         </Text>
         {/*
@@ -173,11 +199,11 @@ function StatementItem({ row }: { row: StatementRow }) {
           Formatted by the same helper the wallet card uses, so the two screens
           cannot print one balance two ways.
         */}
-        <Text style={styles.balanceAfter}>
+        <Text size="2xs" className="text-tertiary-foreground">
           Balance {formatRupiah(Number(row.balance_after))}
         </Text>
-      </View>
-    </View>
+      </VStack>
+    </HStack>
   );
 }
 
@@ -195,105 +221,3 @@ function formatTimestamp(iso: string): string {
     minute: "2-digit",
   });
 }
-
-const styles = StyleSheet.create({
-  container: { flex: 1, backgroundColor: colors.background },
-  content: { paddingHorizontal: 16, paddingTop: 8, paddingBottom: 32 },
-  contentEmpty: { flexGrow: 1 },
-  header: { gap: 2, paddingBottom: 16 },
-  headerRow: { flexDirection: "row", alignItems: "center", gap: 8 },
-  backButton: {
-    width: 32,
-    height: 32,
-    borderRadius: 16,
-    alignItems: "center",
-    justifyContent: "center",
-  },
-  title: {
-    fontSize: 20,
-    fontWeight: "500",
-    color: colors.textPrimary,
-    fontFamily: Fonts?.sans,
-    letterSpacing: -0.4,
-  },
-  subtitle: {
-    fontSize: 12,
-    paddingLeft: 40,
-    color: colors.textSecondary,
-    fontFamily: Fonts?.sans,
-  },
-  row: {
-    flexDirection: "row",
-    alignItems: "center",
-    gap: 12,
-    paddingVertical: 12,
-    borderBottomWidth: 1,
-    borderBottomColor: "#e5e7ec",
-  },
-  rowText: { flex: 1, gap: 2 },
-  rowTitle: {
-    fontSize: 14,
-    fontWeight: "500",
-    color: colors.textPrimary,
-    fontFamily: Fonts?.sans,
-  },
-  rowDate: {
-    fontSize: 12,
-    color: colors.textSecondary,
-    fontFamily: Fonts?.sans,
-  },
-  rowAmounts: { alignItems: "flex-end", gap: 2 },
-  amount: {
-    fontSize: 14,
-    fontWeight: "600",
-    color: colors.textPrimary,
-    fontFamily: Fonts?.sans,
-  },
-  amountCredit: { color: colors.success },
-  balanceAfter: {
-    fontSize: 11,
-    color: colors.textTertiary,
-    fontFamily: Fonts?.sans,
-  },
-  spinner: { marginTop: 32 },
-  footer: { marginTop: 16 },
-  footerError: {
-    marginTop: 16,
-    fontSize: 12,
-    textAlign: "center",
-    color: colors.error,
-    fontFamily: Fonts?.sans,
-  },
-  end: {
-    marginTop: 20,
-    fontSize: 11,
-    textAlign: "center",
-    color: colors.textTertiary,
-    fontFamily: Fonts?.sans,
-  },
-  errorCard: {
-    gap: 12,
-    padding: 16,
-    borderRadius: 16,
-    backgroundColor: "#fff4f3",
-  },
-  errorText: {
-    fontSize: 13,
-    color: colors.error,
-    fontFamily: Fonts?.sans,
-  },
-  empty: { flex: 1, alignItems: "center", justifyContent: "center", gap: 8 },
-  emptyTitle: {
-    fontSize: 15,
-    fontWeight: "500",
-    color: colors.textPrimary,
-    fontFamily: Fonts?.sans,
-  },
-  emptyBody: {
-    fontSize: 13,
-    lineHeight: 19,
-    textAlign: "center",
-    color: colors.textTertiary,
-    fontFamily: Fonts?.sans,
-  },
-});

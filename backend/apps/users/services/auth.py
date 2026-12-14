@@ -9,7 +9,7 @@ from collections.abc import Mapping
 from typing import Any, cast
 
 from django.contrib.auth.hashers import check_password
-from django.db import transaction
+from django.db import IntegrityError, transaction
 from rest_framework_simplejwt.exceptions import TokenError
 from rest_framework_simplejwt.tokens import RefreshToken, Token
 
@@ -35,8 +35,34 @@ def register_user(data: Mapping[str, Any]) -> User:
             code=ErrorCode.VALIDATION_ERROR,
         )
 
-    with transaction.atomic():
-        return cast(User, serializer.save())
+    validated = cast(dict[str, Any], serializer.validated_data)
+    try:
+        with transaction.atomic():
+            return cast(User, serializer.save())
+    except IntegrityError as exc:
+        # The uniqueness checks and the INSERT are not one statement, so two
+        # registrations racing for the same identifier both pass validation and
+        # the second lands on a constraint. That is the same refusal a duplicate
+        # gets, not a 500 — and it names the field that actually collided.
+        conflicts = {
+            field: ["is already taken"]
+            for field, lookup, value in (
+                ("username", "username__iexact", validated.get("username")),
+                # `iexact`, because the serializer normalises to lowercase and a
+                # row stored before that rule existed may still be mixed case.
+                ("email", "email__iexact", validated.get("email")),
+                ("phone_number", "phone_number", validated.get("phone_number")),
+            )
+            if value and User.objects.filter(**{lookup: value}).exists()
+        }
+        if not conflicts:
+            raise
+        raise ServiceError(
+            "User registration failed",
+            400,
+            cast(Any, conflicts),
+            code=ErrorCode.VALIDATION_ERROR,
+        ) from exc
 
 
 def login(data: Mapping[str, Any]) -> tuple[User, dict[str, str]]:
@@ -117,6 +143,14 @@ def _authenticate(email: str, password: str) -> User:
     if user.account_status == AccountStatus.BANNED:
         raise ServiceError(
             "Account has been banned.", 403, code=ErrorCode.ACCOUNT_BANNED
+        )
+
+    if user.account_status == AccountStatus.DEACTIVATED:
+        # Closed by its owner. Distinct from a sanction: there is no support
+        # conversation to reopen it, and the account row still exists only
+        # because the history it owns does.
+        raise ServiceError(
+            "Account is deactivated.", 403, code=ErrorCode.ACCOUNT_DEACTIVATED
         )
 
     return user

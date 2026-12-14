@@ -1,9 +1,32 @@
+import { Box } from "@/components/ui/box";
+import { Heading } from "@/components/ui/heading";
+import { HStack } from "@/components/ui/hstack";
+import { Text } from "@/components/ui/text";
+import { VStack } from "@/components/ui/vstack";
 import { formatDate } from "@/lib/format";
 import type { VerificationView } from "@/lib/types";
 import { statusLabel } from "@/lib/verification";
-import { ScrollView, Text, View } from "react-native";
+import { ScrollView } from "react-native";
 
-import { styles } from "./styles";
+import {
+  contentClass,
+  descriptionClass,
+  dividerClass,
+  flexClass,
+  headingClass,
+  introClass,
+  privacyBodyClass,
+  privacyClass,
+  privacyHeadingClass,
+  recordLabelClass,
+  recordRowClass,
+  recordValueClass,
+  statusCardClass,
+  statusPillClass,
+  statusPillTextClass,
+  statusRowClass,
+  statusTitleClass,
+} from "./styles";
 
 /**
  * A submission that can no longer be edited.
@@ -14,28 +37,34 @@ import { styles } from "./styles";
 export function SettledView({ submission }: { submission: VerificationView }) {
   return (
     <ScrollView
-      style={styles.flex}
-      contentContainerStyle={styles.content}
+      className={flexClass}
+      contentContainerClassName={contentClass}
       showsVerticalScrollIndicator={false}
     >
-      <View style={styles.intro}>
-        <Text style={styles.heading}>Identity verification</Text>
-        <Text style={styles.description}>
+      <VStack className={introClass}>
+        <Heading size="xl" className={headingClass}>
+          Identity verification
+        </Heading>
+        <Text size="sm" className={descriptionClass}>
           {submission.status === "approved"
             ? "Your identity is verified. You can publish and apply to quests."
             : "An administrator is reviewing your e-KTP. This usually takes 1-2 business days."}
         </Text>
-      </View>
+      </VStack>
 
-      <View style={styles.statusCard}>
-        <View style={styles.statusRow}>
-          <Text style={styles.statusTitle}>Basic verification</Text>
-          <View style={styles.statusPill}>
-            <Text style={styles.statusPillText}>{statusLabel(submission)}</Text>
-          </View>
-        </View>
+      <VStack className={statusCardClass}>
+        <HStack className={statusRowClass}>
+          <Text size="md" className={statusTitleClass}>
+            Basic verification
+          </Text>
+          <Box className={statusPillClass}>
+            <Text size="xs" className={statusPillTextClass}>
+              {statusLabel(submission)}
+            </Text>
+          </Box>
+        </HStack>
 
-        <View style={styles.divider} />
+        <Box className={dividerClass} />
 
         <RecordRow label="Name on document" value={submission.legal_name} />
         <RecordRow label="Nomor e-KTP" value={submission.id_number} />
@@ -44,14 +73,16 @@ export function SettledView({ submission }: { submission: VerificationView }) {
         {submission.reviewed_at ? (
           <RecordRow label="Reviewed" value={formatDate(submission.reviewed_at)} />
         ) : null}
-      </View>
+      </VStack>
 
-      <View style={styles.privacy}>
-        <Text style={styles.privacyHeading}>Your data stays confidential</Text>
-        <Text style={styles.privacyBody}>
+      <VStack className={privacyClass}>
+        <Text size="md" className={privacyHeadingClass}>
+          Your data stays confidential
+        </Text>
+        <Text size="sm" className={privacyBodyClass}>
           {`Used only for verification, in accordance with legal regulations. Deleted ${submission.retention.retention_years} years after a decision.`}
         </Text>
-      </View>
+      </VStack>
     </ScrollView>
   );
 }
@@ -59,11 +90,13 @@ export function SettledView({ submission }: { submission: VerificationView }) {
 /** One labelled value inside the status card. */
 export function RecordRow({ label, value }: { label: string; value: string }) {
   return (
-    <View style={styles.recordRow}>
-      <Text style={styles.recordLabel}>{label}</Text>
-      <Text style={styles.recordValue} numberOfLines={1}>
+    <HStack className={recordRowClass}>
+      <Text size="sm" className={recordLabelClass}>
+        {label}
+      </Text>
+      <Text size="sm" className={recordValueClass} numberOfLines={1}>
         {value}
       </Text>
-    </View>
+    </HStack>
   );
 }

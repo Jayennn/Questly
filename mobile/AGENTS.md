@@ -64,18 +64,71 @@ The versions below are what `package.json` and `bun.lock` currently resolve. Tre
 | Server state | `@tanstack/react-query` ^5.107 |
 | HTTP | `axios` ^1.21, wrapped once in `src/lib/api.ts` |
 | Native sheet | `@expo/ui` ~58.0.27 (`@expo/ui/community/bottom-sheet`) |
-| Forms | `react-hook-form` ^7.91 — used on `src/app/login.tsx` only |
+| Forms | `react-hook-form` ^7.91 — used on `src/app/login.tsx` and `src/app/register.tsx` |
 | Secure storage | `expo-secure-store` (tokens) |
 | Location | `expo-location` ~58.0.20 (Guild radius, map recenter, pin picker) |
 | Maps (native) | `react-native-maps` 1.29.11 — iOS/Android only, never imported on web |
 | Maps (web) | `leaflet` 1.9.4 + `@types/leaflet`, over OpenStreetMap raster tiles — no API key |
 | Routing (ETA) | OSRM public demo server (`router.project-osrm.org`), no key, straight-line fallback |
 | Media | `expo-image`, `expo-image-picker` (e-KTP capture) |
+| UI + styling | **gluestack-ui v5** (`@gluestack-ui/core` ^5.0.18, `@gluestack-ui/utils` ^5.0.6) over **NativeWind v5** (`nativewind` 5.0.0-rc.2, `react-native-css` 4.0.0-rc.1) and **Tailwind CSS v4** (`tailwindcss` ^4.3.5, CSS-first) |
+| Icons | `@expo/vector-icons` (`Ionicons`) — gluestack's own icon set is copied but not used |
 
-Two things this project does **not** have, despite being common in Expo templates:
+### 1.1 The UI stack is gluestack-ui v5 + NativeWind + Tailwind
+
+This is a decision, not a default, and it is the reason `§1`'s "no library without a concrete
+reason" rule is satisfied for these packages: the app's UI is a design system with one palette,
+and gluestack supplies the primitives (press/focus/disabled states, form control, overlays) while
+NativeWind supplies the tokens.
+
+- **Components live in the repo.** gluestack is copy-paste, not a runtime import: `src/components/ui/`
+  holds the generated `box`, `text`, `heading`, `hstack`, `vstack`, `pressable`, `scroll-view`,
+  `flat-list`, `image`, `card`, `badge`, `button`, `input`, `form-control`, `toast`, `modal`,
+  `actionsheet`, `switch`, `avatar`, `icon`, `spinner` and `gluestack-ui-provider`. Do not import a
+  gluestack package directly in a screen; import the local file.
+- **The two app adapters.** `src/components/ui/button.tsx` and `src/components/ui/input.tsx` are
+  *ours*, not generated: they wrap the generated compound components behind the flat API the
+  screens already call (`text`, `variant`, `icon` / `label`, `error`, `helperText`, `leftAccessory`).
+  Keep that API — the alternative is rewriting every call site for no behaviour change.
+- **Tokens, not colours.** `src/global.css` is the single source of colour, ported from
+  `constants/theme.ts`: `primary` `#056DFF`, `secondary` `#F2F2F7`, `border` `#EDEDED`, text
+  `#1E1E1E`/`#5F6368`/`#73767E`, `success`/`warning`/`destructive`. A screen uses a semantic
+  className (`bg-primary`, `text-muted-foreground`, `border-border`); a hex, a numbered Tailwind
+  colour (`gray-500`, `blue-600`), `bg-white` or an `opacity-*` utility for colour is a bug.
+  `colors` from `constants/theme.ts` survives for exactly two things: an `Ionicons color=` prop and
+  an `ActivityIndicator color=` prop, which take a string rather than a className.
+- **`StyleSheet` is legacy.** New and refactored screens use className only. It survives in exactly
+  three places, and each for a reason:
+  - `src/components/map/*` — the styles are native map props (`MapView` camera, Leaflet container,
+    pin chrome) rather than element styling.
+  - `src/components/animated-icon*` — a gradient and an animated overlay driven by measured sizes.
+  - `src/components/themed-text.tsx`, `themed-view.tsx`, `ui/collapsible.tsx` — unused template
+    leftovers. Delete them if you touch them; do not copy their pattern.
+- **Third-party components need `styled()`.** The CSS interop rewrites imports of `react-native`
+  itself, so a `View` takes `className` and `expo-image`'s `Image` or `LinearGradient` does not —
+  it silently renders unstyled. `src/components/ui/interop.tsx` exports `StyledImage` and
+  `StyledLinearGradient` for those two. Use them; never put `className` on the raw component.
+- **Tailwind v4 is CSS-first.** There is no `tailwind.config.js`, and `global.css` is imported once,
+  by `src/app/_layout.tsx`. Tokens are declared in `@layer theme` and mapped to utilities in
+  `@theme inline`.
+- **The app is pinned to light.** `GluestackUIProvider` in `src/app/_layout.tsx` takes
+  `mode="light"`: every screen is drawn on white, and the dark tokens exist but nothing was designed
+  against them. Following the device scheme would put light-palette icon colours on a dark surface.
+  Enabling dark is a design task — it needs a token-driven colour for every `Ionicons` prop.
+- **Do not use the prohibited token families** from the gluestack styling rules: `typography-*`,
+  `neutral-*`, `gray-*`, `slate-*`, numbered colours, arbitrary `[#hex]` values.
+
+The upstream guidance lives in `.agents/skills/gluestack-ui-v5/` (`SKILL.md` plus `setup`,
+`components`, `styling`, `variants`, `performance`, `validation`). Read the relevant sub-skill
+before adding a component or a variant.
+
+Three things this project does **not** have, despite being common in Expo templates:
 
 - **No `zod`.** There is no schema-validation library. Validation is written by hand in the screen that owns the form (see `src/app/verification.tsx`), and the server re-validates everything.
 - **Unit tests only, over `src/lib`.** See §13.
+- **No `tailwind.config.js`.** Tailwind v4 is configured in `src/global.css`. A config file would be
+  ignored, and a `'tailwind.config'` alias in `babel.config.js` is a v3 workaround that must not
+  come back.
 
 Do not introduce a library without a concrete reason, and install it with `bunx expo install` so the SDK-compatible version is chosen.
 
@@ -101,15 +154,32 @@ mobile/
 │   │   ├── publish.tsx             # Publish a quest, with the map pin picker
 │   │   ├── welcome.tsx             # Signed-out landing
 │   │   ├── login.tsx               # Sign in (react-hook-form)
+│   │   ├── register.tsx            # Create an account, then sign in (react-hook-form)
 │   │   ├── top-up.tsx              # QRIS top-up
-│   │   ├── withdraw.tsx            # Withdrawal, bank accounts
+│   │   ├── withdraw.tsx            # Withdrawal; starts from the saved default destination
+│   │   ├── bank-accounts/
+│   │   │   ├── index.tsx           # Saved payout destinations (list)
+│   │   │   ├── intro.tsx           # Holder-must-match notice before the form
+│   │   │   ├── new.tsx             # Add a destination: bank picker, legal name, account number
+│   │   │   └── [id].tsx            # One destination: full details, default switch
 │   │   ├── verification.tsx        # e-KTP verification wizard
 │   │   ├── statement.tsx           # Wallet statement (ledger postings), pushed from Profile
 │   │   └── notifications.tsx       # The inbox: All/Unread, mark-all, deep links
 │   │
 │   ├── components/                 # Shared UI
-│   │   ├── ui/                     # button, input, collapsible
-│   │   ├── themed-text.tsx, themed-view.tsx
+│   │   ├── ui/                     # gluestack v5 primitives (copied, see §1.1)
+│   │   │   ├── box/, text/, heading/, hstack/, vstack/, pressable/,
+│   │   │   │   scroll-view/, flat-list/, image/, card/, badge/,
+│   │   │   │   form-control/, toast/, modal/, actionsheet/, switch/,
+│   │   │   │   avatar/, icon/, spinner/      # generated, one folder each
+│   │   │   ├── button/index.tsx               # generated compound Button
+│   │   │   ├── input/index.tsx                # generated compound Input
+│   │   │   ├── button.tsx                     # OUR adapter: text/variant/icon
+│   │   │   ├── input.tsx                      # OUR adapter: label/error/helperText
+│   │   │   ├── interop.tsx                    # StyledImage, StyledLinearGradient
+│   │   │   ├── gluestack-ui-provider/         # the provider the root layout mounts
+│   │   │   └── collapsible.tsx                # template leftover
+│   │   ├── themed-text.tsx, themed-view.tsx   # template leftovers, unused
 │   │   ├── animated-icon.tsx, animated-icon.web.tsx, animated-icon.module.css
 │   │   ├── map/                    # In-app maps — platform-split, see §2.1
 │   │   │   ├── types.ts            # QuestMapProps/MapMarker/MapCircle, shared by both renderers
@@ -119,6 +189,12 @@ mobile/
 │   │   │   ├── location-picker-map.tsx # Pin picker for the publish form
 │   │   │   ├── quest-mini-map.tsx  # Read-only preview in the quest sheet
 │   │   │   └── quest-route-view.tsx # Full-screen map, route polyline, distance/ETA
+│   │   ├── bank-account/           # The four bank-account screens' shared parts
+│   │   │   ├── styles.ts           # One sheet for all four, like components/withdraw
+│   │   │   ├── screen-header.tsx   # Close/back slot, centred title, action slot
+│   │   │   ├── bank-badge.tsx      # Bank code in a primaryLight circle (no logo files)
+│   │   │   ├── bank-picker-sheet.tsx # Searchable picker over GET /wallet/banks/
+│   │   │   └── success-banner.tsx  # Self-dismissing save confirmation
 │   │   ├── notification-bell.tsx   # Bell + live unread badge (Home and Explore headers)
 │   │   ├── quest-card.tsx          # Domain components — see the note below
 │   │   ├── quest-detail-sheet.tsx
@@ -147,7 +223,7 @@ mobile/
 │   │   │   ├── notifications.ts    # inbox pages, the badge poll, mark read / mark all
 │   │   │   ├── ledger.ts           # balance, statement, invalidateLedger
 │   │   │   ├── topups.ts           # create, poll, simulate
-│   │   │   ├── withdrawals.ts      # destinations, request, poll, simulate
+│   │   │   ├── withdrawals.ts      # destinations (list, add, delete, default), banks, request, poll, simulate
 │   │   │   ├── verification.ts     # the caller's own submission
 │   │   │   └── gamification.ts     # XP, level, Trust Score
 │   │   ├── types.ts                # API payload shapes the server sends back
@@ -156,11 +232,17 @@ mobile/
 │   │   ├── errorMessages.ts        # Backend error code -> Indonesian sentence
 │   │   ├── session.ts              # Token persistence (expo-secure-store)
 │   │   ├── session-provider.tsx    # SessionProvider / useSession
-│   │   ├── location.ts             # Foreground position, with a fallback (Guild radius)
-│   │   ├── use-location.ts         # Foreground position as a hook; reports null, never a guess
+│   │   ├── location.ts             # Foreground position + failure states; fallback for the Guild radius
+│   │   ├── use-location.ts         # The same fix as a hook; reports null, never a guess
 │   │   └── map.ts                  # Pure geo/privacy/routing helpers (tested)
 │   │
-│   └── global.css                  # Web font variables
+│   └── global.css                  # Tailwind v4 entry: @layer theme tokens, @theme inline
+│
+├── babel.config.js                 # babel-preset-expo + nativewind/babel (react-native-css)
+├── metro.config.js                 # getDefaultConfig + withNativewind
+├── postcss.config.mjs              # @tailwindcss/postcss
+├── nativewind-env.d.ts             # nativewind types
+├── react-native-css-env.d.ts       # react-native-css types
 │
 ├── assets/images/                  # Icons, splash, tab icons
 ├── scripts/reset-project.js
@@ -199,6 +281,12 @@ Rules that keep the pair honest:
 **No API key is required.** iOS uses Apple Maps through `PROVIDER_DEFAULT`; web uses OSM
 tiles. Android's `react-native-maps` renderer is Google Maps and *does* need a key to show
 tiles in a real build — the app is fully usable on web and iOS without one.
+
+**The camera is gated in one tested place.** `cameraGate()` in `src/lib/map.ts` decides
+whether the camera may move, and both renderers call it: a region change moves the camera
+unless the user has panned, and `cameraToken` (bumped by every explicit "Locate me") moves it
+unconditionally. That token is not decoration — a recenter after a pan resolves to the same
+coordinates the map already shows, so a region-only camera is a button that does nothing.
 
 **Privacy is read from the payload, never recomputed.** `questMapTarget()` in
 `src/lib/map.ts` turns `QuestLocation` into either an exact point (server sent
@@ -256,13 +344,14 @@ Contains components reused across screens. `ui/` holds the primitives (`Button`,
 
 The domain components — `quest-card.tsx`, `quest-detail-sheet.tsx`, `quest-evidence.tsx`, `quest-rating.tsx`, `running-mission-card.tsx`, `wallet-balance.tsx` — currently live here too, even though they belong to one feature each. That is a known deviation, not a pattern to copy: new domain components should sit next to the screen that uses them until a split is done deliberately.
 
-Three screens are now coordinated rather than drawn inline, so each has a folder of its own parts beside `ui/`:
+Four flows are now coordinated rather than drawn inline, so each has a folder of its own parts beside `ui/`:
 
-| Folder | Parts |
-| --- | --- |
-| `verification/` | `styles.ts`, `intro-view.tsx`, `details-step.tsx`, `wizard-footer.tsx`, `settled-view.tsx`, `decided-view.tsx` |
-| `withdraw/` | `styles.tsx` (the sheet and `SummaryRow`), `amount-panel.tsx`, `account-picker.tsx`, `withdrawal-status.tsx` |
-| `top-up/` | `styles.ts`, `amount-panel.tsx`, `payment-view.tsx` |
+|Folder|Parts|
+|---|---|
+|`verification/`|`styles.ts`, `intro-view.tsx`, `details-step.tsx`, `wizard-footer.tsx`, `settled-view.tsx`, `decided-view.tsx`|
+|`withdraw/`|`styles.tsx` (the sheet and `SummaryRow`), `amount-panel.tsx`, `account-picker.tsx`, `withdrawal-status.tsx`|
+|`top-up/`|`styles.ts`, `amount-panel.tsx`, `payment-view.tsx`|
+|`bank-account/`|`styles.ts`, `screen-header.tsx`, `bank-badge.tsx`, `bank-picker-sheet.tsx`, `success-banner.tsx`|
 
 A part belongs in one of these folders only while a single screen uses it. The moment a second screen wants it, it moves up to `components/` — not before.
 
@@ -279,8 +368,8 @@ One module per concern, all imported through `@/lib/*`:
 | `errorMessages.ts` | Backend error code → user-facing sentence |
 | `session.ts` | Token persistence |
 | `session-provider.tsx` | `SessionProvider` / `useSession` |
-| `location.ts` | Foreground position with a fallback, for the Guild radius |
-| `use-location.ts` | The same fix as a hook, reporting `null` instead of a guess — for the maps |
+| `location.ts` | Foreground position: `acquireFix` (permission, cached fix, bounded live fix), the `LocationFailure` vocabulary, and `locationStateAfter`. Also `currentPosition()`, with the campus fallback the Guild radius needs |
+| `use-location.ts` | The same fix as a hook, reporting `null` instead of a guess — for the maps. Adds `status`, `notice`, `dismissNotice` and a `locate()` that always re-attempts |
 | `map.ts` | Pure geo helpers: validation, regions, privacy gating, OSRM parsing, external links |
 | `notifications.ts` | Badge label, the type→label/icon/tone map, payload→deep link, relative age |
 | `verification.ts` | NIK/birth-date masking and parsing, and the status label the wizard renders |
@@ -332,6 +421,7 @@ export function useGamification() {
 **Query keys and invalidation.** Invalidation matches by prefix, so key design matters:
 
 - `queryKeys.wallet` is `["wallet", "balance"]`, deliberately *not* `["wallet"]`. A bare `["wallet"]` would also invalidate every top-up and withdrawal query, and since each poll invalidates the balance when it sees a terminal state, that would make every poll trigger the next one, forever.
+- `queryKeys.banks` is `["wallet", "banks"]`, not nested under `["wallet", "bank-accounts"]`: saving an account invalidates that prefix, and the bank catalogue did not change. Nesting it would re-read a directory that lives for a day on every save.
 - `queryKeys.statement` is `["wallet", "statement"]`, a separate read of the same ledger.
 - Anything that changes the ledger invalidates both, through `invalidateLedger()`. Invalidating only the balance leaves the statement showing postings the balance has already moved past.
 
@@ -348,7 +438,7 @@ Separate state based on its responsibility.
 | Server state             | TanStack Query             |
 | Local component state    | `useState`, `useReducer`   |
 | Shared application state | Context API when necessary |
-| Form state               | React Hook Form (only `login.tsx` today) |
+| Form state               | React Hook Form (only `login.tsx` and `register.tsx` today) |
 | Navigation state         | Expo Router                |
 
 Rules:
@@ -497,6 +587,12 @@ It is the version SDK 58 pairs with; `jest-expo` supplies the Babel transform, t
 `react-native` module mapping and the asset stubs, so a test imports a module the
 same way a screen does.
 
+`jest.config.js` needs no NativeWind mock. The suite covers `src/lib`, which imports
+no CSS and no component, and `jest-expo`'s transform already runs
+`babel-preset-expo`, so a `className` string in a module a test touches is inert
+text. Adding a component test later would need the `nativewind` preset; do not add
+one speculatively.
+
 ```bash
 bun run test        # jest
 bunx tsc --noEmit   # the tests are TypeScript too, and are type-checked with the app
@@ -506,10 +602,17 @@ bunx expo lint
 What is covered, and what is not:
 
 - **Covered:** pure logic in `src/lib` — `format.ts`, `verification.ts`, `completion.ts`,
-  `evidence.ts`, `ratings.ts`, `map.ts` and `notifications.ts` today. `map.test.ts` covers the parts of the
-  map that must not differ per platform: coordinate validation (including null island),
-  region framing, the precise-vs-fuzzy decision read from the payload, OSRM GeoJSON
-  parsing (the `[lng, lat]` flip), the straight-line fallback, and the external-maps URL.
+  `evidence.ts`, `ratings.ts`, `map.ts`, `location.ts` and `notifications.ts` today.
+  `map.test.ts` covers the parts of the map that must not differ per platform: coordinate
+  validation (including null island), region framing, the precise-vs-fuzzy decision read from
+  the payload, OSRM GeoJSON parsing (the `[lng, lat]` flip), the straight-line fallback, the
+  external-maps URL, and the three camera/pin/route decisions — `cameraGate` (first fix moves
+  the camera, a pan holds it, a bumped `cameraToken` moves it to identical coordinates),
+  `pickerPlacement` (the fix is adopted until the user takes the pin) and `routeOrigin` (never
+  a fallback centre).
+  `location.test.ts` covers acquisition: `acquireFix`'s insecure-origin, denied, unavailable,
+  timeout and cached-fix branches, the W3C code mapping, `withTimeout`, and the
+  `locationStateAfter` transition (a failed retry keeps the last fix).
   These are where a wrong answer is silent: a date rendered one day off, a
   `DD/MM/YYYY` accepted that is not a day, a rupiah amount grouped by the wrong
   locale.
@@ -587,7 +690,6 @@ These are true today. Fixing them is a deliberate task, not a side effect of som
 | --- | --- |
 | A provider living in `lib/` | `src/lib/session-provider.tsx` |
 | Domain components in the shared folder | `quest-card`, `quest-detail-sheet`, `quest-evidence`, `quest-rating`, `running-mission-card`, `wallet-balance` |
-| `quest-card.tsx` renders a fabricated default quest when given no `quest` prop | `src/components/quest-card.tsx` |
 | 13 packages a patch behind the SDK | `bunx expo install --check` |
 
 ---

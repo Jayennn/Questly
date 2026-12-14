@@ -710,9 +710,28 @@ KTP_BUCKET_NAME = os.environ.get("KTP_BUCKET_NAME", "questly-ktp")
 # evidence by the two participants — so the access rules cannot be one policy.
 EVIDENCE_BUCKET_NAME = os.environ.get("EVIDENCE_BUCKET_NAME", "questly-evidence")
 
+# Profile photos. A third bucket rather than a prefix in either of the other
+# two: an avatar is public-facing (it is drawn on quest cards), while a KTP and a
+# proof of work are not. Giving the public class its own bucket is what lets the
+# other two stay readable only by signature.
+AVATAR_BUCKET_NAME = os.environ.get("AVATAR_BUCKET_NAME", "questly-avatar")
+AVATAR_MAX_BYTES = _positive_int("AVATAR_MAX_BYTES", 5 * 1024 * 1024)
+# A circle 96px across is the smallest avatar the profile screen draws without
+# upscaling; anything below it would be visibly soft.
+AVATAR_MIN_WIDTH = _positive_int("AVATAR_MIN_WIDTH", 96)
+AVATAR_MIN_HEIGHT = _positive_int("AVATAR_MIN_HEIGHT", 96)
+
 AWS_ACCESS_KEY_ID = os.environ.get("AWS_ACCESS_KEY_ID", "")
 AWS_SECRET_ACCESS_KEY = os.environ.get("AWS_SECRET_ACCESS_KEY", "")
 AWS_S3_ENDPOINT_URL = os.environ.get("AWS_S3_ENDPOINT_URL", "")
+# The address a *reader* uses for a presigned URL, which is not always the one
+# the server writes through. Locally the API reaches MinIO at 127.0.0.1, while a
+# phone reaches it through `adb reverse` or the LAN address — a URL signed for
+# 127.0.0.1 opens nowhere on the device. Defaults to the write endpoint, so a
+# deployment that does not need the split configures nothing.
+AWS_S3_PUBLIC_ENDPOINT_URL = os.environ.get(
+    "AWS_S3_PUBLIC_ENDPOINT_URL", AWS_S3_ENDPOINT_URL
+)
 AWS_S3_REGION_NAME = os.environ.get("AWS_S3_REGION_NAME", "us-east-1")
 # Path-style addressing: MinIO serves buckets as `/bucket/key`, not as
 # `bucket.host/key`, and without this every request 404s against a local server.

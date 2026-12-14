@@ -294,6 +294,18 @@ class StorageTests(TestCase):
             self.assertIn("X-Amz-Expires", url)
             self.assertIsNotNone(expires_at)
 
+    @override_settings(AWS_S3_PUBLIC_ENDPOINT_URL="http://192.168.2.109:9000")
+    def test_the_signed_url_uses_the_public_endpoint(self) -> None:
+        with private_bucket():
+            document = documents.validate_document(UploadFile(image_bytes()))
+            key = documents.object_key(uuid.uuid4(), uuid.uuid4(), "jpg")
+            documents.store_document(key, document)
+
+            url, _ = documents.presigned_url(key)
+
+            self.assertTrue(url.startswith("http://192.168.2.109:9000/"))
+            self.assertIn("X-Amz-Signature", url)
+
     @override_settings(PRESIGNED_URL_TTL_SECONDS=120)
     def test_the_expiry_comes_from_settings(self) -> None:
         with private_bucket():

@@ -49,12 +49,22 @@ route regardless, so this check is for the operator, not for security.
 | Route | What it does | Endpoints |
 |---|---|---|
 | `/login` | Sign in; refuses a non-admin account | `POST /auth/login/` |
-| `/` | API health, and a link to each queue | `GET /health/` |
+| `/` | Queue counts, API health, and the eight newest audit entries | `GET /health/`, one `page_size=1` read per queue, `GET /admin/audit-logs/` |
 | `/verifications` | The review queue: claim a submission, read the identity number and the signed document, approve or reject | `GET /admin/verifications/`, `POST …/{id}/claim/`, `GET …/{id}/`, `POST …/{id}/approve/`, `POST …/{id}/reject/` |
 | `/moderation` | Three views: report triage (forward or reject), reported quests (soft-delete with refund), reported accounts (suspend, ban, lift) | `GET /admin/reports/`, `GET …/{id}/`, `POST …/{id}/forward/`, `POST …/{id}/reject/`, `GET /admin/quests/reported/`, `GET/DELETE /admin/quests/{id}/`, `GET /admin/users/reported/`, `GET /admin/users/{id}/moderation/`, `POST …/suspend/`, `POST …/ban/`, `POST …/sanction/lift/` |
 | `/users` | The account directory: search by username or email, filter by account and verification status, open any account and sanction it | `GET /admin/users/`, `GET /admin/users/{id}/moderation/`, `POST …/suspend/`, `POST …/ban/`, `POST …/sanction/lift/` |
 | `/withdrawals` | The reconciliation queue: unresolved payouts with age, destination, ledger transaction, and the reconcile action | `GET /admin/withdrawals/`, `POST …/{id}/reconcile/` |
-| `/audit-logs` | The append-only log: filter by action, target type, target id or actor id | `GET /admin/audit-logs/` |
+| `/audit-logs` | The append-only log: filter by action, target type, target id or actor id; each row expands to its recorded metadata | `GET /admin/audit-logs/` |
+
+Every queue is a table; the decision it leads to opens in a sheet over it. The
+listing stays mounted behind the panel on purpose — an operator deciding a row is
+comparing it with the ones around it, and a full-page detail replaces that context
+with one record.
+
+The sidebar carries a count beside each queue. It is one query (`useAdminCounts`)
+that asks every queue for a single row and reads the envelope's `count`, shared by
+key with the dashboard, so the badge and the card cannot disagree. A failed count
+hides the badge rather than blocking the page: the queue is still openable.
 
 ### The verification flow is ordered by the API, not by the screen
 
@@ -112,7 +122,9 @@ routine path; this form is for the rows the gateway will not answer.
 |---|---|
 | React 19 + Vite | The template the design set specifies; Vite because a console is a build-time app, not a server-rendered one |
 | Tailwind v4 | Theming lives in CSS (`src/index.css`), so there is no `tailwind.config.js` to drift |
-| shadcn/ui | Components are copied into `src/components/ui/`, so they are ours to change rather than a dependency to work around |
+| shadcn/ui (`radix-nova`) | Components are copied into `src/components/ui/`, so they are ours to change rather than a dependency to work around. `shadcn/tailwind.css` supplies the `data-open:` / `data-checked:` variants the current components are written against |
+| next-themes | Light / dark / system, as a class on `<html>`; the palette is tokens in `src/index.css`, so a component never names a raw colour |
+| Sonner | Toasts for the decisions that succeed — a sheet closing is otherwise the only feedback |
 | TanStack Query | Server state: caching, refetch-on-focus, and a refusal rendered as a state instead of thrown into the tree |
 | Axios | One instance with a base URL, a timeout, and interceptors — so the bearer token is attached and every failure is normalised in one place |
 | React Router | A layout route holds the shell and a `RequireAuth` parent holds the gate, so navigation survives a page change |
@@ -122,12 +134,19 @@ routine path; this form is for the rows the gateway will not answer.
 
 ```
 src/
-  app/            providers, query client, route table, the auth gate
+  app/            providers, query client, lazy route table, the auth gate,
+                  the theme provider
   components/
     ui/           shadcn components (generated; edit freely)
-    page.tsx      PageHeader, ErrorNotice, EmptyState, Pagination
-    moderation/   the three panels behind /moderation
+    page.tsx      PageHeader, ErrorNotice, DataState, EmptyState, Pagination,
+                  DetailSheet, DetailGrid/DetailRow, CopyId
+    status-badge.tsx  status → colour, in one map
+    boot.tsx      the first-paint fallback for a lazy route
+    moderation/   the account panel, and the reported-accounts table
   lib/
+    nav.ts        the sidebar / breadcrumb table
+    theme.ts      the theme context and its types
+    audit.ts      the audit action / target-type catalogue
     api.ts        the axios instance, interceptors, and `request()`
     auth.ts       sign-in, the non-admin check, sign-out revocation
     auth-provider.tsx  the session context
@@ -141,6 +160,12 @@ src/
 
 ## Conventions
 
+- **A screen is named once.** `src/lib/nav.ts` holds the label, icon and route;
+  the sidebar and the breadcrumb both read it. `src/app/router.tsx` is still the
+  authority on what renders, and loads each screen on demand.
+- **State has one colour map.** `StatusBadge` decides what `processing`,
+  `banned` and `verified` look like; a screen that picked its own colour for a
+  status is how two tables end up disagreeing about the same value.
 - **The API is versioned in the path.** Every call goes through `request()` in
   `src/lib/api.ts`, which prepends `/api/v1` and the trailing slash. Call sites
   pass a version-relative path (`/users/me/`), so a v2 is one constant.
@@ -164,3 +189,7 @@ src/
 bun run build   # tsc -b && vite build
 bun run lint    # oxlint
 ```
+
+`bun run lint` reports one warning from `src/hooks/use-mobile.ts`, which is a
+generated shadcn file: it sets state in an effect to track a media query. Left as
+generated — it is the component library's, not this console's.

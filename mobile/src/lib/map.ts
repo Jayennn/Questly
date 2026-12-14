@@ -178,6 +178,122 @@ export function computeMapRegion(
   };
 }
 
+/**
+ * How the camera decides to move.
+ *
+ * The bug this exists to prevent: the camera was driven by `region` alone, so a
+ * recenter that resolved to the *same* coordinates produced an identical region,
+ * the renderer's camera effect saw no change, and the button did nothing. The
+ * mirror-image bug is a region recomputed because a quest arrived or a marker
+ * was selected, which yanked the map out from under a user who had panned.
+ *
+ * So two inputs, not one:
+ *
+ * - `token` — bumped by the parent on an explicit "Locate me", which always
+ *   moves the camera even when the target region is unchanged.
+ * - `panned` — set when the user drags or zooms. While set, an automatic region
+ *   change is ignored; a new token clears it, because the user just asked to be
+ *   followed again.
+ */
+export interface CameraGate {
+  /** The last explicit recenter the camera obeyed. */
+  token: number;
+  /** The user moved the camera themselves. */
+  panned: boolean;
+  /** The region key the camera last applied, or `null` before the first move. */
+  key: string | null;
+}
+
+export const CAMERA_START: CameraGate = { token: 0, panned: false, key: null };
+
+/** The user dragged or zoomed: stop following automatic region changes. */
+export function cameraAfterPan(gate: CameraGate): CameraGate {
+  return gate.panned ? gate : { ...gate, panned: true };
+}
+
+/**
+ * A stable key for a region, to five decimals (about a metre). Two renders that
+ * compute the same camera must not move it.
+ */
+export function cameraKey(region: MapRegion): string {
+  return `${region.latitude.toFixed(5)}:${region.longitude.toFixed(5)}:${region.latitudeDelta.toFixed(5)}:${region.longitudeDelta.toFixed(5)}`;
+}
+
+/**
+ * Whether the camera may move now, and the gate to carry into the next render.
+ *
+ * Pure so both platform renderers make the identical decision — the one thing
+ * the split is not allowed to change.
+ */
+export function cameraGate(
+  gate: CameraGate,
+  token: number,
+  key: string,
+): { apply: boolean; next: CameraGate } {
+  const tokenChanged = token !== gate.token;
+  if (tokenChanged) {
+    return { apply: true, next: { token, panned: false, key } };
+  }
+  if (gate.panned || key === gate.key) {
+    return { apply: false, next: gate };
+  }
+  return { apply: true, next: { ...gate, key } };
+}
+
+/**
+ * What the pin picker should hold.
+ *
+ * Three inputs, in priority order: the user's own point (a tap or a drag) always
+ * wins; otherwise their fix is adopted as the pin; otherwise there is no pin.
+ * `auto` says which of the two produced the point, so the picker knows an
+ * adopted fix may still be replaced by the user but never the reverse.
+ *
+ * The adoption rule is what makes the publish form usable on a phone: the fix
+ * arrives after the map mounts, and a picker that stayed empty (or sat on campus)
+ * until the user found themselves on the map was the bug this replaced.
+ */
+export interface PickerPlacement {
+  point: LatLng | null;
+  /** `true` when the point is the user's fix, adopted rather than chosen. */
+  auto: boolean;
+}
+
+export function pickerPlacement(
+  value: LatLng | null,
+  userLocation: LatLng | null,
+  touched: boolean,
+): PickerPlacement {
+  if (value && isValidCoordinate(value.latitude, value.longitude)) {
+    return { point: value, auto: false };
+  }
+  if (
+    !touched &&
+    userLocation &&
+    isValidCoordinate(userLocation.latitude, userLocation.longitude)
+  ) {
+    return { point: userLocation, auto: true };
+  }
+  return { point: null, auto: false };
+}
+
+/**
+ * Where an in-app route starts.
+ *
+ * The caller's fix, or nothing. Never campus: a route drawn from a fallback
+ * centre to a quest two kilometres away is a route the user never asked for and
+ * could mistake for their own, and the screen already says "waiting for your
+ * location" rather than pretending.
+ */
+export function routeOrigin(userLocation: LatLng | null): LatLng | null {
+  if (
+    userLocation &&
+    isValidCoordinate(userLocation.latitude, userLocation.longitude)
+  ) {
+    return userLocation;
+  }
+  return null;
+}
+
 /** Great-circle distance in metres. */
 export function haversineMeters(a: LatLng, b: LatLng): number {
   const earthRadiusM = 6371008.8;

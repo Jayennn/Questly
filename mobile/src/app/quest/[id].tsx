@@ -1,6 +1,6 @@
 import { QuestDetailSheet } from "@/components/quest-detail-sheet";
+import { Box } from "@/components/ui/box";
 import { router, useLocalSearchParams } from "expo-router";
-import { StyleSheet, View } from "react-native";
 
 /**
  * The quest drawer, reached by opening `/quest/<id>`.
@@ -39,18 +39,11 @@ export default function QuestDetailRoute() {
     }
   };
 
-  return (
-    <View style={styles.container}>
-      <QuestDetailSheet questId={id} onClose={close} />
-    </View>
-  );
-}
-
-const styles = StyleSheet.create({
   // Transparent, so the previous screen shows through between the sheet and the
   // status bar. The sheet draws its own scrim.
-  container: {
-    flex: 1,
-    backgroundColor: "transparent",
-  },
-});
+  return (
+    <Box className="flex-1 bg-transparent">
+      <QuestDetailSheet questId={id} onClose={close} />
+    </Box>
+  );
+}

@@ -1,32 +1,87 @@
-import { LinearGradient } from "expo-linear-gradient";
 import type { ReactNode } from "react";
 import {
-  Pressable,
-  StyleSheet,
-  Text,
-  View,
   type PressableProps,
   type StyleProp,
   type TextStyle,
   type ViewStyle,
 } from "react-native";
 
-export type ButtonVariant = "primary" | "secondary" | "outline" | "dark";
+import {
+  Button as GsButton,
+  ButtonSpinner,
+  ButtonText,
+} from "@/components/ui/button/index";
+import { tva, type VariantProps } from "@gluestack-ui/utils/nativewind-utils";
 
-export interface ButtonProps extends PressableProps {
-  /** Text label displayed inside the button */
+/**
+ * The app's button, on gluestack's Button.
+ *
+ * The public API is the one every screen already calls — `text`, `variant` —
+ * and it is deliberately *not* gluestack's compound API. Twenty-odd screens pass
+ * a label, and rewriting each to `<Button><ButtonText>…</ButtonText></Button>`
+ * would be churn without a behaviour change. What this adapter buys is the parts
+ * a screen would otherwise re-invent: press, focus and disabled states from data
+ * attributes, a spinner slot, and one place where the palette lives.
+ *
+ * `variant` names the intent, so no screen names a colour.
+ */
+const buttonStyle = tva({
+  base: "w-full flex-row items-center justify-center gap-2.5 rounded-full border px-6 py-3.5",
+  variants: {
+    variant: {
+      primary:
+        "bg-primary border-primary-dark data-[hover=true]:bg-primary/90 data-[active=true]:bg-primary-dark",
+      secondary:
+        "bg-secondary border-border data-[hover=true]:bg-secondary/80 data-[active=true]:bg-secondary/70",
+      outline:
+        "bg-transparent border-input data-[hover=true]:bg-accent data-[active=true]:bg-accent/80",
+      dark: "bg-foreground border-foreground data-[hover=true]:bg-foreground/90 data-[active=true]:bg-foreground/80",
+    },
+  },
+  defaultVariants: { variant: "primary" },
+});
+
+const buttonTextStyle = tva({
+  base: "text-sm font-semibold",
+  parentVariants: {
+    variant: {
+      primary: "text-primary-foreground",
+      secondary: "text-secondary-foreground",
+      outline: "text-foreground",
+      dark: "text-background",
+    },
+  },
+});
+
+export type ButtonVariant = NonNullable<
+  VariantProps<typeof buttonStyle>["variant"]
+>;
+
+export interface ButtonProps extends Omit<PressableProps, "children"> {
+  /**
+   * The label, as a plain string. Rendered inside the gluestack text slot so it
+   * inherits the variant's colour.
+   */
   text?: string;
+  /**
+   * The label, pre-built. Takes precedence over `text`; a caller that needs a
+   * colour the variant does not produce passes its own `Text` here.
+   */
+  children?: ReactNode;
   /** Visual button style variant */
   variant?: ButtonVariant;
-  /** Optional icon displayed before the label (or as the main icon) */
+  /** Optional element rendered before the label. An element, not a component. */
   icon?: ReactNode;
-  /** Optional icon displayed after the label */
+  /** Optional element rendered after the label. */
   rightIcon?: ReactNode;
   /** Position of the `icon` prop relative to the text: "left" (default) | "right" */
   iconPosition?: "left" | "right";
-  /** Style override for the text */
+  /**
+   * Style override for the label. Prefer a variant: the only caller that needs
+   * this paints a destructive action, which the variant set does not cover yet.
+   */
   textStyle?: StyleProp<TextStyle>;
-  /** Style override for the button container */
+  /** Style override for the container. Prefer `className`. */
   style?: StyleProp<ViewStyle>;
 }
 
@@ -39,126 +94,38 @@ export function Button({
   textStyle,
   style,
   disabled,
+  children,
   ...props
 }: ButtonProps) {
   const leftIconNode = iconPosition === "left" ? icon : undefined;
   const rightIconNode =
     rightIcon ?? (iconPosition === "right" ? icon : undefined);
 
-  const isPrimary = variant === "primary";
-
-  const content = (
-    <>
-      {isPrimary && <View style={styles.innerShadow} pointerEvents="none" />}
-      {leftIconNode ? (
-        <View style={styles.iconContainer}>{leftIconNode}</View>
-      ) : null}
-      {text ? (
-        <Text
-          style={[
-            styles.text,
-            variant === "secondary" || variant === "outline"
-              ? styles.textDark
-              : styles.textLight,
-            textStyle,
-          ]}
-        >
-          {text}
-        </Text>
-      ) : null}
-      {rightIconNode ? (
-        <View style={styles.iconContainer}>{rightIconNode}</View>
-      ) : null}
-    </>
-  );
-
   return (
-    <Pressable
-      disabled={disabled}
-      style={({ pressed }) => [
-        styles.pressable,
-        pressed && !disabled && styles.pressed,
-        disabled && styles.disabled,
-        style,
-      ]}
+    <GsButton
+      className={buttonStyle({ variant })}
+      style={style}
+      isDisabled={disabled}
       {...props}
     >
-      {isPrimary ? (
-        <LinearGradient
-          colors={["#056DFF", "#3884FF"]}
-          start={{ x: 0, y: 1 }}
-          end={{ x: 0, y: 0 }}
-          style={styles.baseButton}
+      {leftIconNode}
+      {/*
+        `children` wins over `text` when a caller passes both, and a caller that
+        passes only children gets them unstyled rather than wrapped: the one such
+        call site needs its own label colour for the disabled state, which the
+        adapter's per-variant colour would override.
+      */}
+      {children ?? (text ? (
+        <ButtonText
+          className={buttonTextStyle({ parentVariants: { variant } })}
+          style={textStyle}
         >
-          {content}
-        </LinearGradient>
-      ) : (
-        <View style={[styles.baseButton, styles[variant]]}>{content}</View>
-      )}
-    </Pressable>
+          {text}
+        </ButtonText>
+      ) : null)}
+      {rightIconNode}
+    </GsButton>
   );
 }
 
-const styles = StyleSheet.create({
-  pressable: {
-    width: "100%",
-    borderRadius: 999,
-  },
-  pressed: {
-    opacity: 0.88,
-    transform: [{ scale: 0.98 }],
-  },
-  disabled: {
-    opacity: 0.5,
-  },
-  baseButton: {
-    width: "100%",
-    height: 50,
-    flexDirection: "row",
-    paddingVertical: 14,
-    paddingHorizontal: 24,
-    borderRadius: 999,
-    alignItems: "center",
-    justifyContent: "center",
-    overflow: "hidden",
-    gap: 10,
-    borderWidth: 1.5,
-    borderColor: "#045EDE",
-  },
-  dark: {
-    backgroundColor: "#1e1e1e",
-    borderColor: "#1e1e1e",
-  },
-  secondary: {
-    backgroundColor: "#f2f2f7",
-    borderColor: "#e5e7ec",
-  },
-  outline: {
-    backgroundColor: "transparent",
-    borderColor: "#e5e7ec",
-  },
-  innerShadow: {
-    position: "absolute",
-    top: 0,
-    left: 0,
-    right: 0,
-    height: 2,
-    borderRadius: 999,
-    backgroundColor: "#619EFF",
-    opacity: 1,
-  },
-  iconContainer: {
-    alignItems: "center",
-    justifyContent: "center",
-  },
-  text: {
-    fontSize: 14,
-    fontWeight: "600",
-  },
-  textLight: {
-    color: "#ffffff",
-  },
-  textDark: {
-    color: "#1e1e1e",
-  },
-});
+export { ButtonSpinner };

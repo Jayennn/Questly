@@ -4,16 +4,17 @@ import { useState } from "react";
 import {
   ActivityIndicator,
   FlatList,
-  Pressable,
   RefreshControl,
-  StyleSheet,
-  Text,
-  View,
 } from "react-native";
 import { SafeAreaView } from "react-native-safe-area-context";
 
+import { Box } from "@/components/ui/box";
 import { Button } from "@/components/ui/button";
-import { colors, Fonts } from "@/constants/theme";
+import { HStack } from "@/components/ui/hstack";
+import { Pressable } from "@/components/ui/pressable";
+import { Text } from "@/components/ui/text";
+import { VStack } from "@/components/ui/vstack";
+import { colors } from "@/constants/theme";
 import { describeError } from "@/lib/api";
 import {
   CATEGORY_LABELS,
@@ -58,88 +59,102 @@ export default function HistoryScreen() {
   const copy = SCOPE_COPY[scope];
 
   return (
-    <SafeAreaView style={styles.container} edges={["top"]}>
+    <SafeAreaView className="flex-1 bg-background" edges={["top"]}>
       <FlatList
         // Remounted per scope so the list does not open the other side at the
         // scroll position the first one was left at.
         key={scope}
         data={quests}
         keyExtractor={(quest) => quest.id}
-        contentContainerStyle={[
-          styles.content,
-          quests.length === 0 && styles.contentEmpty,
-        ]}
+        contentContainerClassName={
+          quests.length === 0 ? "grow px-5 pt-2 pb-8" : "px-5 pt-2 pb-8"
+        }
         showsVerticalScrollIndicator={false}
         ListHeaderComponent={
-          <View style={styles.header}>
-            <Text style={styles.title}>Mission History</Text>
+          <VStack space="xs" className="pb-4">
+            <Text size="2xl" bold className="tracking-tight text-foreground">
+              Mission History
+            </Text>
             {total > 0 ? (
-              <Text style={styles.subtitle}>
+              <Text size="xs" className="text-muted-foreground">
                 {total === 1 ? "1 quest" : `${total} quests`}
               </Text>
             ) : null}
-            <View style={styles.segments}>
+            <HStack className="mt-3 flex-row gap-1.5 rounded-full bg-secondary p-[3px]">
               {SCOPES.map((entry) => (
                 <Pressable
                   key={entry.value}
                   onPress={() => setScope(entry.value)}
-                  style={[
-                    styles.segment,
-                    scope === entry.value && styles.segmentActive,
-                  ]}
+                  className={
+                    scope === entry.value
+                      ? "flex-1 items-center rounded-full bg-background py-1.5 shadow-sm"
+                      : "flex-1 items-center rounded-full py-1.5"
+                  }
                   accessibilityRole="tab"
                   accessibilityState={{ selected: scope === entry.value }}
                 >
                   <Text
-                    style={[
-                      styles.segmentText,
-                      scope === entry.value && styles.segmentTextActive,
-                    ]}
+                    size="sm"
+                    className={
+                      scope === entry.value
+                        ? "text-foreground"
+                        : "text-tertiary-foreground"
+                    }
                   >
                     {entry.label}
                   </Text>
                 </Pressable>
               ))}
-            </View>
-          </View>
+            </HStack>
+          </VStack>
         }
         renderItem={({ item }) => <QuestRow quest={item} scope={scope} />}
         ListEmptyComponent={
           isPending ? (
-            <ActivityIndicator color={colors.primary} style={styles.spinner} />
+            <ActivityIndicator color={colors.primary} className="mt-8" />
           ) : error ? (
-            <View style={styles.errorCard}>
-              <Text style={styles.errorText}>{describeError(error)}</Text>
+            <VStack space="md" className="rounded-2xl bg-destructive/10 p-4">
+              <Text size="sm" className="text-destructive">
+                {describeError(error)}
+              </Text>
               <Button
                 text="Try again"
                 variant="outline"
                 onPress={() => void refetch()}
               />
-            </View>
+            </VStack>
           ) : (
-            <View style={styles.empty}>
+            <Box className="flex-1 items-center justify-center gap-2">
               <Ionicons
                 name="albums-outline"
                 size={28}
                 color={colors.textTertiary}
               />
-              <Text style={styles.emptyTitle}>{copy.emptyTitle}</Text>
-              <Text style={styles.emptyBody}>{copy.emptyBody}</Text>
-            </View>
+              <Text size="sm" className="text-foreground">
+                {copy.emptyTitle}
+              </Text>
+              <Text size="sm" className="text-center leading-relaxed text-tertiary-foreground">
+                {copy.emptyBody}
+              </Text>
+            </Box>
           )
         }
         ListFooterComponent={
           isFetchingNextPage ? (
-            <ActivityIndicator color={colors.primary} style={styles.footer} />
+            <ActivityIndicator color={colors.primary} className="mt-4" />
           ) : error && quests.length > 0 ? (
             /*
               A page that failed after the first one left rows on screen, so the
               empty-state error never renders. Without this line the list would
               simply stop and look complete.
             */
-            <Text style={styles.footerError}>{describeError(error)}</Text>
+            <Text size="xs" className="mt-4 text-center text-destructive">
+              {describeError(error)}
+            </Text>
           ) : !hasNextPage && quests.length > 0 ? (
-            <Text style={styles.end}>{copy.end}</Text>
+            <Text size="2xs" className="mt-5 text-center text-tertiary-foreground">
+              {copy.end}
+            </Text>
           ) : undefined
         }
         onEndReachedThreshold={0.4}
@@ -195,25 +210,27 @@ const SCOPE_COPY: Record<
 
 /** One quest: what it was, what it paid, and how it ended. */
 function QuestRow({ quest, scope }: { quest: Quest; scope: QuestHistoryScope }) {
-  const tone = statusTone(quest.status);
+  const tone = STATUS_TONE[statusTone(quest.status)];
 
   return (
     <Pressable
-      style={styles.row}
+      className="gap-1.5 border-b border-input py-3.5"
       onPress={() => router.push(`/quest/${quest.id}`)}
       accessibilityRole="button"
       accessibilityLabel={`${quest.title}, ${STATUS_LABELS[quest.status]}`}
     >
-      <View style={styles.rowHeader}>
-        <View style={[styles.pill, tone.pill]}>
-          <Text style={[styles.pillText, tone.text]}>
+      <HStack className="items-center justify-between gap-3">
+        <Box className={`shrink-0 rounded-full px-2.5 py-1 ${tone.pill}`}>
+          <Text size="2xs" bold className={tone.text}>
             {STATUS_LABELS[quest.status]}
           </Text>
-        </View>
-        <Text style={styles.amount}>{formatRupiah(quest.payment_amount)}</Text>
-      </View>
+        </Box>
+        <Text size="sm" bold className="shrink-0 text-foreground">
+          {formatRupiah(quest.payment_amount)}
+        </Text>
+      </HStack>
 
-      <Text style={styles.rowTitle} numberOfLines={2}>
+      <Text size="md" className="text-foreground" numberOfLines={2}>
         {quest.title}
       </Text>
 
@@ -223,7 +240,7 @@ function QuestRow({ quest, scope }: { quest: Quest; scope: QuestHistoryScope }) 
         Quest Giver there is what makes the row readable as work taken on rather
         than work published.
       */}
-      <Text style={styles.rowMeta}>
+      <Text size="xs" className="text-muted-foreground" numberOfLines={2}>
         {CATEGORY_LABELS[quest.category]} ·{" "}
         {scope === "assigned"
           ? `by @${quest.quest_giver.username} · ${formatDate(quest.created_at)}`
@@ -233,156 +250,32 @@ function QuestRow({ quest, scope }: { quest: Quest; scope: QuestHistoryScope }) 
   );
 }
 
+type Tone = "paid" | "ended" | "live";
+
 /**
  * How a status reads at a glance.
  *
  * Three tones, not eight: a payout that happened, an ending that paid nobody, and
  * everything still in flight. More shades would be a legend nobody asked for.
  */
-function statusTone(status: QuestStatus): {
-  pill: { backgroundColor: string };
-  text: { color: string };
-} {
+function statusTone(status: QuestStatus): Tone {
   if (status === "paid" || status === "completed") {
-    return {
-      pill: { backgroundColor: "#e3f8e9" },
-      text: { color: "#1f7a3f" },
-    };
+    return "paid";
   }
   if (status === "cancelled" || status === "expired") {
-    return {
-      pill: { backgroundColor: "#f0f0f3" },
-      text: { color: colors.textTertiary },
-    };
+    return "ended";
   }
-  return {
-    pill: { backgroundColor: colors.primaryLight },
-    text: { color: colors.primary },
-  };
+  return "live";
 }
 
-const styles = StyleSheet.create({
-  container: { flex: 1, backgroundColor: colors.background },
-  content: { paddingHorizontal: 16, paddingTop: 8, paddingBottom: 32 },
-  contentEmpty: { flexGrow: 1 },
-  header: { gap: 2, paddingBottom: 16 },
-  title: {
-    fontSize: 20,
-    fontWeight: "500",
-    color: colors.textPrimary,
-    fontFamily: Fonts?.sans,
-    letterSpacing: -0.4,
-  },
-  subtitle: {
-    fontSize: 12,
-    color: colors.textSecondary,
-    fontFamily: Fonts?.sans,
-  },
-  segments: {
-    flexDirection: "row",
-    gap: 6,
-    marginTop: 12,
-    padding: 3,
-    borderRadius: 999,
-    backgroundColor: colors.surface,
-  },
-  segment: {
-    flex: 1,
-    alignItems: "center",
-    paddingVertical: 7,
-    borderRadius: 999,
-  },
-  segmentActive: {
-    backgroundColor: colors.background,
-    // A shadow rather than a border: the active pill sits on the grey track the
-    // way the platform's own segmented control does.
-    shadowColor: "#000",
-    shadowOpacity: 0.08,
-    shadowRadius: 4,
-    shadowOffset: { width: 0, height: 1 },
-    elevation: 1,
-  },
-  segmentText: {
-    fontSize: 13,
-    fontWeight: "500",
-    color: colors.textTertiary,
-    fontFamily: Fonts?.sans,
-  },
-  segmentTextActive: { color: colors.textPrimary },
-  row: {
-    gap: 6,
-    paddingVertical: 14,
-    borderBottomWidth: 1,
-    borderBottomColor: "#e5e7ec",
-  },
-  rowHeader: {
-    flexDirection: "row",
-    alignItems: "center",
-    justifyContent: "space-between",
-    gap: 12,
-  },
-  pill: { borderRadius: 999, paddingVertical: 3, paddingHorizontal: 10 },
-  pillText: {
-    fontSize: 11,
-    fontWeight: "600",
-    fontFamily: Fonts?.sans,
-  },
-  amount: {
-    fontSize: 14,
-    fontWeight: "600",
-    color: colors.textPrimary,
-    fontFamily: Fonts?.sans,
-  },
-  rowTitle: {
-    fontSize: 15,
-    lineHeight: 20,
-    color: colors.textPrimary,
-    fontFamily: Fonts?.sans,
-  },
-  rowMeta: {
-    fontSize: 12,
-    color: colors.textSecondary,
-    fontFamily: Fonts?.sans,
-  },
-  spinner: { marginTop: 32 },
-  footer: { marginTop: 16 },
-  footerError: {
-    marginTop: 16,
-    fontSize: 12,
-    textAlign: "center",
-    color: colors.error,
-    fontFamily: Fonts?.sans,
-  },
-  end: {
-    marginTop: 20,
-    fontSize: 11,
-    textAlign: "center",
-    color: colors.textTertiary,
-    fontFamily: Fonts?.sans,
-  },
-  errorCard: {
-    gap: 12,
-    padding: 16,
-    borderRadius: 16,
-    backgroundColor: "#fff4f3",
-  },
-  errorText: {
-    fontSize: 13,
-    color: colors.error,
-    fontFamily: Fonts?.sans,
-  },
-  empty: { flex: 1, alignItems: "center", justifyContent: "center", gap: 8 },
-  emptyTitle: {
-    fontSize: 15,
-    fontWeight: "500",
-    color: colors.textPrimary,
-    fontFamily: Fonts?.sans,
-  },
-  emptyBody: {
-    fontSize: 13,
-    lineHeight: 19,
-    textAlign: "center",
-    color: colors.textTertiary,
-    fontFamily: Fonts?.sans,
-  },
-});
+/**
+ * The three tones, as classNames rather than style objects.
+ *
+ * `ended` is `bg-muted` with a darker text token than `muted-foreground`: 11px
+ * text on that grey needs more than the tertiary grey to stay readable.
+ */
+const STATUS_TONE: Record<Tone, { pill: string; text: string }> = {
+  paid: { pill: "bg-success/15", text: "text-success" },
+  ended: { pill: "bg-muted", text: "text-secondary-foreground/80" },
+  live: { pill: "bg-accent", text: "text-primary" },
+};

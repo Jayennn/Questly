@@ -158,6 +158,36 @@ export function useApplyToQuest() {
   });
 }
 
+/** What `POST /quests/<id>/start/` answers: the quest it moved to `in_progress`. */
+export interface StartWorkResult {
+  quest: { id: string; status: string; started_at: string };
+}
+
+/**
+ * Start work on an accepted quest (E-31).
+ *
+ * Explicit rather than implied by opening the quest: the server keeps the
+ * assignment `accepted` until the Adventurer says they began, because that is
+ * the status under which they may still withdraw without losing their completion
+ * record. Both sides' lists change, so the whole `["quests"]` prefix is
+ * invalidated beside the detail.
+ */
+export function useStartWork(questId: string | undefined) {
+  const queryClient = useQueryClient();
+
+  return useMutation({
+    mutationFn: () =>
+      request<StartWorkResult>(`/quests/${questId}/start/`, {
+        method: "POST",
+        body: {},
+      }),
+    onSuccess: () => {
+      void queryClient.invalidateQueries({ queryKey: queryKeys.quest(questId ?? "") });
+      void queryClient.invalidateQueries({ queryKey: ["quests"] });
+    },
+  });
+}
+
 /**
  * Publish a quest (E-21).
  *

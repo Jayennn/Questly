@@ -33,17 +33,37 @@ runtime:
         test("the password and its hash are absent", function () {
           expect(res.getBody().data).to.not.have.property("password");
         });
+        test("the public half and the derived legal name are present", function () {
+          const data = res.getBody().data;
+          expect(data).to.have.property("bio");
+          expect(data).to.have.property("social_media");
+          // `full_name` is derived from the approved identity submission, so it
+          // is null until a reviewer approves one — never invented here.
+          expect(data).to.have.property("full_name");
+          expect(data).to.have.property("photo_url");
+        });
+        test("the object key is not part of the profile", function () {
+          // `avatar_key` is what a client could build a URL from; it is never
+          // returned.
+          expect(res.getBody().data).to.not.have.property("avatar_key");
+        });
 
 docs: |-
   Read the authenticated caller's own profile (`GET /api/v1/users/me/`).
   Authenticated.
 
-  This is the only endpoint that returns the caller's own `email` and
-  `phone_number`; `users/Read Public Profile` deliberately omits both.
+  This is the only endpoint that returns the caller's own `email`,
+  `phone_number` and `full_name`; `users/Read Public Profile` deliberately omits
+  all three. `full_name` is the legal name on the newest approved identity
+  submission — the same row the withdrawal name-match rule reads — and is null
+  when there is none on file.
 
   `account_status` and `verification_status` are reported separately and are
   never derived from each other: a sanction and a verification decision are
   independent, so an approved identity does not lift a suspension.
+
+  `photo_url` is null until `users/Upload Avatar` runs; when present it is a
+  signed URL valid for ten minutes, reissued on every read.
 
   Expected: 200 with the profile object under `data`.
   Errors: 401 with no token, or with a token that is malformed, expired, or

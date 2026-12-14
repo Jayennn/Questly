@@ -1,18 +1,37 @@
+import { Button } from "@/components/ui/button";
+import { HStack } from "@/components/ui/hstack";
+import { StyledImage } from "@/components/ui/interop";
+import { Pressable } from "@/components/ui/pressable";
+import { Text } from "@/components/ui/text";
+import { VStack } from "@/components/ui/vstack";
+import { colors } from "@/constants/theme";
 import { describeError } from "@/lib/api";
 import { formatRupiah } from "@/lib/format";
 import type { TopUp } from "@/lib/types";
 import { Ionicons } from "@expo/vector-icons";
-import { LinearGradient } from "expo-linear-gradient";
-import {
-  ActivityIndicator,
-  Image,
-  Pressable,
-  ScrollView,
-  Text,
-  View,
-} from "react-native";
+import { ActivityIndicator, ScrollView } from "react-native";
 
-import { styles } from "./styles";
+import {
+  amountLabelClass,
+  backButtonClass,
+  channelClass,
+  contentContainerClass,
+  devButtonClass,
+  devTextClass,
+  errorClass,
+  headerClass,
+  paidBodyClass,
+  paidBoxClass,
+  qrFrameClass,
+  qrHintClass,
+  qrImageClass,
+  qrSectionClass,
+  sandboxNoteClass,
+  sandboxTextClass,
+  waitingClass,
+  waitingTextClass,
+} from "./styles";
+import { Heading } from "@/components/ui/heading";
 
 /**
  * The code to pay, or the gateway's verdict on it.
@@ -42,116 +61,127 @@ export function PaymentView({
 }) {
   return (
     <ScrollView
-      style={styles.container}
-      contentContainerStyle={styles.contentContainer}
+      className="flex-1"
+      contentContainerClassName={contentContainerClass}
       showsVerticalScrollIndicator={false}
     >
-      <View style={styles.header}>
-        <Pressable style={styles.backButton} onPress={onReset} hitSlop={8}>
-          <Text style={styles.backArrow}>←</Text>
+      <HStack className={headerClass}>
+        <Pressable
+          className={backButtonClass}
+          onPress={onReset}
+          hitSlop={8}
+          accessibilityRole="button"
+          accessibilityLabel="Go back"
+        >
+          <Ionicons name="arrow-back" size={20} color={colors.textPrimary} />
         </Pressable>
-        <Text style={styles.headerTitle}>Pembayaran</Text>
-      </View>
+        <Heading size="md" className="text-foreground">
+          Pembayaran
+        </Heading>
+      </HStack>
 
-      <View style={styles.qrSection}>
+      <VStack className={qrSectionClass}>
         {topUp.status !== "paid" ? (
           <>
-            <Text style={styles.amountLabel}>Total</Text>
-            <Text style={styles.amountValue}>
-              {formatRupiah(Number(topUp.amount))}
+            <Text size="sm" className={amountLabelClass}>
+              Total
             </Text>
+            <Heading size="2xl" className="text-foreground">
+              {formatRupiah(Number(topUp.amount))}
+            </Heading>
           </>
         ) : null}
 
         {topUp.status === "paid" ? (
-          <View style={styles.paidBox}>
-            <Ionicons name="checkmark-circle" size={44} color="#34c759" />
-            <Text style={styles.paidTitle}>Top-up berhasil</Text>
-            <Text style={styles.paidBody}>Saldo sudah masuk ke dompet kamu.</Text>
-          </View>
-        ) : topUp.status === "expired" || topUp.status === "failed" ? (
-          <View style={styles.paidBox}>
-            <Ionicons name="close-circle" size={44} color="#ff3b30" />
-            <Text style={styles.paidTitle}>
-              {topUp.status === "expired" ? "Kode kedaluwarsa" : "Top-up gagal"}
+          <VStack className={paidBoxClass}>
+            <Ionicons name="checkmark-circle" size={44} color={colors.success} />
+            <Heading size="md" className="text-foreground">
+              Top-up berhasil
+            </Heading>
+            <Text size="sm" className={paidBodyClass}>
+              Saldo sudah masuk ke dompet kamu.
             </Text>
-            <Text style={styles.paidBody}>
+          </VStack>
+        ) : topUp.status === "expired" || topUp.status === "failed" ? (
+          <VStack className={paidBoxClass}>
+            <Ionicons name="close-circle" size={44} color={colors.error} />
+            <Heading size="md" className="text-foreground">
+              {topUp.status === "expired" ? "Kode kedaluwarsa" : "Top-up gagal"}
+            </Heading>
+            <Text size="sm" className={paidBodyClass}>
               Tidak ada dana yang terpotong. Coba lagi dengan nominal baru.
             </Text>
-          </View>
+          </VStack>
         ) : (
           <>
-            <View style={styles.qrFrame}>
+            <VStack className={qrFrameClass}>
               {topUp.qr_image ? (
-                <Image
+                <StyledImage
                   source={{ uri: topUp.qr_image }}
-                  style={styles.qrImage}
-                  resizeMode="contain"
+                  className={qrImageClass}
+                  contentFit="contain"
                 />
               ) : (
-                <ActivityIndicator color="#056DFF" />
+                <ActivityIndicator color={colors.primary} />
               )}
-            </View>
-            <Text style={styles.channel}>QRIS · {topUp.channel_code}</Text>
+            </VStack>
+            <Text size="xs" className={channelClass}>
+              QRIS · {topUp.channel_code}
+            </Text>
             {topUp.scannable ? (
-              <Text style={styles.qrHint}>
+              <Text size="sm" className={qrHintClass}>
                 Buka aplikasi bank atau e-wallet, pilih Scan QR, lalu arahkan ke
                 kode di atas. Halaman ini diperbarui otomatis.
               </Text>
             ) : (
-              <View style={styles.sandboxNote}>
+              <HStack className={sandboxNoteClass}>
                 <Ionicons
                   name="information-circle-outline"
                   size={16}
-                  color="#b26a00"
+                  color={colors.warning}
                 />
-                <Text style={styles.sandboxText}>
+                <Text size="xs" className={sandboxTextClass}>
                   Mode sandbox: kode ini tidak bisa discan. Pakai “Simulasikan
                   pembayaran” di bawah untuk menguji alurnya.
                 </Text>
-              </View>
+              </HStack>
             )}
-            <View style={styles.waiting}>
-              <ActivityIndicator size="small" color="#056DFF" />
-              <Text style={styles.waitingText}>Menunggu pembayaran</Text>
-            </View>
+            <HStack className={waitingClass}>
+              <ActivityIndicator size="small" color={colors.primary} />
+              <Text size="sm" className={waitingTextClass}>
+                Menunggu pembayaran
+              </Text>
+            </HStack>
           </>
         )}
-      </View>
+      </VStack>
 
       {topUp.status === "pending" ? (
         <Pressable
           onPress={onSimulate}
           disabled={simulating}
-          style={styles.devButton}
+          className={devButtonClass}
         >
           {simulating ? (
-            <ActivityIndicator color="#8e8e93" />
+            <ActivityIndicator color={colors.textSecondary} />
           ) : (
-            <Text style={styles.devText}>Simulasikan pembayaran (sandbox)</Text>
+            <Text size="sm" className={devTextClass}>
+              Simulasikan pembayaran (sandbox)
+            </Text>
           )}
         </Pressable>
       ) : null}
 
       {simulateError ? (
-        <Text style={styles.error}>{describeError(simulateError)}</Text>
+        <Text size="sm" className={errorClass}>
+          {describeError(simulateError)}
+        </Text>
       ) : null}
 
-      <Pressable
+      <Button
+        text={topUp.status === "paid" ? "Kembali ke beranda" : "Ganti nominal"}
         onPress={topUp.status === "paid" ? onHome : onReset}
-        style={({ pressed }) => [styles.wrapper, pressed && { opacity: 0.9 }]}
-      >
-        <LinearGradient
-          colors={["#056DFF", "#3884FF"]}
-          start={{ x: 0, y: 1 }}
-          end={{ x: 0, y: 0 }}
-          style={styles.gradientButton}
-        >
-          <Text style={styles.buttonText}>
-            {topUp.status === "paid" ? "Kembali ke beranda" : "Ganti nominal"}
-          </Text>
-        </LinearGradient>
-      </Pressable>
+      />
     </ScrollView>
   );
 }

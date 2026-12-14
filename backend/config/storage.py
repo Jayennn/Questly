@@ -68,9 +68,14 @@ class KTPStorage(S3Storage):
         super().__init__(**defaults)
 
 
-def ktp_storage() -> KTPStorage:
-    """One instance per call, so `override_settings` in a test takes effect."""
-    return KTPStorage()
+def ktp_storage(**params: Any) -> KTPStorage:
+    """One instance per call, so `override_settings` in a test takes effect.
+
+    `params` overrides the class defaults. The one caller that needs it is
+    `presigned_url`, which signs for the address the reader uses rather than the
+    one the server writes through.
+    """
+    return KTPStorage(**params)
 
 
 class EvidenceStorage(S3Storage):
@@ -104,6 +109,47 @@ class EvidenceStorage(S3Storage):
         super().__init__(**defaults)
 
 
-def evidence_storage() -> EvidenceStorage:
+def evidence_storage(**params: Any) -> EvidenceStorage:
+    """One instance per call, so `override_settings` in a test takes effect.
+
+    `params` overrides the class defaults, for the same reason `ktp_storage`
+    takes them: a signed read URL is minted for the reader's host.
+    """
+    return EvidenceStorage(**params)
+
+
+class AvatarStorage(S3Storage):
+    """Profile photos. A private bucket, read through a signed URL.
+
+    Private despite the photo being public-facing: "public" means every signed-in
+    account may see it, not that anyone holding a URL may. A stable public URL
+    would be an avatar image that outlives the account that uploaded it and
+    cannot be withdrawn.
+    """
+
+    def __init__(self, **params: Any) -> None:
+        defaults: dict[str, Any] = {
+            "bucket_name": settings.AVATAR_BUCKET_NAME,
+            "access_key": settings.AWS_ACCESS_KEY_ID or None,
+            "secret_key": settings.AWS_SECRET_ACCESS_KEY or None,
+            "endpoint_url": settings.AWS_S3_ENDPOINT_URL or None,
+            "region_name": settings.AWS_S3_REGION_NAME,
+            "addressing_style": settings.AWS_S3_ADDRESSING_STYLE,
+            "signature_version": settings.AWS_S3_SIGNATURE_VERSION,
+            "default_acl": None,
+            "querystring_auth": True,
+            "querystring_expire": settings.PRESIGNED_URL_TTL_SECONDS,
+            "file_overwrite": False,
+            "custom_domain": None,
+            "object_parameters": {
+                "CacheControl": "private, no-store",
+                "ContentDisposition": "inline",
+            },
+        }
+        defaults.update(params)
+        super().__init__(**defaults)
+
+
+def avatar_storage(**params: Any) -> AvatarStorage:
     """One instance per call, so `override_settings` in a test takes effect."""
-    return EvidenceStorage()
+    return AvatarStorage(**params)

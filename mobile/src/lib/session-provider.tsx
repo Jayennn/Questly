@@ -27,7 +27,39 @@ interface SessionState {
   /** "loading" while a stored session is still being checked on cold start. */
   status: "loading" | "signedOut" | "signedIn";
   signIn: (email: string, password: string) => Promise<void>;
+  signUp: (input: SignUpInput) => Promise<void>;
   signOut: () => Promise<void>;
+}
+
+/**
+ * What `POST /auth/register/` accepts, already normalised by the form.
+ *
+ * The phone number is E.164 by the time it gets here: the backend stores what it
+ * is given, so a local `0812…` would be saved as a number nothing else on the
+ * platform can dial.
+ */
+export interface SignUpInput {
+  username: string;
+  email: string;
+  /** E.164, e.g. `+628123456789`. */
+  phoneNumber: string;
+  password: string;
+}
+
+/**
+ * The account exists, but starting a session for it did not.
+ *
+ * Registration and login are two requests, so the second can fail on its own —
+ * a dropped connection, or the login throttle. That is not a registration
+ * failure: the account is real, and telling the user to fix their form would
+ * send them into a duplicate-email refusal they cannot get out of. The screen
+ * names this case so it can point at the login form instead.
+ */
+export class AccountCreatedButNotSignedIn extends Error {
+  constructor(readonly reason: unknown) {
+    super("The account was created, but signing in failed.");
+    this.name = "AccountCreatedButNotSignedIn";
+  }
 }
 
 const SessionContext = createContext<SessionState | null>(null);
@@ -113,9 +145,40 @@ export function SessionProvider({ children }: { children: ReactNode }) {
     setStatus("signedOut");
   }, [queryClient]);
 
+  /**
+   * Create an account, then sign in as it.
+   *
+   * Two calls on purpose: `POST /auth/register/` deliberately issues no tokens,
+   * so one code path — `signIn` — stays responsible for starting a session. A
+   * registration that fails leaves the caller signed out and nothing behind; a
+   * sign-in that fails after a successful registration is reported as
+   * `AccountCreatedButNotSignedIn`, because the account does exist and retrying
+   * the form would only answer "that email is taken".
+   */
+  const signUp = useCallback(
+    async (input: SignUpInput) => {
+      await request<User>("/auth/register/", {
+        method: "POST",
+        body: {
+          username: input.username,
+          email: input.email,
+          phone_number: input.phoneNumber,
+          password: input.password,
+        },
+        authenticated: false,
+      });
+      try {
+        await signIn(input.email, input.password);
+      } catch (error) {
+        throw new AccountCreatedButNotSignedIn(error);
+      }
+    },
+    [signIn],
+  );
+
   const value = useMemo<SessionState>(
-    () => ({ status, signIn, signOut }),
-    [status, signIn, signOut],
+    () => ({ status, signIn, signUp, signOut }),
+    [status, signIn, signUp, signOut],
   );
 
   return <SessionContext value={value}>{children}</SessionContext>;

@@ -1,9 +1,37 @@
 import { useState } from "react";
+import { SearchIcon, XIcon } from "lucide-react";
 
-import { EmptyState, ErrorNotice, PageHeader, Pagination } from "@/components/page";
+import {
+  CopyId,
+  DataState,
+  PageHeader,
+  Pagination,
+} from "@/components/page";
 import { Badge } from "@/components/ui/badge";
 import { Button } from "@/components/ui/button";
-import { Input } from "@/components/ui/input";
+import { ChevronDownIcon } from "lucide-react";
+import {
+  InputGroup,
+  InputGroupAddon,
+  InputGroupInput,
+} from "@/components/ui/input-group";
+import {
+  Select,
+  SelectContent,
+  SelectItem,
+  SelectTrigger,
+  SelectValue,
+} from "@/components/ui/select";
+import { Spinner } from "@/components/ui/spinner";
+import {
+  Table,
+  TableBody,
+  TableCell,
+  TableHead,
+  TableHeader,
+  TableRow,
+} from "@/components/ui/table";
+import { actionLabel, AUDIT_ACTIONS, OBJECT_TYPES, objectTypeLabel } from "@/lib/audit";
 import { fieldError } from "@/lib/errors";
 import { formatDateTime, humanize } from "@/lib/format";
 import { useAuditLogs, type AuditLogFilters } from "@/lib/queries";
@@ -18,48 +46,9 @@ import type { AuditLogRow } from "@/lib/types";
  * object id — because a filter the reader invents is a query that answers a
  * question the log does not record.
  *
- * The action and object-type catalogues below mirror `AuditAction` and
- * `OBJECT_TYPES` in the backend (`apps/audit/models/log.py`,
- * `apps/audit/services.py`). They are closed lists there and the endpoint refuses
- * a value outside them, so a stale entry here fails loudly with the API's own
- * "must be one of …" rather than silently filtering to nothing. That is the
- * reason to keep them here at all: a free-text action box would let a typo look
- * like an event that never happened.
+ * The action and target-type catalogues live in `lib/audit.ts`, because the
+ * dashboard prints the same words for the same rows.
  */
-const AUDIT_ACTIONS = [
-  { value: "quest_deleted", label: "Quest deleted" },
-  { value: "quest_delete_refused", label: "Quest delete refused" },
-  { value: "report_forwarded", label: "Report forwarded" },
-  { value: "report_rejected", label: "Report rejected" },
-  { value: "user_suspended", label: "User suspended" },
-  { value: "user_banned", label: "User banned" },
-  { value: "sanction_lifted", label: "Sanction lifted" },
-  { value: "verification_approved", label: "Verification approved" },
-  { value: "verification_rejected", label: "Verification rejected" },
-  { value: "verification_review_claimed", label: "Verification review claimed" },
-  { value: "verification_expired", label: "Verification expired" },
-  { value: "ktp_document_viewed", label: "KTP document viewed" },
-  { value: "ktp_document_purged", label: "KTP document purged" },
-  { value: "escrow_held", label: "Escrow held" },
-  { value: "escrow_released", label: "Escrow released" },
-  { value: "escrow_refunded", label: "Escrow refunded" },
-  { value: "withdrawal_reserved", label: "Withdrawal reserved" },
-  { value: "withdrawal_settled", label: "Withdrawal settled" },
-  { value: "withdrawal_failed", label: "Withdrawal failed" },
-  { value: "assignment_cancelled", label: "Assignment cancelled" },
-];
-
-const OBJECT_TYPES = [
-  { value: "quest", label: "Quest" },
-  { value: "user", label: "User" },
-  { value: "user_verification", label: "User verification" },
-  { value: "report", label: "Report" },
-  { value: "payment_transaction", label: "Payment transaction" },
-  { value: "withdrawal", label: "Withdrawal" },
-  { value: "ledger_transaction", label: "Ledger transaction" },
-  { value: "message", label: "Message" },
-];
-
 const NO_FILTERS: AuditLogFilters = {
   action: "",
   objectType: "",
@@ -97,62 +86,63 @@ export function AuditLogRoute() {
       />
 
       <form
-        className="flex flex-wrap items-end gap-3 text-sm"
+        className="flex flex-wrap items-center gap-2"
         onSubmit={(event) => {
           event.preventDefault();
           setApplied({ ...draft, page: 1 });
         }}
       >
-        <label className="flex flex-col gap-1">
-          <span className="text-xs uppercase tracking-wide text-muted-foreground">
-            Action
-          </span>
-          <select
-            className="h-8 rounded-lg border bg-transparent px-2 text-sm"
-            value={draft.action}
-            onChange={(event) =>
-              setDraft((current) => ({ ...current, action: event.target.value }))
-            }
-          >
-            <option value="">Any action</option>
+        <Select
+          value={draft.action === "" ? "any" : draft.action}
+          onValueChange={(value) =>
+            setDraft((current) => ({
+              ...current,
+              action: value === "any" ? "" : value,
+            }))
+          }
+        >
+          <SelectTrigger size="sm" className="w-52">
+            <SelectValue placeholder="Action" />
+          </SelectTrigger>
+          <SelectContent>
+            <SelectItem value="any">Any action</SelectItem>
             {AUDIT_ACTIONS.map((option) => (
-              <option key={option.value} value={option.value}>
+              <SelectItem key={option.value} value={option.value}>
                 {option.label}
-              </option>
+              </SelectItem>
             ))}
-          </select>
-        </label>
+          </SelectContent>
+        </Select>
 
-        <label className="flex flex-col gap-1">
-          <span className="text-xs uppercase tracking-wide text-muted-foreground">
-            Target type
-          </span>
-          <select
-            className="h-8 rounded-lg border bg-transparent px-2 text-sm"
-            value={draft.objectType}
-            onChange={(event) =>
-              setDraft((current) => ({
-                ...current,
-                objectType: event.target.value,
-              }))
-            }
-          >
-            <option value="">Any target</option>
+        <Select
+          value={draft.objectType === "" ? "any" : draft.objectType}
+          onValueChange={(value) =>
+            setDraft((current) => ({
+              ...current,
+              objectType: value === "any" ? "" : value,
+            }))
+          }
+        >
+          <SelectTrigger size="sm" className="w-48">
+            <SelectValue placeholder="Target type" />
+          </SelectTrigger>
+          <SelectContent>
+            <SelectItem value="any">Any target</SelectItem>
             {OBJECT_TYPES.map((option) => (
-              <option key={option.value} value={option.value}>
+              <SelectItem key={option.value} value={option.value}>
                 {option.label}
-              </option>
+              </SelectItem>
             ))}
-          </select>
-        </label>
+          </SelectContent>
+        </Select>
 
-        <label className="flex flex-col gap-1">
-          <span className="text-xs uppercase tracking-wide text-muted-foreground">
-            Target id
-          </span>
-          <Input
-            className="w-64 font-mono"
-            placeholder="UUID"
+        <InputGroup className="w-full sm:w-56">
+          <InputGroupAddon>
+            <SearchIcon />
+          </InputGroupAddon>
+          <InputGroupInput
+            className="font-mono"
+            placeholder="Target id"
             value={draft.objectId}
             onChange={(event) =>
               setDraft((current) => ({
@@ -162,75 +152,75 @@ export function AuditLogRoute() {
             }
             aria-invalid={Boolean(fieldError(log.error, "object_id"))}
           />
-          {fieldError(log.error, "object_id") ? (
-            <span className="text-xs text-destructive">
-              {fieldError(log.error, "object_id")}
-            </span>
-          ) : null}
-        </label>
+        </InputGroup>
 
-        <label className="flex flex-col gap-1">
-          <span className="text-xs uppercase tracking-wide text-muted-foreground">
-            Actor id
-          </span>
-          <Input
-            className="w-64 font-mono"
-            placeholder="UUID"
+        <InputGroup className="w-full sm:w-56">
+          <InputGroupAddon>
+            <SearchIcon />
+          </InputGroupAddon>
+          <InputGroupInput
+            className="font-mono"
+            placeholder="Actor id"
             value={draft.actorId}
             onChange={(event) =>
-              setDraft((current) => ({ ...current, actorId: event.target.value }))
+              setDraft((current) => ({
+                ...current,
+                actorId: event.target.value,
+              }))
             }
             aria-invalid={Boolean(fieldError(log.error, "actor_id"))}
           />
-          {fieldError(log.error, "actor_id") ? (
-            <span className="text-xs text-destructive">
-              {fieldError(log.error, "actor_id")}
-            </span>
-          ) : null}
-        </label>
+        </InputGroup>
 
-        <div className="flex items-center gap-2">
-          <Button type="submit">Apply filters</Button>
-          <Button
-            type="button"
-            variant="outline"
-            onClick={() => {
-              setDraft(NO_FILTERS);
-              setApplied(NO_FILTERS);
-            }}
-            disabled={isBlank(draft) && isBlank(applied)}
-          >
-            Clear
-          </Button>
-        </div>
+        <Button type="submit" size="sm">
+          Apply
+        </Button>
+        <Button
+          type="button"
+          variant="outline"
+          size="sm"
+          onClick={() => {
+            setDraft(NO_FILTERS);
+            setApplied(NO_FILTERS);
+          }}
+          disabled={isBlank(draft) && isBlank(applied)}
+        >
+          <XIcon />
+          Clear
+        </Button>
+
+        {log.isFetching && !log.isPending ? (
+          <Spinner className="text-muted-foreground" />
+        ) : null}
       </form>
 
-      <ErrorNotice error={log.error} />
-
-      {log.isPending ? (
-        <EmptyState>Loading the log…</EmptyState>
-      ) : log.isError ? null : rows.length === 0 ? (
-        <EmptyState>No entries match these filters.</EmptyState>
-      ) : (
-        <div className="overflow-x-auto">
-          <table className="w-full min-w-3xl border-collapse text-sm">
-            <thead>
-              <tr className="border-b text-left text-xs uppercase tracking-wide text-muted-foreground">
-                <th className="py-2 pr-4 font-medium">When</th>
-                <th className="py-2 pr-4 font-medium">Actor</th>
-                <th className="py-2 pr-4 font-medium">Action</th>
-                <th className="py-2 pr-4 font-medium">Target</th>
-                <th className="py-2 font-medium">Metadata</th>
-              </tr>
-            </thead>
-            <tbody>
+      <DataState
+        isPending={log.isPending}
+        isError={log.isError}
+        error={log.error}
+        isEmpty={rows.length === 0}
+        loading="the log"
+        empty="No entries match these filters."
+      >
+        <div className="overflow-hidden rounded-lg border">
+          <Table>
+            <TableHeader>
+              <TableRow>
+                <TableHead className="w-44">When</TableHead>
+                <TableHead className="w-52">Actor</TableHead>
+                <TableHead>Action</TableHead>
+                <TableHead className="hidden md:table-cell">Target</TableHead>
+                <TableHead className="w-10" />
+              </TableRow>
+            </TableHeader>
+            <TableBody>
               {rows.map((row) => (
                 <LogRow key={row.id} row={row} />
               ))}
-            </tbody>
-          </table>
+            </TableBody>
+          </Table>
         </div>
-      )}
+      </DataState>
 
       {log.data ? (
         <Pagination
@@ -245,48 +235,83 @@ export function AuditLogRoute() {
 }
 
 function LogRow({ row }: { row: AuditLogRow }) {
+  /**
+   * Expanded here rather than through `Collapsible`.
+   *
+   * A collapsible cannot wrap two table rows: `asChild` needs one element, and
+   * a fragment is not one — React refuses the `data-state` prop it forwards.
+   * The detail is a sibling row, so the row owns the boolean and renders the
+   * second row itself.
+   */
+  const [expanded, setExpanded] = useState(false);
+  const hasMetadata = Object.keys(row.metadata).length > 0;
+
   return (
-    <tr className="border-b align-top">
-      <td className="py-3 pr-4 whitespace-nowrap">
-        {formatDateTime(row.created_at)}
-      </td>
-      <td className="py-3 pr-4">
-        <div className="flex flex-col">
-          <span>{row.actor.username}</span>
-          {/*
-            A null id is an entry no human wrote — a sweep or a gateway callback —
-            and the username is the label the writer recorded for itself. Saying so
-            keeps "system" from reading like an account named system.
-          */}
-          {row.actor.id === null ? (
-            <span className="text-xs text-muted-foreground">no human actor</span>
-          ) : (
-            <span className="font-mono text-xs text-muted-foreground">
-              {row.actor.id}
+    <>
+      <TableRow>
+        <TableCell className="whitespace-nowrap text-muted-foreground">
+          {formatDateTime(row.created_at)}
+        </TableCell>
+        <TableCell>
+          <div className="flex min-w-0 flex-col">
+            <span className="truncate" title={row.actor.username}>
+              {row.actor.username}
             </span>
-          )}
-        </div>
-      </td>
-      <td className="py-3 pr-4">
-        <Badge variant="outline">{humanize(row.action)}</Badge>
-      </td>
-      <td className="py-3 pr-4">
-        <div className="flex flex-col gap-1">
-          <Badge variant="secondary">{humanize(row.object_type)}</Badge>
-          <span className="font-mono text-xs text-muted-foreground">
-            {row.object_id ?? "—"}
-          </span>
-        </div>
-      </td>
-      <td className="py-3">
-        <Metadata value={row.metadata} />
-      </td>
-    </tr>
+            {/*
+              A null id is an entry no human wrote — a sweep or a gateway
+              callback — and the username is the label the writer recorded for
+              itself. Saying so keeps "system" from reading like an account
+              named system.
+            */}
+            {row.actor.id === null ? (
+              <span className="text-xs text-muted-foreground">
+                no human actor
+              </span>
+            ) : (
+              <CopyId value={row.actor.id} />
+            )}
+          </div>
+        </TableCell>
+        <TableCell>
+          <Badge variant="outline">{actionLabel(row.action)}</Badge>
+        </TableCell>
+        <TableCell className="hidden md:table-cell">
+          <div className="flex min-w-0 flex-col gap-0.5">
+            <span className="text-xs text-muted-foreground">
+              {objectTypeLabel(row.object_type)}
+            </span>
+            <CopyId value={row.object_id} />
+          </div>
+        </TableCell>
+        <TableCell className="text-right">
+          {hasMetadata ? (
+            <Button
+              variant="ghost"
+              size="icon-sm"
+              aria-expanded={expanded}
+              aria-label={expanded ? "Hide recorded detail" : "Show recorded detail"}
+              onClick={() => setExpanded((current) => !current)}
+            >
+              <ChevronDownIcon
+                className={expanded ? "rotate-180 transition-transform" : "transition-transform"}
+              />
+            </Button>
+          ) : null}
+        </TableCell>
+      </TableRow>
+      {expanded && hasMetadata ? (
+        <TableRow className="bg-muted/40 hover:bg-muted/40">
+          <TableCell colSpan={5}>
+            <Metadata value={row.metadata} />
+          </TableCell>
+        </TableRow>
+      ) : null}
+    </>
   );
 }
 
 /**
- * The entry's recorded detail, as key/value lines.
+ * The entry's recorded detail, as key/value pairs.
  *
  * Rendered generically rather than per action: the backend writes a different
  * metadata shape for each event, and a screen that knew them all would need a
@@ -294,32 +319,22 @@ function LogRow({ row }: { row: AuditLogRow }) {
  * are not scalars are shown as JSON, which is what they are.
  */
 function Metadata({ value }: { value: Record<string, unknown> }) {
-  const entries = Object.entries(value);
-  if (entries.length === 0) {
-    return <span className="text-xs text-muted-foreground">—</span>;
-  }
-
   return (
-    <dl className="flex flex-col gap-0.5 text-xs">
-      {entries.map(([key, entry]) => (
-        <div key={key} className="flex gap-1.5">
+    <dl className="grid grid-cols-1 gap-x-6 gap-y-1 py-1 text-xs sm:grid-cols-2 lg:grid-cols-3">
+      {Object.entries(value).map(([key, entry]) => (
+        <div key={key} className="flex min-w-0 gap-2">
           <dt className="shrink-0 text-muted-foreground">{humanize(key)}</dt>
-          <dd className="break-all font-mono">{renderMetadataValue(entry)}</dd>
+          <dd className="min-w-0 break-all font-mono">
+            {entry === null || entry === undefined
+              ? "—"
+              : typeof entry === "string"
+                ? entry
+                : typeof entry === "number" || typeof entry === "boolean"
+                  ? String(entry)
+                  : JSON.stringify(entry)}
+          </dd>
         </div>
       ))}
     </dl>
   );
-}
-
-function renderMetadataValue(value: unknown): string {
-  if (value === null || value === undefined) {
-    return "—";
-  }
-  if (typeof value === "string") {
-    return value;
-  }
-  if (typeof value === "number" || typeof value === "boolean") {
-    return String(value);
-  }
-  return JSON.stringify(value);
 }

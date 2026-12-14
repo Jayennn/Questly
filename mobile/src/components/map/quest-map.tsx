@@ -5,7 +5,14 @@ import { useCallback, useEffect, useRef, useState } from "react";
 import { StyleSheet, View } from "react-native";
 import type * as Leaflet from "leaflet";
 
-import { isValidCoordinate } from "@/lib/map";
+import {
+  CAMERA_START,
+  cameraAfterPan,
+  cameraGate,
+  cameraKey as regionKey,
+  isValidCoordinate,
+  type CameraGate,
+} from "@/lib/map";
 
 import { AREA_COLOR, MARKER_COLOR, type QuestMapProps } from "./types";
 
@@ -24,8 +31,11 @@ import { AREA_COLOR, MARKER_COLOR, type QuestMapProps } from "./types";
  *    break that render, so the library is loaded inside an effect — which only
  *    runs in a browser — and mounted into a plain DOM node this component owns.
  *
- * The camera follows `region` only when its values change. The parent never
- * feeds a user's pan back into `region`, so panning is not snapped away.
+ * The camera follows `region` while the user has not taken it, and follows
+ * `cameraToken` unconditionally. `cameraGate` in `src/lib/map.ts` holds that
+ * decision, so this renderer and the native one cannot drift: a recenter after a
+ * pan resolves to the same region the map already had, and only the token can
+ * tell the difference.
  */
 
 const TILE_URL = "https://tile.openstreetmap.org/{z}/{x}/{y}.png";
@@ -39,6 +49,7 @@ interface Mounted {
 
 export function QuestMap({
   region,
+  cameraToken = 0,
   markers = [],
   circles = [],
   polyline,
@@ -60,6 +71,11 @@ export function QuestMap({
   useEffect(() => {
     latest.current = { onPress, onMarkerPress, onMarkerDragEnd };
   }, [onPress, onMarkerPress, onMarkerDragEnd]);
+
+  // The camera gate: written only by effects and gesture callbacks, never during
+  // render. It survives re-renders, which is what makes "the user panned" a fact
+  // the next automatic move has to respect.
+  const gate = useRef<CameraGate>(CAMERA_START);
 
   useEffect(() => {
     let cancelled = false;
@@ -85,6 +101,19 @@ export function QuestMap({
       }).setView([region.latitude, region.longitude], 14);
 
       L.tileLayer(TILE_URL, { maxZoom: 19, attribution: ATTRIBUTION }).addTo(map);
+
+      // A drag or a wheel/touch zoom means the camera is the user's now.
+      const notePan = () => {
+        gate.current = cameraAfterPan(gate.current);
+      };
+      map.on("dragstart", notePan);
+      map.on("zoomstart", (event: Leaflet.LeafletEvent) => {
+        // `fitBounds`/`setView` also emit `zoomstart`; only a gesture counts.
+        const original = (event as { originalEvent?: unknown }).originalEvent;
+        if (original) {
+          notePan();
+        }
+      });
 
       map.on("click", (event: Leaflet.LeafletMouseEvent) => {
         latest.current.onPress?.({
@@ -113,12 +142,18 @@ export function QuestMap({
 
   // One key for the camera, so an identical region does not re-fit on every
   // parent render.
-  const cameraKey = `${region.latitude.toFixed(5)}:${region.longitude.toFixed(5)}:${region.latitudeDelta.toFixed(5)}:${region.longitudeDelta.toFixed(5)}`;
+  const cameraKey = regionKey(region);
 
   useEffect(() => {
     if (!mounted) {
       return;
     }
+    const decision = cameraGate(gate.current, cameraToken, cameraKey);
+    if (!decision.apply) {
+      return;
+    }
+    gate.current = decision.next;
+
     mounted.map.fitBounds(
       [
         [
@@ -130,11 +165,13 @@ export function QuestMap({
           region.longitude + region.longitudeDelta / 2,
         ],
       ],
-      { padding: [24, 24], animate: false, maxZoom: 17 },
+      { padding: [24, 24], animate: true, maxZoom: 17 },
     );
-    // `cameraKey` is the camera; `region` is a fresh object each render.
+    // `cameraKey` is the camera; `region` is a fresh object each render. The
+    // token is read through `cameraGate`, which is what makes a recenter to the
+    // same coordinates move the map.
     // eslint-disable-next-line react-hooks/exhaustive-deps
-  }, [mounted, cameraKey]);
+  }, [mounted, cameraKey, cameraToken]);
 
   useEffect(() => {
     if (!mounted || !layerGroup.current) {

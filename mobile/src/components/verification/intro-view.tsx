@@ -1,8 +1,42 @@
+import { Box } from "@/components/ui/box";
+import { Heading } from "@/components/ui/heading";
+import { StyledImage } from "@/components/ui/interop";
+import { Pressable } from "@/components/ui/pressable";
+import { Text } from "@/components/ui/text";
+import { VStack } from "@/components/ui/vstack";
+import { colors } from "@/constants/theme";
 import { Ionicons } from "@expo/vector-icons";
-import { Image } from "expo-image";
-import { Pressable, ScrollView, Text, View } from "react-native";
+import { ScrollView } from "react-native";
 
-import { BLUE, styles } from "./styles";
+import {
+  CORNER_ROTATIONS,
+  cardFrameClass,
+  cardPreviewClass,
+  cornerBLClass,
+  cornerBRClass,
+  cornerClass,
+  cornerHorizontalClass,
+  cornerTLClass,
+  cornerTRClass,
+  cornerVerticalClass,
+  flexClass,
+  heroBodyClass,
+  heroClass,
+  heroHeadingClass,
+  heroIconClass,
+  heroTextClass,
+  introContentClass,
+  privacyBodyClass,
+  privacyClass,
+  privacyHeadingClass,
+  stepBodyClass,
+  stepNumberClass,
+  stepNumberTextClass,
+  stepRowClass,
+  stepsClass,
+  stepTextClass,
+  stepTitleClass,
+} from "./styles";
 
 /**
  * The intro: what the flow is, in two steps, before anything is photographed.
@@ -13,24 +47,26 @@ import { BLUE, styles } from "./styles";
 export function IntroView({ retentionYears }: { retentionYears?: number }) {
   return (
     <ScrollView
-      style={styles.flex}
-      contentContainerStyle={styles.introContent}
+      className={flexClass}
+      contentContainerClassName={introContentClass}
       showsVerticalScrollIndicator={false}
     >
-      <View style={styles.hero}>
-        <View style={styles.heroIcon}>
-          <Ionicons name="shield-checkmark" size={32} color={BLUE} />
-        </View>
-        <View style={styles.heroText}>
-          <Text style={styles.heroHeading}>Verify your identity</Text>
-          <Text style={styles.heroBody}>
+      <VStack className={heroClass}>
+        <Box className={heroIconClass}>
+          <Ionicons name="shield-checkmark" size={32} color={colors.primary} />
+        </Box>
+        <VStack className={heroTextClass}>
+          <Heading size="2xl" className={heroHeadingClass}>
+            Verify your identity
+          </Heading>
+          <Text size="sm" className={heroBodyClass}>
             Complete verification to unlock full access to quests. Most checks
             finish in 1-2 business days.
           </Text>
-        </View>
-      </View>
+        </VStack>
+      </VStack>
 
-      <View style={styles.steps}>
+      <VStack className={stepsClass}>
         {(
           [
             [
@@ -45,26 +81,34 @@ export function IntroView({ retentionYears }: { retentionYears?: number }) {
             ],
           ] as const
         ).map(([number, title, body]) => (
-          <View key={number} style={styles.stepRow}>
-            <View style={styles.stepNumber}>
-              <Text style={styles.stepNumberText}>{number}</Text>
-            </View>
-            <View style={styles.stepText}>
-              <Text style={styles.stepTitle}>{title}</Text>
-              <Text style={styles.stepBody}>{body}</Text>
-            </View>
-          </View>
+          <Box key={number} className={stepRowClass}>
+            <Box className={stepNumberClass}>
+              <Text size="sm" className={stepNumberTextClass}>
+                {number}
+              </Text>
+            </Box>
+            <VStack className={stepTextClass}>
+              <Text size="md" className={stepTitleClass}>
+                {title}
+              </Text>
+              <Text size="sm" className={stepBodyClass}>
+                {body}
+              </Text>
+            </VStack>
+          </Box>
         ))}
-      </View>
+      </VStack>
 
-      <View style={styles.privacy}>
-        <Text style={styles.privacyHeading}>Your data stays confidential</Text>
-        <Text style={styles.privacyBody}>
+      <VStack className={privacyClass}>
+        <Text size="md" className={privacyHeadingClass}>
+          Your data stays confidential
+        </Text>
+        <Text size="sm" className={privacyBodyClass}>
           {retentionYears === undefined
             ? "Used only for verification, in accordance with legal regulations."
             : `Used only for verification, in accordance with legal regulations. Deleted ${retentionYears} years after a decision.`}
         </Text>
-      </View>
+      </VStack>
     </ScrollView>
   );
 }
@@ -72,7 +116,7 @@ export function IntroView({ retentionYears }: { retentionYears?: number }) {
 /**
  * The card frame of step one, and the photograph once one is staged.
  *
- * A `Pressable` rather than a `View` because tapping the frame is the same act as
+ * A `Pressable` rather than a `Box` because tapping the frame is the same act as
  * the primary button: retake, or take.
  */
 export function CardFrame({
@@ -84,28 +128,38 @@ export function CardFrame({
 }) {
   return (
     <Pressable
-      style={styles.cardFrame}
+      className={cardFrameClass}
       onPress={onPress}
       accessibilityRole="button"
       accessibilityLabel="Take an e-KTP photo"
     >
       {uri ? (
-        <Image source={{ uri }} style={styles.cardPreview} contentFit="cover" />
+        <StyledImage
+          source={{ uri }}
+          className={cardPreviewClass}
+          contentFit="cover"
+        />
       ) : null}
-      <Corner style={styles.cornerTL} />
-      <Corner style={styles.cornerTR} />
-      <Corner style={styles.cornerBR} />
-      <Corner style={styles.cornerBL} />
+      <Corner className={cornerTLClass} />
+      <Corner className={cornerTRClass} rotation={CORNER_ROTATIONS.tr} />
+      <Corner className={cornerBRClass} rotation={CORNER_ROTATIONS.br} />
+      <Corner className={cornerBLClass} rotation={CORNER_ROTATIONS.bl} />
     </Pressable>
   );
 }
 
 /** One corner bracket of the card frame, drawn with two strokes rather than an icon. */
-function Corner({ style }: { style: object }) {
+function Corner({
+  className,
+  rotation,
+}: {
+  className: string;
+  rotation?: (typeof CORNER_ROTATIONS)[keyof typeof CORNER_ROTATIONS];
+}) {
   return (
-    <View style={[styles.corner, style]}>
-      <View style={styles.cornerHorizontal} />
-      <View style={styles.cornerVertical} />
-    </View>
+    <Box className={`${cornerClass} ${className}`} style={rotation}>
+      <Box className={cornerHorizontalClass} />
+      <Box className={cornerVerticalClass} />
+    </Box>
   );
 }

@@ -1,0 +1,68 @@
+info:
+  name: Register (duplicate username)
+  type: http
+  seq: 4
+  tags:
+    - auth
+
+http:
+  method: POST
+  url: "{{baseUrl}}/api/v1/auth/register/"
+  body:
+    type: json
+    data: |-
+      {
+        "username": "{{duplicateUsername}}",
+        "email": "{{duplicateEmail}}",
+        "phone_number": "{{duplicatePhone}}",
+        "password": "{{password}}"
+      }
+
+runtime:
+  scripts:
+    - type: before-request
+      code: |-
+        // A fresh email and phone, so the only field that collides is the name:
+        // a request that tripped two validators at once would not prove which
+        // one refused it. The name is the one `auth/Register` just created, in
+        // upper case — that is the collision the case-insensitive constraint
+        // catches, and the one a client hits by accident.
+        const tail = String(Date.now()).slice(-8) + String(Math.floor(Math.random() * 90) + 10);
+        bru.setVar("duplicateUsername", bru.getVar("username").toUpperCase());
+        bru.setVar("duplicateEmail", "dup." + tail + "@example.com");
+        bru.setVar("duplicatePhone", "+6282" + tail);
+    - type: tests
+      code: |-
+        test("returns 400", function () {
+          expect(res.getStatus()).to.equal(400);
+        });
+        test("the refusal is a field error naming username", function () {
+          const error = res.getBody().error;
+          expect(error.code).to.equal("VALIDATION_ERROR");
+          expect(error.details).to.have.property("username");
+        });
+        test("no account was created", function () {
+          expect(res.getBody()).to.not.have.property("data");
+        });
+
+settings:
+  encodeUrl: true
+  timeout: 0
+  followRedirects: true
+  maxRedirects: 5
+  forwardAuthorizationHeader: false
+
+docs: |-
+  The same name as `auth/Register` just created, written in another case, with a
+  fresh email and phone number. Public. It depends on `auth/Register` having run
+  in the same collection run — that is where the name comes from.
+
+  `USER.username` is not a unique column — uniqueness is the case-insensitive
+  `user_username_ci_unique` constraint — so the serializer has to check it
+  itself. Before that check existed this request answered `500 IntegrityError`;
+  it is a `400 VALIDATION_ERROR` with `details.username` now, the same shape the
+  duplicate email and phone number already used, because a client fixes all
+  three the same way: pick another value.
+
+  Expected: 400, no `data`, and no second account. Errors: a 201 here means the
+  uniqueness check was removed.

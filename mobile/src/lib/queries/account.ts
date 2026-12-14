@@ -23,10 +23,16 @@ export function useMe() {
   });
 }
 
-/** The two fields `PATCH /users/me/` accepts. Email is the login identifier. */
+/**
+ * What `PATCH /users/me/` accepts: the public half of a profile.
+ *
+ * Email and phone number are login/contact identifiers and the server refuses
+ * them; the legal name comes from a review and the photo has its own endpoint.
+ */
 export interface ProfileUpdate {
   username?: string;
-  phone_number?: string;
+  bio?: string;
+  social_media?: string;
 }
 
 export function useUpdateProfile() {
@@ -40,5 +46,78 @@ export function useUpdateProfile() {
       // directly instead of triggering a second read.
       queryClient.setQueryData(queryKeys.me, user);
     },
+  });
+}
+
+/** A picked image, in the shape both a device and a browser can send. */
+export interface AvatarUpload {
+  uri: string;
+  name: string;
+  type: string;
+  /** Web hands over a real `File`; a device has only a URI. */
+  file?: File;
+}
+
+/**
+ * Replace the avatar (`POST /users/me/avatar/`).
+ *
+ * Multipart, like the KTP submission: the body is bytes, and base64 in JSON
+ * would inflate it by a third. The response is the whole profile, so the cache
+ * is replaced rather than invalidated.
+ */
+export function useUploadAvatar() {
+  const queryClient = useQueryClient();
+
+  return useMutation({
+    mutationFn: (image: AvatarUpload) => {
+      const form = new FormData();
+      if (image.file) {
+        form.append("file", image.file);
+      } else {
+        form.append("file", {
+          uri: image.uri,
+          name: image.name,
+          type: image.type,
+        } as unknown as Blob);
+      }
+
+      return request<User>("/users/me/avatar/", {
+        method: "POST",
+        body: form,
+      });
+    },
+    onSuccess: (user) => {
+      queryClient.setQueryData(queryKeys.me, user);
+    },
+  });
+}
+
+/** Remove the avatar (`DELETE /users/me/avatar/`). A no-op when there is none. */
+export function useDeleteAvatar() {
+  const queryClient = useQueryClient();
+
+  return useMutation({
+    mutationFn: () =>
+      request<User>("/users/me/avatar/", { method: "DELETE" }),
+    onSuccess: (user) => {
+      queryClient.setQueryData(queryKeys.me, user);
+    },
+  });
+}
+
+/**
+ * Close the account (`DELETE /users/me/`).
+ *
+ * The password is the body's only field: a stolen session must not be able to
+ * end the account, and this is the one action logging back in cannot undo.
+ * Deactivation, not deletion — the server keeps the row for the history it owns.
+ */
+export function useDeactivateAccount() {
+  return useMutation({
+    mutationFn: (password: string) =>
+      request<{ account_status: string }>("/users/me/", {
+        method: "DELETE",
+        body: { password },
+      }),
   });
 }

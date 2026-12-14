@@ -1,344 +1,107 @@
-import { colors, Fonts } from "@/constants/theme";
-import { StyleSheet } from "react-native";
+import type { ViewStyle } from "react-native";
 
 /**
- * The palette and layout the verification flow is drawn in.
+ * The layout the verification flow is drawn in.
  *
- * One module rather than a `StyleSheet` in the screen: the flow is now several
- * components — the intro, the two steps, the settled and decided notices — and
- * each of them draws with the same tokens. Copying the sheet into each file is
- * how a design drifts by two pixels per screen.
+ * ClassNames rather than a `StyleSheet`: the flow is several components — the
+ * intro, the two steps, the settled and decided notices — and each of them draws
+ * with the same strings. Copying the sheet into each file is how a design drifts
+ * by two pixels per screen.
+ *
+ * `CORNER_ROTATIONS` is the one non-className value: the card frame's four corner
+ * brackets are one bracket drawing reused at four angles, and a rotation is a
+ * transform rather than a utility these brackets can share.
  */
+export const CORNER_ROTATIONS: Record<"tr" | "br" | "bl", ViewStyle> = {
+  tr: { transform: [{ rotate: "90deg" }] },
+  br: { transform: [{ rotate: "180deg" }] },
+  bl: { transform: [{ rotate: "270deg" }] },
+};
 
-export const BLUE = "#056dff";
-export const INK = "#17202e";
-export const MUTED = "#596579";
-export const BORDER = "#e2e7ee";
+export const containerClass = "flex-1 bg-background";
+export const flexClass = "flex-1";
+export const centeredClass = "flex-1 items-center justify-center p-6";
 
-export const styles = StyleSheet.create({
-  container: { flex: 1, backgroundColor: "#ffffff" },
-  flex: { flex: 1 },
-  centered: { flex: 1, alignItems: "center", justifyContent: "center", padding: 24 },
-  header: {
-    flexDirection: "row",
-    alignItems: "center",
-    gap: 12,
-    height: 44,
-    paddingHorizontal: 20,
-  },
-  back: {
-    width: 44,
-    height: 44,
-    borderRadius: 22,
-    backgroundColor: BLUE,
-    alignItems: "center",
-    justifyContent: "center",
-  },
-  titles: { flex: 1, gap: 4 },
-  headerTitle: {
-    flex: 1,
-    fontSize: 20,
-    fontWeight: "500",
-    letterSpacing: -0.4,
-    color: INK,
-    fontFamily: Fonts?.sans,
-  },
-  introContent: {
-    paddingHorizontal: 24,
-    paddingTop: 24,
-    paddingBottom: 20,
-    gap: 20,
-  },
-  hero: { alignItems: "center", gap: 16 },
-  heroIcon: {
-    width: 72,
-    height: 72,
-    borderRadius: 999,
-    backgroundColor: "#f0f6ff",
-    alignItems: "center",
-    justifyContent: "center",
-  },
-  heroText: { gap: 8, alignItems: "center" },
-  heroHeading: {
-    fontSize: 28,
-    lineHeight: 34,
-    letterSpacing: -1.12,
-    color: INK,
-    textAlign: "center",
-    fontFamily: Fonts?.sans,
-  },
-  heroBody: {
-    fontSize: 15,
-    lineHeight: 22,
-    letterSpacing: -0.6,
-    color: MUTED,
-    textAlign: "center",
-    fontFamily: Fonts?.sans,
-  },
-  steps: { gap: 18 },
-  stepRow: { flexDirection: "row", gap: 12 },
-  stepNumber: {
-    width: 32,
-    height: 32,
-    borderRadius: 16,
-    backgroundColor: "#f0f6ff",
-    alignItems: "center",
-    justifyContent: "center",
-  },
-  stepNumberText: {
-    fontSize: 14,
-    lineHeight: 20,
-    color: "#0561de",
-    fontFamily: Fonts?.sans,
-  },
-  stepText: { flex: 1, gap: 2 },
-  stepTitle: {
-    fontSize: 16,
-    lineHeight: 24,
-    letterSpacing: -0.64,
-    color: INK,
-    fontFamily: Fonts?.sans,
-  },
-  stepBody: {
-    fontSize: 13,
-    lineHeight: 20,
-    letterSpacing: -0.52,
-    color: MUTED,
-    fontFamily: Fonts?.sans,
-  },
-  stepLabel: {
-    fontSize: 12,
-    lineHeight: 16,
-    color: MUTED,
-    fontFamily: Fonts?.sans,
-  },
-  progress: { flexDirection: "row", gap: 6, width: 200 },
-  segment: {
-    flex: 1,
-    height: 4,
-    borderRadius: 999,
-    backgroundColor: BORDER,
-  },
-  segmentActive: { backgroundColor: BLUE },
-  camera: {
-    flex: 1,
-    justifyContent: "center",
-    alignItems: "center",
-    gap: 20,
-    paddingHorizontal: 24,
-  },
-  cardFrame: {
-    width: "100%",
-    height: 214,
-    borderRadius: 16,
-    borderWidth: 2,
-    borderColor: BLUE,
-    backgroundColor: "#f7f9fc",
-    overflow: "hidden",
-  },
-  cardPreview: { width: "100%", height: "100%" },
-  corner: { position: "absolute", width: 24, height: 24 },
-  cornerHorizontal: {
-    position: "absolute",
-    left: 0,
-    right: 0,
-    top: 0,
-    height: 3,
-    borderRadius: 2,
-    backgroundColor: BLUE,
-  },
-  cornerVertical: {
-    position: "absolute",
-    top: 0,
-    bottom: 0,
-    left: 0,
-    width: 3,
-    borderRadius: 2,
-    backgroundColor: BLUE,
-  },
-  cornerTL: { left: 10, top: 10 },
-  // The other three are the same bracket rotated, so each one hides the arm it
-  // does not need instead of duplicating four different drawings.
-  cornerTR: { right: 10, top: 10, transform: [{ rotate: "90deg" }] },
-  cornerBR: { right: 10, bottom: 10, transform: [{ rotate: "180deg" }] },
-  cornerBL: { left: 10, bottom: 10, transform: [{ rotate: "270deg" }] },
-  hint: { width: 300, gap: 6, alignItems: "center" },
-  hintTitle: {
-    fontSize: 15,
-    fontWeight: "500",
-    color: INK,
-    textAlign: "center",
-    fontFamily: Fonts?.sans,
-  },
-  hintBody: {
-    fontSize: 13,
-    lineHeight: 20,
-    color: MUTED,
-    textAlign: "center",
-    fontFamily: Fonts?.sans,
-  },
-  content: { paddingHorizontal: 24, paddingTop: 16, paddingBottom: 20, gap: 16 },
-  intro: { gap: 6 },
-  heading: {
-    fontSize: 22,
-    lineHeight: 28,
-    letterSpacing: -0.88,
-    color: INK,
-    fontFamily: Fonts?.sans,
-  },
-  description: {
-    fontSize: 13,
-    lineHeight: 20,
-    color: MUTED,
-    fontFamily: Fonts?.sans,
-  },
-  preview: {
-    width: "100%",
-    height: 197,
-    borderRadius: 16,
-    backgroundColor: "#f7f9fc",
-  },
-  fields: { gap: 14 },
-  footer: {
-    gap: 14,
-    paddingTop: 16,
-    paddingHorizontal: 24,
-    borderTopWidth: 1,
-    borderTopColor: BORDER,
-  },
-  tips: { flexDirection: "row", gap: 8 },
-  chip: {
-    flexDirection: "row",
-    alignItems: "center",
-    gap: 6,
-    paddingVertical: 6,
-    paddingHorizontal: 10,
-    borderRadius: 999,
-    backgroundColor: "#f0f2f5",
-  },
-  chipLabel: { fontSize: 11, color: MUTED, fontFamily: Fonts?.sans },
-  primary: {
-    height: 52,
-    borderRadius: 999,
-    backgroundColor: BLUE,
-    flexDirection: "row",
-    alignItems: "center",
-    justifyContent: "center",
-    gap: 8,
-  },
-  primaryDisabled: { backgroundColor: "#f0f2f5" },
-  primaryLabel: {
-    fontSize: 16,
-    color: "#ffffff",
-    fontFamily: Fonts?.sans,
-  },
-  primaryLabelDisabled: { color: MUTED },
-  secondary: {
-    flexDirection: "row",
-    alignItems: "center",
-    justifyContent: "center",
-    gap: 6,
-    paddingVertical: 8,
-  },
-  secondaryLabel: {
-    fontSize: 14,
-    fontWeight: "500",
-    color: BLUE,
-    fontFamily: Fonts?.sans,
-  },
-  footerHint: {
-    fontSize: 12,
-    lineHeight: 14,
-    color: MUTED,
-    textAlign: "center",
-    fontFamily: Fonts?.sans,
-  },
-  statusCard: {
-    backgroundColor: "#ffffff",
-    borderRadius: 16,
-    borderWidth: 1,
-    borderColor: BORDER,
-    padding: 18,
-    gap: 12,
-  },
-  statusRow: {
-    flexDirection: "row",
-    alignItems: "center",
-    justifyContent: "space-between",
-    gap: 8,
-  },
-  statusTitle: {
-    flexShrink: 1,
-    fontSize: 16,
-    lineHeight: 24,
-    color: INK,
-    fontFamily: Fonts?.sans,
-    letterSpacing: -0.64,
-  },
-  statusPill: {
-    backgroundColor: "#f0f2f5",
-    borderRadius: 20,
-    paddingVertical: 4,
-    paddingHorizontal: 10,
-  },
-  statusPillText: {
-    fontSize: 12,
-    fontWeight: "500",
-    color: MUTED,
-    fontFamily: Fonts?.sans,
-  },
-  divider: { height: 1, backgroundColor: BORDER },
-  recordRow: { flexDirection: "row", justifyContent: "space-between", gap: 16 },
-  recordLabel: { fontSize: 13, color: MUTED, fontFamily: Fonts?.sans },
-  recordValue: {
-    flexShrink: 1,
-    fontSize: 13,
-    fontWeight: "500",
-    color: INK,
-    fontFamily: Fonts?.sans,
-    textAlign: "right",
-  },
-  rejection: {
-    fontSize: 13,
-    lineHeight: 19,
-    color: colors.error,
-    fontFamily: Fonts?.sans,
-  },
-  privacy: {
-    backgroundColor: "#f0f6ff",
-    borderRadius: 12,
-    padding: 16,
-    gap: 6,
-  },
-  privacyHeading: {
-    fontSize: 15,
-    lineHeight: 20,
-    color: INK,
-    fontFamily: Fonts?.sans,
-    letterSpacing: -0.6,
-  },
-  privacyBody: {
-    fontSize: 13,
-    lineHeight: 20,
-    color: MUTED,
-    fontFamily: Fonts?.sans,
-  },
-  error: {
-    fontSize: 13,
-    lineHeight: 19,
-    color: colors.error,
-    fontFamily: Fonts?.sans,
-  },
-  errorBox: { alignItems: "center", gap: 10, width: "100%" },
-  errorTitle: {
-    fontSize: 16,
-    lineHeight: 22,
-    textAlign: "center",
-    color: INK,
-    fontFamily: Fonts?.sans,
-    letterSpacing: -0.4,
-  },
-  // Full width inside the centred column, so the pill does not shrink to its
-  // label the way a flex child would.
-  errorRetry: { alignSelf: "stretch", marginTop: 6 },
-});
+export const headerClass = "h-11 flex-row items-center gap-3 px-5";
+export const backClass =
+  "h-11 w-11 items-center justify-center rounded-full bg-primary";
+export const titlesClass = "flex-1 gap-1";
+export const headerTitleClass = "flex-1 text-foreground";
+export const stepLabelClass = "text-xs text-muted-foreground";
+
+export const progressClass = "w-50 flex-row gap-1.5";
+export const segmentClass = "h-1 flex-1 rounded-full bg-border";
+export const segmentActiveClass = "bg-primary";
+
+export const introContentClass = "gap-5 px-6 pt-6 pb-5";
+export const heroClass = "items-center gap-4";
+export const heroIconClass =
+  "h-18 w-18 items-center justify-center rounded-full bg-accent";
+export const heroTextClass = "items-center gap-2";
+export const heroHeadingClass = "text-center text-foreground";
+export const heroBodyClass = "text-center leading-relaxed text-muted-foreground";
+
+export const stepsClass = "gap-4";
+export const stepRowClass = "flex-row gap-3";
+export const stepNumberClass =
+  "h-8 w-8 items-center justify-center rounded-full bg-accent";
+export const stepNumberTextClass = "text-sm text-accent-foreground";
+export const stepTextClass = "flex-1 gap-0.5";
+export const stepTitleClass = "text-foreground";
+export const stepBodyClass = "text-muted-foreground";
+
+export const cameraClass = "flex-1 items-center justify-center gap-5 px-6";
+export const cardFrameClass =
+  "aspect-[1.58] max-h-53 w-full overflow-hidden rounded-2xl border-2 border-primary bg-secondary";
+export const cardPreviewClass = "h-full w-full";
+export const cornerClass = "absolute h-6 w-6";
+export const cornerHorizontalClass =
+  "absolute top-0 right-0 left-0 h-[3px] rounded-sm bg-primary";
+export const cornerVerticalClass =
+  "absolute top-0 bottom-0 left-0 w-[3px] rounded-sm bg-primary";
+export const cornerTLClass = "top-2.5 left-2.5";
+export const cornerTRClass = "top-2.5 right-2.5";
+export const cornerBRClass = "right-2.5 bottom-2.5";
+export const cornerBLClass = "bottom-2.5 left-2.5";
+
+export const hintClass = "w-full max-w-75 items-center gap-1.5";
+export const hintTitleClass = "text-center font-medium text-foreground";
+export const hintBodyClass = "text-center text-muted-foreground";
+
+export const contentClass = "gap-4 px-6 pt-4 pb-8";
+export const introClass = "gap-1.5";
+export const headingClass = "text-foreground";
+export const descriptionClass = "text-muted-foreground";
+export const previewClass = "h-45 w-full rounded-2xl bg-secondary";
+export const fieldsClass = "gap-3.5";
+
+export const footerClass = "gap-3.5 border-t border-border px-6 pt-4";
+export const tipsClass = "flex-row flex-wrap gap-2";
+export const chipClass =
+  "flex-row items-center gap-1.5 rounded-full bg-secondary px-2.5 py-1.5";
+export const chipLabelClass = "text-muted-foreground";
+export const secondaryClass = "flex-row items-center justify-center gap-1.5 py-2";
+export const secondaryLabelClass = "text-sm font-medium text-primary";
+export const footerHintClass =
+  "text-center text-xs leading-snug text-muted-foreground";
+
+export const statusCardClass =
+  "gap-3 rounded-2xl border border-border bg-card p-4";
+export const statusRowClass = "flex-row items-center justify-between gap-2";
+export const statusTitleClass = "shrink text-foreground";
+export const statusPillClass = "rounded-full bg-secondary px-2.5 py-1";
+export const statusPillTextClass = "text-muted-foreground";
+export const dividerClass = "h-px bg-border";
+export const recordRowClass = "flex-row justify-between gap-4";
+export const recordLabelClass = "text-muted-foreground";
+export const recordValueClass =
+  "shrink text-right font-medium text-foreground";
+export const rejectionClass = "text-destructive";
+
+export const privacyClass = "gap-1.5 rounded-xl bg-accent p-4";
+export const privacyHeadingClass = "text-foreground";
+export const privacyBodyClass = "text-muted-foreground";
+
+export const errorClass = "text-destructive";
+export const errorBoxClass = "w-full items-center gap-2.5";
+export const errorTitleClass = "text-center text-foreground";

@@ -1,6 +1,11 @@
 import { describe, expect, it } from "@jest/globals";
 
-import { canConfirmCompletion, footerAction } from "@/lib/completion";
+import {
+  canConfirmCompletion,
+  canStartWork,
+  footerAction,
+  isRunningQuest,
+} from "@/lib/completion";
 import type { QuestRole, QuestStatus } from "@/lib/types";
 
 /**
@@ -42,6 +47,61 @@ describe("canConfirmCompletion", () => {
     );
     expect(canConfirmCompletion(quest("completed", "applicant"))).toBe(false);
     expect(canConfirmCompletion(quest("completed", "viewer"))).toBe(false);
+  });
+});
+
+describe("isRunningQuest", () => {
+  const NOW = Date.parse("2026-12-14T00:00:00Z");
+  const future = "2026-12-17T22:23:22Z";
+  const past = "2026-12-03T07:21:03Z";
+
+  it("counts an accepted or in-progress quest with time left", () => {
+    expect(
+      isRunningQuest({ status: "accepted", expires_at: future }, NOW),
+    ).toBe(true);
+    expect(
+      isRunningQuest({ status: "in_progress", expires_at: future }, NOW),
+    ).toBe(true);
+  });
+
+  it("drops a quest whose deadline passed, whatever its status says", () => {
+    // The expiry sweep is a cron: until it runs, an `accepted` quest can be
+    // days past its deadline. The card must not call that a running mission.
+    expect(isRunningQuest({ status: "accepted", expires_at: past }, NOW)).toBe(
+      false,
+    );
+    expect(
+      isRunningQuest({ status: "in_progress", expires_at: past }, NOW),
+    ).toBe(false);
+  });
+
+  it("drops every settled status even with time left", () => {
+    for (const status of ["open", "applied", "completed", "paid", "cancelled", "expired"] as const) {
+      expect(isRunningQuest({ status, expires_at: future }, NOW)).toBe(false);
+    }
+  });
+
+  it("treats a deadline it cannot read as over", () => {
+    expect(
+      isRunningQuest({ status: "accepted", expires_at: "not a date" }, NOW),
+    ).toBe(false);
+  });
+});
+
+describe("canStartWork", () => {
+  it("offers the start to the Adventurer on an accepted quest", () => {
+    expect(canStartWork(quest("accepted", "accepted_adventurer"))).toBe(true);
+  });
+
+  it("does not offer it before acceptance or after the work began", () => {
+    for (const status of ["applied", "in_progress", "completed", "paid"] as const) {
+      expect(canStartWork(quest(status, "accepted_adventurer"))).toBe(false);
+    }
+  });
+
+  it("never offers it to the other side or to an outsider", () => {
+    expect(canStartWork(quest("accepted", "quest_giver"))).toBe(false);
+    expect(canStartWork(quest("accepted", "viewer"))).toBe(false);
   });
 });
 
@@ -88,7 +148,14 @@ describe("footerAction", () => {
     });
   });
 
-  it("marks the Adventurer's own quest as taken", () => {
+  it("offers start on an accepted quest to its Adventurer", () => {
+    expect(footerAction(quest("accepted", "accepted_adventurer"))).toEqual({
+      label: "Start work",
+      disabled: false,
+    });
+  });
+
+  it("marks the Adventurer's own quest as taken once work began", () => {
     expect(footerAction(quest("in_progress", "accepted_adventurer"))).toEqual({
       label: "You are on this quest",
       disabled: true,

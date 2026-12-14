@@ -16,8 +16,11 @@ import type { ColorSchemeName } from 'react-native';
  *
  * `window.matchMedia` rather than `react-native`'s `useColorScheme`: on web that
  * hook is a thin wrapper over this same query, and reading it directly keeps the
- * subscription explicit. Nothing in this app calls `Appearance.setColorScheme`,
- * so there is no override to bypass.
+ * subscription explicit.
+ *
+ * This reads the OS preference, not the app's theme. `GluestackUIProvider` pins
+ * the app to light (`mode="light"`), so a caller that wants the colour actually
+ * on screen should read a token from `global.css`, not this.
  */
 
 const QUERY = '(prefers-color-scheme: dark)';

@@ -1,14 +1,17 @@
+import { Box } from "@/components/ui/box";
+import { Button } from "@/components/ui/button";
+import { Text } from "@/components/ui/text";
+import { VStack } from "@/components/ui/vstack";
 import { QuestRouteView } from "@/components/map/quest-route-view";
+import { colors } from "@/constants/theme";
+import { describeError } from "@/lib/api";
 import { buildExternalMapsUrl, questMapTarget } from "@/lib/map";
 import { useQuest } from "@/lib/queries";
 import { useCurrentLocation } from "@/lib/use-location";
 import { Ionicons } from "@expo/vector-icons";
 import { router, useLocalSearchParams } from "expo-router";
-import { ActivityIndicator, Pressable, StyleSheet, Text } from "react-native";
+import { ActivityIndicator } from "react-native";
 import { SafeAreaView } from "react-native-safe-area-context";
-
-import { colors, Fonts } from "@/constants/theme";
-import { describeError } from "@/lib/api";
 
 /**
  * The full-screen map and route for one quest, inside Questly.
@@ -25,7 +28,8 @@ import { describeError } from "@/lib/api";
 export default function QuestRouteScreen() {
   const { id } = useLocalSearchParams<{ id: string }>();
   const { data: quest, isPending, error } = useQuest(id);
-  const { location, locating, notice, locate } = useCurrentLocation();
+  const { location, locating, notice, locate, dismissNotice } =
+    useCurrentLocation();
 
   const close = () => {
     if (router.canGoBack()) {
@@ -37,7 +41,10 @@ export default function QuestRouteScreen() {
 
   if (isPending) {
     return (
-      <SafeAreaView style={styles.centered} edges={["top", "bottom"]}>
+      <SafeAreaView
+        className="flex-1 items-center justify-center bg-background p-6"
+        edges={["top", "bottom"]}
+      >
         <ActivityIndicator color={colors.primary} />
       </SafeAreaView>
     );
@@ -45,14 +52,19 @@ export default function QuestRouteScreen() {
 
   if (error || !quest) {
     return (
-      <SafeAreaView style={styles.centered} edges={["top", "bottom"]}>
-        <Ionicons name="alert-circle-outline" size={28} color={colors.error} />
-        <Text style={styles.errorText}>
-          {error ? describeError(error) : "This quest could not be loaded."}
-        </Text>
-        <Pressable style={styles.backButton} onPress={close}>
-          <Text style={styles.backButtonText}>Go back</Text>
-        </Pressable>
+      <SafeAreaView
+        className="flex-1 items-center justify-center bg-background p-6"
+        edges={["top", "bottom"]}
+      >
+        <VStack space="md" className="items-center">
+          <Ionicons name="alert-circle-outline" size={28} color={colors.error} />
+          <Text size="sm" className="text-center text-tertiary-foreground">
+            {error ? describeError(error) : "This quest could not be loaded."}
+          </Text>
+          <Box className="mt-1.5 w-full max-w-60">
+            <Button text="Go back" onPress={close} />
+          </Box>
+        </VStack>
       </SafeAreaView>
     );
   }
@@ -74,38 +86,9 @@ export default function QuestRouteScreen() {
       locating={locating}
       locationNotice={notice}
       onLocate={locate}
+      onDismissNotice={dismissNotice}
       onClose={close}
       externalMapsUrl={externalMapsUrl}
     />
   );
 }
-
-const styles = StyleSheet.create({
-  centered: {
-    flex: 1,
-    alignItems: "center",
-    justifyContent: "center",
-    gap: 10,
-    padding: 24,
-    backgroundColor: colors.background,
-  },
-  errorText: {
-    fontSize: 13,
-    textAlign: "center",
-    color: colors.textTertiary,
-    fontFamily: Fonts?.sans,
-  },
-  backButton: {
-    marginTop: 6,
-    paddingHorizontal: 18,
-    paddingVertical: 10,
-    borderRadius: 999,
-    backgroundColor: colors.primary,
-  },
-  backButtonText: {
-    color: "#ffffff",
-    fontSize: 13,
-    fontWeight: "700",
-    fontFamily: Fonts?.sans,
-  },
-});
