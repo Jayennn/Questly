@@ -409,16 +409,16 @@ must not write counters into a table a running server is reading.
 
 ## Object storage
 
-Two private S3-compatible buckets: identity documents, and quest completion
-photos. Locally they are MinIO from `docker-compose.yml`; in a deployment they are
-S3, and the backend reaches both through the same client — only the endpoint and
-the bucket names differ.
+Three private S3-compatible buckets: identity documents, quest completion photos,
+and profile avatars. Locally they are MinIO from `docker-compose.yml`; in a
+deployment they are S3, and the backend reaches all three through the same client
+— only the endpoint and the bucket names differ.
 
 ```bash
 docker compose up -d minio minio-init
 ```
 
-`minio-init` creates **both** buckets once and then exits. It is a separate
+`minio-init` creates **all three** buckets once and then exits. It is a separate
 service rather than a line in the README because a bucket that does not exist
 makes every upload answer `503 STORAGE_UNAVAILABLE`, and "run this curl by hand"
 is a setup step that gets forgotten.
@@ -427,26 +427,34 @@ is a setup step that gets forgotten.
 |---|---|---|
 | `KTP_BUCKET_NAME` | `questly-ktp` | identity documents (E-05) |
 | `EVIDENCE_BUCKET_NAME` | `questly-evidence` | completion photos (E-34) |
+| `AVATAR_BUCKET_NAME` | `questly-avatar` | profile photos (E-68) |
 | `AWS_ACCESS_KEY_ID` / `AWS_SECRET_ACCESS_KEY` | `questly` / `questly-secret` | — |
 | `AWS_S3_ENDPOINT_URL` | `http://127.0.0.1:9000` | — |
 | `AWS_S3_PUBLIC_ENDPOINT_URL` | unset — same as `AWS_S3_ENDPOINT_URL` | The host presigned URLs are signed for. Set it when readers reach storage at a different address than the API does; a signed URL is bound to its host, so a reader cannot rewrite one. |
 | `AWS_S3_ADDRESSING_STYLE` | `path` — MinIO serves buckets path-style | — |
 
-**Two buckets, not one with two prefixes.** A prefix is a naming convention; a
-bucket is a policy. An IAM principal scoped to `KTP_BUCKET_NAME` cannot read the
-evidence bucket, so a mistake in one path cannot expose the other. A deployment
-gives the application exactly those two buckets and nothing else.
+**Three buckets, not one with three prefixes.** A prefix is a naming convention;
+a bucket is a policy. An IAM principal scoped to `KTP_BUCKET_NAME` cannot read the
+evidence or avatar bucket, so a mistake in one path cannot expose the others. A
+deployment gives the application exactly those three buckets and nothing else.
+Avatars get a bucket of their own rather than a prefix in either of the other two
+because they are the one class meant to be drawn on quest cards for anyone signed
+in to see, while a KTP and a proof of work are not — separate buckets are what let
+the two private classes stay readable only by signature.
 
-**Both buckets are private and nothing here can make them otherwise.** No ACL is
-set on upload, no custom domain is configured, and every read is a presigned URL
-that expires in `PRESIGNED_URL_TTL_SECONDS` (600). A signed URL is a bearer token
-for one document or one photo: it is never logged, never cached, and never
-embedded in a notification.
+**All three buckets are private and nothing here can make them otherwise.** No ACL
+is set on upload, no custom domain is configured, and every read is a presigned
+URL that expires in `PRESIGNED_URL_TTL_SECONDS` (600). A signed URL is a bearer
+token for one document, one photo or one avatar: it is never logged, never cached,
+and never embedded in a notification.
 
 Completion photos are additionally bounded and re-encoded on the way in —
 `EVIDENCE_MAX_BYTES` (8 MB), `EVIDENCE_MIN_WIDTH`/`EVIDENCE_MIN_HEIGHT`
 (320x240), `EVIDENCE_MAX_ITEMS` (5 per quest). The re-encode is what strips EXIF,
 so a photo of a doorstep does not carry the coordinates of the doorstep.
+
+Avatars are bounded and re-encoded the same way — `AVATAR_MAX_BYTES` (5 MB),
+`AVATAR_MIN_WIDTH`/`AVATAR_MIN_HEIGHT` (96x96).
 
 ### If the MinIO image is unavailable
 

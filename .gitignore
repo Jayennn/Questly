@@ -13,8 +13,12 @@ dist/
 
 # Databases & local env
 *.sqlite3
+# Every env file, including the deployment ones (`.env.production` holds live
+# storage and payment credentials). `.env.example` is the documented template and
+# is committed; `.envrc` does not match `.env.*`.
 .env
-.env.local
+.env.*
+!.env.example
 
 # Editor & OS
 .DS_Store
