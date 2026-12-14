@@ -54,10 +54,12 @@ railway config plan          # what would be added, changed or removed
 railway config apply
 ```
 
-`railway config plan` reads the repository, not the working tree: it builds the
-GitHub source named in the file, so the repository must be committed and pushed,
-and Railway's GitHub App must have access to it. To deploy an uncommitted change,
-`railway up --service api` from `backend/` builds the local directory instead.
+`railway config plan` evaluates `.railway/` as committed at `HEAD` (`--source-tree`
+defaults to `git rev-parse HEAD:.railway`), so an uncommitted edit to the file is
+invisible to it. The deployment itself builds the GitHub source named in the file,
+which is why the commit must also be pushed and why Railway's GitHub App needs
+access to the repository. To deploy an uncommitted change, `railway up --service
+api` from `backend/` builds the local directory instead.
 
 Railway's older Config as Code (`railway.json`, `railway.toml`) is deprecated and
 closed to new services. Do not add one; a service may be managed by only one of
