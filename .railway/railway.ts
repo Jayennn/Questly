@@ -89,6 +89,11 @@ export default defineRailway(() => {
     AWS_ACCESS_KEY_ID: preserve(),
     AWS_SECRET_ACCESS_KEY: preserve(),
     AWS_S3_ENDPOINT_URL: preserve(),
+    // Unset means "the same host the API writes through". Declared anyway: with
+    // `variables: managed`, a variable that is set on a service but absent from
+    // this file is *deleted* by the next apply, so an operator who splits the
+    // reader's host from the writer's would lose the setting on the next plan.
+    AWS_S3_PUBLIC_ENDPOINT_URL: preserve(),
     AWS_S3_REGION_NAME: preserve(),
     AWS_S3_ADDRESSING_STYLE: preserve(),
     KTP_BUCKET_NAME: preserve(),
@@ -178,9 +183,6 @@ export default defineRailway(() => {
   });
 
   return project("questly", {
-    // Railway injects its own `RAILWAY_*` variables into every service; they are
-    // not this file's to manage, and a plan must not propose deleting them.
-    variables: { ignore: ["RAILWAY_*"] },
     resources: [group("Backend", [db, api, sweep, reconcile, maintenance])],
   });
 });

@@ -96,16 +96,29 @@ any of the three schedules (timers, cron file, IaC file) drifts from them.
   with `healthcheck.railway.app` as the `Host` header, which is why the IaC file
   sets that one.
 - **Object storage.** Set `AWS_ACCESS_KEY_ID`, `AWS_SECRET_ACCESS_KEY`,
-  `AWS_S3_ENDPOINT_URL`, `AWS_S3_REGION_NAME`, `AWS_S3_ADDRESSING_STYLE` and the
-  three bucket names in the dashboard — the IaC file marks them `preserve()`, so
-  an `apply` will not delete them. Railway Buckets cannot back this app: they
-  issue one credential pair per bucket, while `config/storage.py` signs all three
+  `AWS_S3_ENDPOINT_URL`, `AWS_S3_REGION_NAME`, `AWS_S3_ADDRESSING_STYLE`, and
+  `KTP_BUCKET_NAME` / `EVIDENCE_BUCKET_NAME` / `AVATAR_BUCKET_NAME` on the `api`
+  and `maintenance` services — the IaC file marks them `preserve()`, so an
+  `apply` will not delete them. Railway Buckets cannot back this app: they issue
+  one credential pair per bucket, while `config/storage.py` signs all three
   buckets with one pair. Use an S3-compatible account (AWS S3, Cloudflare R2)
   whose key is scoped to the three buckets. Until then every upload answers
-  `503 STORAGE_UNAVAILABLE`, which blocks identity verification.
+  `503 STORAGE_UNAVAILABLE`, which blocks identity verification, avatars and
+  completion evidence, and `manage.py purge_orphan_objects` in the `maintenance`
+  job exits with `NoCredentialsError`.
+
+  **`variables: managed` is a trap worth knowing.** The IaC file owns every
+  variable on its services, so a variable set in the dashboard or with `railway
+  variable set` but *not* declared in `.railway/railway.ts` is deleted by the
+  next `apply`. That is why each secret above is `preserve()`d rather than left
+  out: `preserve()` means "keep whatever is there". Railway's own `RAILWAY_*`
+  variables need no entry — they are injected at runtime, not stored as service
+  variables.
 - **Payment gateway.** `XENDIT_SECRET_KEY` (a `xnd_development_` key while
   `XENDIT_MODE=test`; the settings refuse a live key in test mode) and
-  `XENDIT_WEBHOOK_TOKEN`. Point Xendit's callbacks at
+  `XENDIT_WEBHOOK_TOKEN`, on the `api` and `reconcile` services — `reconcile`
+  runs both reconciliation commands and exits with `CommandError:
+  XENDIT_SECRET_KEY is not set` until they are there. Point Xendit's callbacks at
   `https://<host>/api/v1/wallet/top-ups/webhook/` and
   `https://<host>/api/v1/wallet/withdrawals/webhook/`.
 - **Admin account.** `railway run --service api python manage.py createsuperuser`
