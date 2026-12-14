@@ -120,9 +120,16 @@ any of the three schedules (timers, cron file, IaC file) drifts from them.
   runs both reconciliation commands and exits with `CommandError:
   XENDIT_SECRET_KEY is not set` until they are there. Point Xendit's callbacks at
   `https://<host>/api/v1/wallet/top-ups/webhook/` and
-  `https://<host>/api/v1/wallet/withdrawals/webhook/`.
-- **Admin account.** `railway run --service api python manage.py createsuperuser`
-  creates the first Django admin login.
+  `https://<host>/api/v1/wallet/withdrawals/webhook/`. `XENDIT_MODE` is a literal
+  in `.railway/railway.ts`, not a variable to set: going live is an edit to that
+  file plus an `apply`, because a value set in the dashboard instead would be
+  pruned by the next `apply`.
+- **Admin account.** Register a key once (`railway ssh keys add`), then
+  `railway ssh --service api python manage.py createsuperuser` creates the first
+  Django admin login. `railway run` cannot do this: it runs the command on your
+  machine with the service's variables, and the database is reachable only as
+  `postgres.railway.internal`, inside the project's private network — the
+  Postgres service has no public URL, so there is nothing to connect to locally.
 
 ### Two things the image does differently from a host install
 
