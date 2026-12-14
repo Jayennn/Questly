@@ -5,6 +5,7 @@ import {
   ActivityIndicator,
   FlatList,
   RefreshControl,
+  View,
 } from "react-native";
 import { SafeAreaView } from "react-native-safe-area-context";
 
@@ -113,7 +114,7 @@ export default function HistoryScreen() {
           isPending ? (
             <ActivityIndicator color={colors.primary} className="mt-8" />
           ) : error ? (
-            <VStack space="md" className="rounded-2xl bg-destructive/10 p-4">
+            <View className="gap-3 rounded-2xl bg-destructive/10 p-4">
               <Text size="sm" className="text-destructive">
                 {describeError(error)}
               </Text>
@@ -122,9 +123,11 @@ export default function HistoryScreen() {
                 variant="outline"
                 onPress={() => void refetch()}
               />
-            </VStack>
+            </View>
           ) : (
-            <Box className="flex-1 items-center justify-center gap-2">
+            // `View` rather than `Box`: VirtualizedList clones the empty
+            // component with a style array, and on web `Box` is a raw `div`.
+            <View className="flex-1 items-center justify-center gap-2">
               <Ionicons
                 name="albums-outline"
                 size={28}
@@ -136,7 +139,7 @@ export default function HistoryScreen() {
               <Text size="sm" className="text-center leading-relaxed text-tertiary-foreground">
                 {copy.emptyBody}
               </Text>
-            </Box>
+            </View>
           )
         }
         ListFooterComponent={

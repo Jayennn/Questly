@@ -1,7 +1,12 @@
 import { Ionicons } from "@expo/vector-icons";
 import { router, useLocalSearchParams } from "expo-router";
 import { useState } from "react";
-import { ActivityIndicator, FlatList, RefreshControl } from "react-native";
+import {
+  ActivityIndicator,
+  FlatList,
+  RefreshControl,
+  View,
+} from "react-native";
 import { SafeAreaView } from "react-native-safe-area-context";
 
 import { BankBadge } from "@/components/bank-account/bank-badge";
@@ -138,11 +143,17 @@ export default function BankAccountsScreen() {
           </Pressable>
         )}
         ItemSeparatorComponent={() => <Box className="h-3" />}
+        /*
+          Both branches are `View`s, not `VStack`s: VirtualizedList clones the
+          empty component with `style={[inversionStyle, previous]}`, and on web
+          the gluestack layout primitives render a raw `div`, which cannot take
+          an RN style array.
+        */
         ListEmptyComponent={
           isPending ? (
             <ActivityIndicator color={colors.primary} />
           ) : error ? (
-            <VStack className="items-center justify-center gap-2.5 px-6">
+            <View className="items-center justify-center gap-2.5 px-6">
               <Ionicons
                 name="cloud-offline-outline"
                 size={32}
@@ -162,9 +173,9 @@ export default function BankAccountsScreen() {
                 variant="outline"
                 onPress={() => void refetch()}
               />
-            </VStack>
+            </View>
           ) : (
-            <VStack className="items-center justify-center gap-2.5 px-6">
+            <View className="items-center justify-center gap-2.5 px-6">
               <Ionicons
                 name="business-outline"
                 size={32}
@@ -181,7 +192,7 @@ export default function BankAccountsScreen() {
                 name must match your verified identity.
               </Text>
               <Button text="Add Bank Account" onPress={openIntro} />
-            </VStack>
+            </View>
           )
         }
         refreshControl={

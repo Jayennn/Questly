@@ -23,7 +23,12 @@ import type { NotificationItem } from "@/lib/types";
 import { Ionicons } from "@expo/vector-icons";
 import { router } from "expo-router";
 import { useState } from "react";
-import { ActivityIndicator, FlatList, RefreshControl } from "react-native";
+import {
+  ActivityIndicator,
+  FlatList,
+  RefreshControl,
+  View,
+} from "react-native";
 import { SafeAreaView } from "react-native-safe-area-context";
 
 type Filter = "all" | "unread";
@@ -210,8 +215,14 @@ export default function NotificationsScreen() {
               />
             ) : undefined
           }
+          /*
+            A `View`, not a `VStack`: VirtualizedList clones the empty component
+            with `style={[inversionStyle, previous]}`, and on web the gluestack
+            layout primitives render a raw `div`, which cannot take an RN style
+            array.
+          */
           ListEmptyComponent={
-            <VStack className="min-h-48 flex-1 items-center justify-center gap-2.5 p-8">
+            <View className="min-h-48 flex-1 items-center justify-center gap-2.5 p-8">
               <Ionicons
                 name={
                   filter === "unread"
@@ -226,7 +237,7 @@ export default function NotificationsScreen() {
                   ? "Nothing unread. You are all caught up."
                   : "No notifications yet."}
               </Text>
-            </VStack>
+            </View>
           }
           renderItem={({ item }) => (
             <NotificationRow notification={item} onPress={() => open(item)} />

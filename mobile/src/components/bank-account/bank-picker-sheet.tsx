@@ -1,5 +1,5 @@
 import { Ionicons } from "@expo/vector-icons";
-import { ActivityIndicator, FlatList, Modal } from "react-native";
+import { ActivityIndicator, FlatList, Modal, View } from "react-native";
 import { useState } from "react";
 
 import { BankBadge } from "@/components/bank-account/bank-badge";
@@ -114,14 +114,16 @@ export function BankPickerSheet({
                 />
               )}
               ListEmptyComponent={
-                <Box className="items-center py-6">
+                // `View`, not `Box`: VirtualizedList clones the empty component
+                // with a style array, and on web `Box` is a raw `div`.
+                <View className="items-center py-6">
                   <Text
                     size="sm"
                     className="text-center leading-relaxed text-muted-foreground"
                   >
                     No bank matches that name.
                   </Text>
-                </Box>
+                </View>
               }
             />
           )}

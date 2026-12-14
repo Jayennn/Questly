@@ -33,6 +33,13 @@ yarn-error.*
 # local env files
 .env*.local
 
+# Third-party agent skill bundles — installed locally by the agent tooling, not
+# part of the app. `.claude/settings.json` stays tracked; only the skill copies
+# are ignored.
+.agents/
+.claude/skills/
+skills-lock.json
+
 # typescript
 *.tsbuildinfo
 

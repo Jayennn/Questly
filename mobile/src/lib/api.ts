@@ -7,6 +7,7 @@ import {
   type InternalAxiosRequestConfig,
 } from "axios";
 
+import { apiBaseUrl, API_PREFIX } from "./apiUrl";
 import { describeApiError } from "./errorMessages";
 import { readTokens, saveTokens } from "./session";
 import type { TokenPair } from "./types";
@@ -34,17 +35,7 @@ import type { TokenPair } from "./types";
  * `TypeError`-on-network-failure that `fetch` invents.
  */
 
-const BASE_URL = process.env.EXPO_PUBLIC_API_URL ?? "http://127.0.0.1:8000";
-
-/**
- * The API version, in one place.
- *
- * The backend serves `/api/v1/` and nothing else — there is no unversioned mount
- * to fall back on, so a mismatch here fails loudly at the first request rather
- * than quietly answering from an older contract. Bumping this is the whole
- * client-side change for a v2.
- */
-const API_PREFIX = "/api/v1";
+const BASE_URL = apiBaseUrl(process.env.EXPO_PUBLIC_API_URL);
 
 /** How long a request may take before it is treated as unreachable. */
 const TIMEOUT_MS = 15_000;

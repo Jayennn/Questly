@@ -1,6 +1,11 @@
 import { Ionicons } from "@expo/vector-icons";
 import { router } from "expo-router";
-import { ActivityIndicator, FlatList, RefreshControl } from "react-native";
+import {
+  ActivityIndicator,
+  FlatList,
+  RefreshControl,
+  View,
+} from "react-native";
 import { SafeAreaView } from "react-native-safe-area-context";
 
 import { Button } from "@/components/ui/button";
@@ -102,7 +107,7 @@ export default function StatementScreen() {
           isPending ? (
             <ActivityIndicator color={colors.primary} className="mt-8" />
           ) : error ? (
-            <VStack className="gap-3 rounded-2xl bg-destructive/10 p-4">
+            <View className="gap-3 rounded-2xl bg-destructive/10 p-4">
               <Text size="sm" className="text-destructive">
                 {describeError(error)}
               </Text>
@@ -111,9 +116,11 @@ export default function StatementScreen() {
                 variant="outline"
                 onPress={() => void refetch()}
               />
-            </VStack>
+            </View>
           ) : (
-            <VStack className="flex-1 items-center justify-center gap-2">
+            // `View` rather than `VStack`: VirtualizedList clones the empty
+            // component with a style array, and on web `VStack` is a raw `div`.
+            <View className="flex-1 items-center justify-center gap-2">
               <Ionicons
                 name="receipt-outline"
                 size={28}
@@ -128,7 +135,7 @@ export default function StatementScreen() {
               >
                 A top-up, a quest payment or a withdrawal will appear here.
               </Text>
-            </VStack>
+            </View>
           )
         }
         ListFooterComponent={

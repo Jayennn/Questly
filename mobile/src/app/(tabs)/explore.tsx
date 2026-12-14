@@ -25,6 +25,7 @@ import {
   FlatList,
   ScrollView,
   TextInput,
+  View,
 } from "react-native";
 import { SafeAreaView } from "react-native-safe-area-context";
 
@@ -341,8 +342,14 @@ export default function ExploreScreen() {
           showsVerticalScrollIndicator={false}
           onRefresh={() => void guild.refetch()}
           refreshing={guild.isFetching && !guild.isPending}
+          /*
+            A `View`, not a `Box`. VirtualizedList clones the empty component
+            with `style={[inversionStyle, previous]}`, and on web the gluestack
+            layout primitives render a raw `div`, which cannot take an RN style
+            array — React then throws "Failed to set an indexed property".
+          */
           ListEmptyComponent={
-            <Box className="min-h-40 flex-1 items-center justify-center gap-2.5 p-6">
+            <View className="min-h-40 flex-1 items-center justify-center gap-2.5 p-6">
               <Ionicons
                 name="search-outline"
                 size={28}
@@ -369,7 +376,7 @@ export default function ExploreScreen() {
                   </Text>
                 </Pressable>
               ) : null}
-            </Box>
+            </View>
           }
           renderItem={({ item }) => (
             <QuestCard

@@ -120,7 +120,9 @@ NativeWind supplies the tokens.
 
 The upstream guidance lives in `.agents/skills/gluestack-ui-v5/` (`SKILL.md` plus `setup`,
 `components`, `styling`, `variants`, `performance`, `validation`). Read the relevant sub-skill
-before adding a component or a variant.
+before adding a component or a variant. That bundle is installed by the agent tooling and
+git-ignored, so a clean checkout does not have it; it is guidance for whoever is editing, not a
+dependency of the app.
 
 Three things this project does **not** have, despite being common in Expo templates:
 
