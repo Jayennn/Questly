@@ -202,6 +202,48 @@ def photo_url(key: str) -> str | None:
     return presigned_url(key)[0] if key else None
 
 
+def orphan_objects(now: Any = None) -> list[str]:
+    """Keys under `avatar/` with no row, older than the orphan bound.
+
+    The same residue the identity and evidence sweeps handle: an object written
+    before the row that points at it, where the process died in between. An
+    avatar with no row is a photo of a person that nothing explains and nobody
+    can withdraw — the upload replaced or removed it as far as the account is
+    concerned — so it must not stay in the bucket.
+    """
+    moment = now or timezone.now()
+    cutoff = moment - timedelta(hours=settings.ORPHAN_OBJECT_MAX_AGE_HOURS)
+
+    storage = avatar_storage()
+    # `avatar_key=""` is the "no photo" state, not a reference to an object, so
+    # it is excluded and the set keeps meaning "keys a row points at".
+    referenced = set(
+        User.objects.exclude(avatar_key="").values_list("avatar_key", flat=True)
+    )
+
+    orphans: list[str] = []
+    for entry in storage.bucket.objects.filter(Prefix="avatar/"):
+        key = entry.key
+        if key in referenced:
+            continue
+        modified = entry.last_modified
+        if modified is not None and modified > cutoff:
+            # Too young to judge: the row may still be committing.
+            continue
+        orphans.append(key)
+
+    return orphans
+
+
+def purge_orphans(now: Any = None) -> list[str]:
+    """Delete every orphan in the avatar bucket, returning the keys removed."""
+    removed: list[str] = []
+    for key in orphan_objects(now):
+        _delete(key)
+        removed.append(key)
+    return removed
+
+
 def set_avatar(user: User, raw: Any) -> User:
     """Validate, store and attach a new avatar, removing the previous one."""
     avatar = validate_avatar(raw)

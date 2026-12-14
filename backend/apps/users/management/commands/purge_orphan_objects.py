@@ -2,17 +2,18 @@
 
 An orphan is the residue of an upload whose row never committed. It is not a
 submission and not evidence of anything: nothing points at it, nobody decided it,
-and it must not be kept — an identity document, or a photo of somebody's home,
-with no record explaining why it exists is the worst thing to leave lying in a
-bucket.
+and it must not be kept — an identity document, a photo of somebody's home, or a
+profile photo nothing points at, with no record explaining why it exists, is the
+worst thing to leave lying in a bucket.
 
 This is the compensating half of §3.11 step 5. The upload path deletes its own
 object when the row fails, so the sweep exists for the case that path cannot
 cover: the process dying between the write and the delete.
 
-**Both buckets, in one run.** They are separate policies, not separate jobs — a
-deployment that remembers one timer and forgets the other is the failure this
-command is shaped to prevent.
+**All three buckets, in one run.** They are separate policies, not separate jobs
+— a deployment that remembers one timer and forgets the others is the failure
+this command is shaped to prevent, and a bucket left out of this tuple grows
+forever because nothing else ever deletes from it.
 """
 
 from typing import Any
@@ -20,7 +21,7 @@ from typing import Any
 from django.core.management.base import BaseCommand, CommandParser
 
 from apps.quests.services import evidence
-from apps.users.services import documents
+from apps.users.services import avatars, documents
 
 
 class Command(BaseCommand):
@@ -34,7 +35,11 @@ class Command(BaseCommand):
         )
 
     def handle(self, *args: Any, **options: Any) -> None:
-        sweeps = (("ktp", documents), ("evidence", evidence))
+        sweeps = (
+            ("ktp", documents),
+            ("evidence", evidence),
+            ("avatar", avatars),
+        )
 
         if options["dry_run"]:
             total = 0

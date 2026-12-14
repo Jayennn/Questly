@@ -17,13 +17,12 @@ TEST_REGION = "us-east-1"
 
 
 @contextlib.contextmanager
-def private_bucket(bucket: str = TEST_BUCKET) -> Iterator[str]:
-    """A mocked AWS environment with one bucket created, and nothing public.
+def private_buckets(*buckets: str) -> Iterator[tuple[str, ...]]:
+    """A mocked AWS environment with each named bucket created, and none public.
 
-    `bucket` defaults to the KTP one because that was the first caller. Quest
-    evidence has its own bucket (a separate class over separate settings), and the
-    tests for it pass its name — a test that wrote into the KTP bucket would be
-    asserting the isolation this build exists to keep.
+    Several buckets in one mock because the orphan sweep spans all of them in one
+    run: entering `mock_aws` twice would be a second, empty account, and a sweep
+    tested that way would report zero orphans for the buckets it never created.
     """
     with mock_aws():
         client = boto3.client(
@@ -32,5 +31,18 @@ def private_bucket(bucket: str = TEST_BUCKET) -> Iterator[str]:
             aws_access_key_id="testing",
             aws_secret_access_key="testing",
         )
-        client.create_bucket(Bucket=bucket)
+        for bucket in buckets:
+            client.create_bucket(Bucket=bucket)
+        yield buckets
+
+
+@contextlib.contextmanager
+def private_bucket(bucket: str = TEST_BUCKET) -> Iterator[str]:
+    """One bucket. `bucket` defaults to the KTP one because that was the first caller.
+
+    Quest evidence and avatars have their own buckets (a separate class over
+    separate settings), and their tests pass the name — a test that wrote into
+    the KTP bucket would be asserting the isolation this build exists to keep.
+    """
+    with private_buckets(bucket):
         yield bucket

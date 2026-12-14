@@ -167,11 +167,11 @@ direnv exec . .venv/bin/python manage.py credit_wallet alex.verified@questly.app
 throttle counters live in. Without it every throttled request answers `500` on
 the first write.
 
-**Object storage must be reachable, with both buckets.** `quests/Upload Evidence`
-puts a real photo in `EVIDENCE_BUCKET_NAME`, and the admin verification requests
-read a document from `KTP_BUCKET_NAME`; an absent bucket answers
-`503 STORAGE_UNAVAILABLE`. Locally `docker compose up -d minio minio-init` creates
-both (see `deploy/README.md`).
+**Object storage must be reachable, with all three buckets.** `quests/Upload Evidence`
+puts a real photo in `EVIDENCE_BUCKET_NAME`, `users/Upload Avatar` puts one in
+`AVATAR_BUCKET_NAME`, and the admin verification requests read a document from
+`KTP_BUCKET_NAME`; an absent bucket answers `503 STORAGE_UNAVAILABLE`. Locally
+`docker compose up -d minio minio-init` creates all three (see `deploy/README.md`).
 
 **Each run spends money.** The confirmed quest's payment goes to the Adventurer
 and the platform, so 50 000 leaves the Quest Giver per run and does not come

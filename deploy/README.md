@@ -519,8 +519,9 @@ direnv exec . .venv/bin/python manage.py purge_orphan_objects
 
 The upload path deletes its own object when the row fails to commit, so the sweep
 exists for the case that path cannot cover: the process dying between the write
-and the delete. **One run sweeps both buckets** — a deployment that remembered one
-timer and forgot the other would leave one of them growing forever.
+and the delete. **One run sweeps all three buckets** — identity documents,
+completion evidence and profile photos. A deployment that remembered one timer and
+forgot the others would leave the rest growing forever.
 
 It is not part of `sweep`, because it touches object storage rather than the
 database and a storage outage must not delay a quest from expiring. It runs on

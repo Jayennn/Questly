@@ -14,8 +14,8 @@ WorkingDirectory=/srv/questly/backend
 # touch S3, and a storage outage must not be able to delay a quest from expiring.
 #
 #   purge_orphan_objects    an object whose row never committed — an identity
-#                           document or a completion photo with nothing
-#                           explaining why it exists
+#                           document, a completion photo or a profile photo
+#                           with nothing explaining why it exists
 #   purge_expired_documents an identity document past its five-year retention
 #                           deadline; the submission row survives, marked purged
 #

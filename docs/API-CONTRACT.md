@@ -431,7 +431,7 @@ Upload procedure, identical for both live classes (as built):
 2. Moderate per §3.13. For evidence, the verdict is recorded on the row but does **not** stop the write: a flagged photo is stored and shown to the participants (§12.4.1). KTP is never moderated.
 3. Write the object to the private S3-compatible store under a server-generated key.
 4. Commit the database row that references the key.
-5. If step 4 fails after step 3 succeeded, the upload path deletes the object itself; `ORPHAN_OBJECT_MAX_AGE_HOURS` (24) is the upper bound on how long a residue can exist if the process dies in between. `manage.py purge_orphan_objects` sweeps **both buckets** in one run, is idempotent, and logs every deletion.
+5. If step 4 fails after step 3 succeeded, the upload path deletes the object itself; `ORPHAN_OBJECT_MAX_AGE_HOURS` (24) is the upper bound on how long a residue can exist if the process dies in between. `manage.py purge_orphan_objects` sweeps **all three buckets** in one run, is idempotent, and logs every deletion.
 6. If step 3 fails, no row is created and the response is `503 STORAGE_UNAVAILABLE`; the client may retry. No partial state exists.
 
 Additional rules:

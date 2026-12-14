@@ -6,12 +6,15 @@ nobody has exercised.
 """
 
 import io
+from datetime import timedelta
 from typing import Any, cast
 
+from django.conf import settings
 from django.contrib.auth.hashers import make_password
 from django.core.files.uploadedfile import SimpleUploadedFile
 from django.http import HttpResponse
-from django.test import override_settings
+from django.test import TestCase, override_settings
+from django.utils import timezone
 from PIL import Image
 from rest_framework.test import APIClient
 
@@ -196,3 +199,76 @@ class AvatarApiTests(ApiTestMixin):
             data = self.body(self.get(f"/api/v1/users/{self.user.id}/"))["data"]
 
             self.assertIn("X-Amz-Signature", data["photo_url"])
+
+
+@override_settings(**STORAGE_OVERRIDES)
+class OrphanSweepTests(TestCase):
+    """The residue of an avatar upload whose row never committed.
+
+    The upload path deletes its own object when the save fails, so this sweep
+    exists for the case that path cannot cover: the process dying in between. An
+    avatar with no row is a photo of a person that nothing explains and that no
+    screen can withdraw, which is why it cannot be left in the bucket.
+    """
+
+    def setUp(self) -> None:
+        self.user = User.objects.create(
+            username="hero",
+            email="hero@questly.app",
+            phone_number="+6280000000001",
+            password=make_password(PASSWORD),
+        )
+
+    def store(self) -> str:
+        key = avatars.object_key(self.user.id, "jpg")
+        avatars.store_avatar(key, avatars.validate_avatar(upload()))
+        return key
+
+    def past_the_orphan_bound(self) -> Any:
+        """A clock far enough ahead that a just-written object counts as old."""
+        return timezone.now() + timedelta(
+            hours=settings.ORPHAN_OBJECT_MAX_AGE_HOURS + 1
+        )
+
+    def test_an_object_with_no_row_is_an_orphan(self) -> None:
+        with private_bucket(AVATAR_BUCKET):
+            key = self.store()
+
+            self.assertEqual(
+                avatars.orphan_objects(now=self.past_the_orphan_bound()), [key]
+            )
+
+    def test_an_attached_photo_is_not_an_orphan(self) -> None:
+        with private_bucket(AVATAR_BUCKET):
+            key = self.store()
+            self.user.avatar_key = key
+            self.user.save(update_fields=["avatar_key"])
+
+            self.assertEqual(
+                avatars.orphan_objects(now=self.past_the_orphan_bound()), []
+            )
+
+    def test_a_young_orphan_is_left_alone(self) -> None:
+        # The row may still be committing. Deleting inside that window would
+        # destroy the photo of an account whose save then succeeds.
+        with private_bucket(AVATAR_BUCKET):
+            self.store()
+
+            self.assertEqual(avatars.orphan_objects(now=timezone.now()), [])
+
+    def test_purging_deletes_the_orphan(self) -> None:
+        with private_bucket(AVATAR_BUCKET):
+            key = self.store()
+
+            removed = avatars.purge_orphans(now=self.past_the_orphan_bound())
+
+            self.assertEqual(removed, [key])
+            self.assertFalse(avatars.avatar_storage().exists(key))
+
+    def test_an_account_without_a_photo_is_not_an_orphan(self) -> None:
+        # `avatar_key=""` is the "no photo" state. It must not be read as a
+        # reference to an object, and it must not make the sweep raise.
+        with private_bucket(AVATAR_BUCKET):
+            self.assertEqual(
+                avatars.orphan_objects(now=self.past_the_orphan_bound()), []
+            )

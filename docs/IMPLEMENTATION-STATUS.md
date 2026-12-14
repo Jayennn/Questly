@@ -1,7 +1,7 @@
 # Questly — Implementation Status
 
 **File:** `docs/IMPLEMENTATION-STATUS.md`
-**Version:** 1.6
+**Version:** 1.8
 **Date:** 14 December 2026
 **Status:** Authoritative. The codebase is the source of truth; this document is its map.
 
@@ -348,7 +348,8 @@ is a deadline the policy states, and a job that keeps it.
 
 **Orphans are still deleted within 24 hours** (`ORPHAN_OBJECT_MAX_AGE_HOURS`),
 because an object with no committed row is not a submission — nothing explains why
-it exists. `manage.py purge_orphan_objects` sweeps both buckets in one run.
+it exists. `manage.py purge_orphan_objects` sweeps all three buckets in one run:
+identity documents, completion evidence and profile photos.
 
 ---
 
@@ -441,15 +442,15 @@ See [`ERD.md`](ERD.md) §"Implementation alignment" for the table-level markers.
 
 | Gate | Command | Result |
 |---|---|---|
-| Backend tests | `uv run python manage.py test apps` | 1060 tests, 0 failures, 0 errors |
+| Backend tests | `uv run python manage.py test apps` | 1189 tests, 0 failures, 0 errors |
 | Backend lint | `uv run ruff check apps config` | clean |
-| Backend format | `uv run ruff format --check apps config` | clean, 242 files |
+| Backend format | `uv run ruff format --check apps config` | clean, 270 files |
 | Type check | `uvx pyright apps config` | 0 errors |
 | Django checks | `uv run python manage.py check` | no issues |
 | Deploy checks | `uv run python manage.py check --deploy` (production env) | 0 warnings, 0 errors |
 | Migrations | `uv run python manage.py makemigrations --check --dry-run` | no changes |
 | Bruno collection | `bunx @usebruno/cli run -r --env questly` | 95 requests, 320 tests, all pass |
-| Mobile | `bun run test` / `bunx tsc --noEmit` / `bunx expo lint` | 195 tests pass, clean, clean |
+| Mobile | `bun run test` / `bunx tsc --noEmit` / `bunx expo lint` | 201 tests pass, clean, clean |
 | Admin | `bun run lint` / `bun run build` | clean, builds |
 
 ---
@@ -458,6 +459,7 @@ See [`ERD.md`](ERD.md) §"Implementation alignment" for the table-level markers.
 
 | Version | Date | Change |
 |---|---|---|
+| 1.8 | 14 Dec 2026 | **The orphan sweep covers profile photos.** `manage.py purge_orphan_objects` swept the identity and evidence buckets and not `AVATAR_BUCKET_NAME`, so an avatar object whose row never committed was deleted by nothing. `avatars.orphan_objects` / `purge_orphans` now apply the same rule as the other two classes — keys under `avatar/` that no `USER.avatar_key` references, older than `ORPHAN_OBJECT_MAX_AGE_HOURS` — and the command asks all three services in one run. No endpoint, model or status transition changed. |
 | 1.7 | 14 Dec 2026 | **E-01's stated rules are enforced.** The serializer previously took whatever the model column accepted, so a local `0812…` phone number was stored as typed, `Case@x.com` and `case@x.com` were two accounts, and `12345678` was an acceptable password. Now: `email` is lowercased and unique ignoring case, `phone_number` must already be `+62…`, `password` needs 8+ characters with a letter and a digit and at most 72 **bytes**, and `password` is no longer whitespace-trimmed on `E-01` or `E-02` (DRF's default trimmed it, storing a credential nobody typed). The mobile `/register` screen mirrors every rule, reports the server's per-field refusals, refuses a double submit, and distinguishes "account created but sign-in failed" from a registration failure. |
 | 1.6 | 14 Dec 2026 | **Sign-up in the app.** `mobile/` gains `/register` (`E-01`): username, email, phone number and password, validated on the device against the server's rules, with the phone normalised from `0812…` to `+62…` before it is sent. A successful registration signs in through `E-02`, because `E-01` issues no tokens. `app/login.tsx` no longer claims accounts are created by an administrator. Backend: a registration reusing a display name, in any case, answered `500 IntegrityError` — `username` is not a unique column, and `user_username_ci_unique` is invisible to DRF's field validators — so `RegisterSerializer` now checks it and answers `400 VALIDATION_ERROR` with `details.username`, and `register_user` maps a racing duplicate to the same refusal instead of a 500. |
 | 1.5 | 14 Dec 2026 | **My Profile.** `USER` gains `avatar_key`, `bio` (160) and `social_media` (100), and `username` becomes unique case-insensitively (partial-free `Lower("username")` constraint; all existing rows were already unique). `E-11` now returns `full_name` (derived from the approved submission) and a signed `photo_url`; `E-12` accepts only `username`/`bio`/`social_media` and refuses phone/email/legal name/photo as read-only; `E-13` carries avatar, bio and social. New `E-68` (avatar, `questly-avatar` bucket, EXIF stripped, 5 MB / 96×96) and `E-69` (`DELETE /users/me/` → `deactivated`, password-confirmed, refused while quests run or a payout is in flight). Mobile: the `/my-profile` screen, the Profile row that opens it, `lib/mask.ts` for the private rows. `SID`, investor profile and FTIN were evaluated and rejected: they are securities-account fields. |
