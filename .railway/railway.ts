@@ -23,7 +23,15 @@ import {
   service,
 } from "railway/iac";
 
-/** Singapore: the product's users and both staffed workflows are in Indonesia. */
+/**
+ * Singapore: the product's users and both staffed workflows are in Indonesia.
+ *
+ * Placement is `replicas`, not `deploy.region`. Railway stores a service's
+ * region as `multiRegionConfig` and reads `deploy.region` back as null, so a
+ * service declared with `deploy.region` is created in the account's default
+ * region and every later plan reports a move. `{ [REGION]: 1 }` is the shape the
+ * read-back actually has, so the plan is clean after the first apply.
+ */
 const REGION = "asia-southeast1-eqsg3a";
 
 /** The repository Railway builds. Private, so the GitHub App must be installed. */
@@ -111,7 +119,7 @@ export default defineRailway(() => {
     // for a load balancer, which Railway does not run for a single service.
     healthcheck: "/api/v1/health/",
     healthcheckTimeout: 120,
-    deploy: { region: REGION },
+    replicas: { [REGION]: 1 },
     env: {
       ...sharedEnv(),
       // Railway's healthcheck requests carry `healthcheck.railway.app` as the
@@ -132,8 +140,8 @@ export default defineRailway(() => {
     source,
     build: build(),
     start: "python manage.py sweep",
+    replicas: { [REGION]: 1 },
     deploy: {
-      region: REGION,
       cronSchedule: "*/5 * * * *",
       restartPolicyType: "NEVER",
     },
@@ -146,8 +154,8 @@ export default defineRailway(() => {
     start:
       "sh -c 'python manage.py reconcile_top_ups && " +
       "python manage.py reconcile_withdrawals'",
+    replicas: { [REGION]: 1 },
     deploy: {
-      region: REGION,
       cronSchedule: "*/30 * * * *",
       restartPolicyType: "NEVER",
     },
@@ -160,8 +168,8 @@ export default defineRailway(() => {
     start:
       "sh -c 'python manage.py purge_orphan_objects && " +
       "python manage.py purge_expired_documents'",
+    replicas: { [REGION]: 1 },
     deploy: {
-      region: REGION,
       // 03:17 UTC — the same time the systemd timer and the cron file use.
       cronSchedule: "17 3 * * *",
       restartPolicyType: "NEVER",
