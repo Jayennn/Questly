@@ -1,5 +1,5 @@
 import { useState } from "react";
-import { BanIcon, ShieldOffIcon, Undo2Icon } from "lucide-react";
+import { BanIcon, ShieldCheckIcon, ShieldOffIcon, Undo2Icon } from "lucide-react";
 import { toast } from "sonner";
 
 import {
@@ -9,6 +9,8 @@ import {
   ErrorNotice,
 } from "@/components/page";
 import { StatusBadge } from "@/components/status-badge";
+import { Alert, AlertDescription, AlertTitle } from "@/components/ui/alert";
+import { Badge } from "@/components/ui/badge";
 import {
   AlertDialog,
   AlertDialogAction,
@@ -39,6 +41,7 @@ import {
 import { Separator } from "@/components/ui/separator";
 import { Skeleton } from "@/components/ui/skeleton";
 import { Textarea } from "@/components/ui/textarea";
+import { useAuth } from "@/lib/auth";
 import { fieldError } from "@/lib/errors";
 import { formatDateTime, formatRupiah, humanize } from "@/lib/format";
 import {
@@ -72,6 +75,7 @@ const LIFT_REASON_CODES = [
 ];
 
 export function AccountPanel({ id }: { id: string }) {
+  const { user: currentAdmin } = useAuth();
   const detail = useUserModeration(id);
   const suspend = useSuspendUser();
   const ban = useBanUser();
@@ -105,6 +109,10 @@ export function AccountPanel({ id }: { id: string }) {
   }
 
   const data = detail.data;
+  const isSelf = currentAdmin?.id === data.user.id;
+  const isAdminAccount =
+    data.user.is_superuser || data.user.is_staff || data.user.role === "admin";
+  const isProtected = isSelf || isAdminAccount;
   const sanctioned = data.user.account_status !== "active";
   const busy = suspend.isPending || ban.isPending || lift.isPending;
   const resetReason = () => setReason("");
@@ -119,6 +127,11 @@ export function AccountPanel({ id }: { id: string }) {
           {data.user.email} · {data.user.phone_number}
         </span>
         <span className="mt-1 flex flex-wrap items-center gap-1.5">
+          {isAdminAccount ? (
+            <Badge variant="default">
+              {data.user.is_superuser ? "Superuser" : "Admin"}
+            </Badge>
+          ) : null}
           <StatusBadge value={data.user.account_status} />
           <StatusBadge value={data.user.verification_status} />
           <span className="text-xs text-muted-foreground">
@@ -192,7 +205,18 @@ export function AccountPanel({ id }: { id: string }) {
 
       <Separator />
 
-      <FieldGroup>
+      {isProtected ? (
+        <Alert>
+          <ShieldCheckIcon />
+          <AlertTitle>Protected administrator account</AlertTitle>
+          <AlertDescription>
+            {isSelf
+              ? "You cannot suspend or ban your own account. Administrator accounts are protected from moderation sanctions."
+              : "Administrator accounts are protected from moderation sanctions and cannot be suspended or banned."}
+          </AlertDescription>
+        </Alert>
+      ) : (
+        <FieldGroup>
         <Field>
           <FieldLabel htmlFor="sanction-reason">Reason</FieldLabel>
           <Textarea
@@ -317,6 +341,7 @@ export function AccountPanel({ id }: { id: string }) {
 
         <ErrorNotice error={suspend.error ?? ban.error ?? lift.error} />
       </FieldGroup>
+      )}
     </div>
   );
 }

@@ -234,12 +234,18 @@ class AdminAccountSerializer(serializers.ModelSerializer):
     on the screen turns one account lookup into a scrollable contact list.
     """
 
+    is_staff = serializers.BooleanField(read_only=True)
+    is_superuser = serializers.BooleanField(read_only=True)
+
     class Meta:
         model = User
         fields = [
             "id",
             "username",
             "email",
+            "role",
+            "is_staff",
+            "is_superuser",
             "account_status",
             "verification_status",
             "level",

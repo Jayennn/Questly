@@ -148,6 +148,16 @@ class SuspendTests(TestCase):
         self.assertEqual(caught.exception.status_code, 409)
         self.assertEqual(caught.exception.code, ErrorCode.SELF_SANCTION_PROHIBITED)
 
+    def test_an_admin_cannot_suspend_another_admin(self) -> None:
+        other_admin = make_admin()
+        with self.assertRaises(ServiceError) as caught:
+            suspend(self.admin, other_admin.id, {"reason": REASON})
+
+        self.assertEqual(caught.exception.status_code, 403)
+        self.assertEqual(caught.exception.code, ErrorCode.ADMIN_SANCTION_PROHIBITED)
+        other_admin.refresh_from_db()
+        self.assertEqual(other_admin.account_status, AccountStatus.ACTIVE)
+
 
 class BanTests(TestCase):
     def setUp(self) -> None:
@@ -177,6 +187,25 @@ class BanTests(TestCase):
 
         self.assertEqual(caught.exception.status_code, 409)
         self.assertEqual(caught.exception.code, ErrorCode.ACCOUNT_ALREADY_BANNED)
+
+    def test_an_admin_cannot_ban_themselves(self) -> None:
+        with self.assertRaises(ServiceError) as caught:
+            ban(self.admin, self.admin.id, {"reason": REASON})
+
+        self.assertEqual(caught.exception.status_code, 409)
+        self.assertEqual(caught.exception.code, ErrorCode.SELF_SANCTION_PROHIBITED)
+        self.admin.refresh_from_db()
+        self.assertEqual(self.admin.account_status, AccountStatus.ACTIVE)
+
+    def test_an_admin_cannot_ban_another_admin(self) -> None:
+        other_admin = make_admin()
+        with self.assertRaises(ServiceError) as caught:
+            ban(self.admin, other_admin.id, {"reason": REASON})
+
+        self.assertEqual(caught.exception.status_code, 403)
+        self.assertEqual(caught.exception.code, ErrorCode.ADMIN_SANCTION_PROHIBITED)
+        other_admin.refresh_from_db()
+        self.assertEqual(other_admin.account_status, AccountStatus.ACTIVE)
 
     def test_a_pending_review_account_can_be_banned(self) -> None:
         # The state a fraudulent applicant is most likely to be found in, and the
@@ -527,3 +556,80 @@ class SanctionEnforcementTests(TestCase):
 
         self.assertEqual(caught.exception.status_code, 404)
         self.assertEqual(caught.exception.code, ErrorCode.USER_NOT_FOUND)
+
+
+class AdminProtectionEndpointTests(TestCase):
+    """HTTP-level checks for admin sanction protection and staff flags."""
+
+    def setUp(self) -> None:
+        self.admin = make_admin()
+        self.other_admin = make_admin()
+        self.user = make_user()
+        self.api = APIClient()
+        self.api.force_authenticate(self.admin)
+
+    def test_ban_endpoint_refuses_self_and_other_admin(self) -> None:
+        self_resp = cast(
+            HttpResponse,
+            self.api.post(
+                f"/api/v1/admin/users/{self.admin.id}/ban/",
+                {"reason": REASON},
+                format="json",
+            ),
+        )
+        self.assertEqual(self_resp.status_code, 409)
+        self.assertEqual(
+            json.loads(self_resp.content)["error"]["code"],
+            ErrorCode.SELF_SANCTION_PROHIBITED,
+        )
+
+        peer_resp = cast(
+            HttpResponse,
+            self.api.post(
+                f"/api/v1/admin/users/{self.other_admin.id}/ban/",
+                {"reason": REASON},
+                format="json",
+            ),
+        )
+        self.assertEqual(peer_resp.status_code, 403)
+        self.assertEqual(
+            json.loads(peer_resp.content)["error"]["code"],
+            ErrorCode.ADMIN_SANCTION_PROHIBITED,
+        )
+
+    def test_suspend_endpoint_refuses_other_admin(self) -> None:
+        resp = cast(
+            HttpResponse,
+            self.api.post(
+                f"/api/v1/admin/users/{self.other_admin.id}/suspend/",
+                {"reason": REASON},
+                format="json",
+            ),
+        )
+        self.assertEqual(resp.status_code, 403)
+        self.assertEqual(
+            json.loads(resp.content)["error"]["code"],
+            ErrorCode.ADMIN_SANCTION_PROHIBITED,
+        )
+
+    def test_admin_list_and_detail_expose_staff_flags(self) -> None:
+        list_resp = cast(HttpResponse, self.api.get("/api/v1/admin/users/"))
+        self.assertEqual(list_resp.status_code, 200)
+        rows = {
+            row["id"]: row for row in json.loads(list_resp.content)["data"]["results"]
+        }
+        self.assertTrue(rows[str(self.admin.id)]["is_staff"])
+        self.assertTrue(rows[str(self.admin.id)]["is_superuser"])
+        self.assertEqual(rows[str(self.admin.id)]["role"], "admin")
+        self.assertFalse(rows[str(self.user.id)]["is_staff"])
+        self.assertFalse(rows[str(self.user.id)]["is_superuser"])
+
+        detail_resp = cast(
+            HttpResponse,
+            self.api.get(f"/api/v1/admin/users/{self.admin.id}/moderation/"),
+        )
+        self.assertEqual(detail_resp.status_code, 200)
+        user_data = json.loads(detail_resp.content)["data"]["user"]
+        self.assertTrue(user_data["is_staff"])
+        self.assertTrue(user_data["is_superuser"])
+        self.assertEqual(user_data["role"], "admin")

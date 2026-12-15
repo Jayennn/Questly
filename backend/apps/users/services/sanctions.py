@@ -169,6 +169,12 @@ def _target(admin: User, user_id: uuid.UUID) -> User:
             409,
             code=ErrorCode.SELF_SANCTION_PROHIBITED,
         )
+    if user.is_admin or user.is_staff or user.is_superuser:
+        raise ServiceError(
+            "Administrator accounts are protected from moderation sanctions",
+            403,
+            code=ErrorCode.ADMIN_SANCTION_PROHIBITED,
+        )
     return user
 
 

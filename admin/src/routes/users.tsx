@@ -10,6 +10,7 @@ import {
   Pagination,
 } from "@/components/page";
 import { StatusBadge } from "@/components/status-badge";
+import { Badge } from "@/components/ui/badge";
 import { Button } from "@/components/ui/button";
 import {
   InputGroup,
@@ -191,7 +192,16 @@ export function UserDirectoryRoute() {
                 <TableRow key={row.id}>
                   <TableCell>
                     <div className="flex min-w-0 flex-col">
-                      <span className="truncate font-medium">{row.username}</span>
+                      <span className="flex items-center gap-1.5">
+                        <span className="truncate font-medium">
+                          {row.username}
+                        </span>
+                        {row.is_superuser || row.is_staff || row.role === "admin" ? (
+                          <Badge variant="default">
+                            {row.is_superuser ? "Superuser" : "Admin"}
+                          </Badge>
+                        ) : null}
+                      </span>
                       <CopyId value={row.id} />
                     </div>
                   </TableCell>

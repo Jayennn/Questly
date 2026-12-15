@@ -290,6 +290,9 @@ export interface UserModerationDetail {
     username: string;
     email: string;
     phone_number: string;
+    role: string;
+    is_staff: boolean;
+    is_superuser: boolean;
     account_status: string;
     verification_status: string;
     created_at: string;
@@ -413,6 +416,9 @@ export interface AdminDirectoryRow {
   id: string;
   username: string;
   email: string;
+  role: string;
+  is_staff: boolean;
+  is_superuser: boolean;
   account_status: string;
   verification_status: string;
   level: number;

@@ -111,3 +111,13 @@ class User(models.Model):
     def is_admin(self) -> bool:
         """Whether the account may review verifications and moderate accounts."""
         return self.role == Role.ADMIN
+
+    @property
+    def is_staff(self) -> bool:
+        """Alias of `is_admin` for clients expecting Django's staff flag."""
+        return self.is_admin
+
+    @property
+    def is_superuser(self) -> bool:
+        """Alias of `is_admin` — Questly has one administrator tier (`Role.ADMIN`)."""
+        return self.is_admin
