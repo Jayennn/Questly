@@ -396,70 +396,42 @@ DEFAULT_AUTO_FIELD = "django.db.models.BigAutoField"
 # the environment variables below are read here and handed to the default
 # mailer's `OPTIONS` rather than assigned as module settings.
 #
-# Transactional mail (OTP verification, password reset) goes through Gmail SMTP
-# when `EMAIL_HOST_USER` is set: `smtp.gmail.com:587` with STARTTLS and a Google
-# app password in `EMAIL_HOST_PASSWORD`. When `EMAIL_HOST_USER` is unset, the
-# console backend is used instead: messages print to stdout, which is right
-# locally and wrong in a deployment (`check --deploy` reports it as `mail.E001`).
-_SMTP_EMAIL_BACKEND = "django.core.mail.backends.smtp.EmailBackend"
+# Transactional mail (OTP verification, password reset) goes through Resend's
+# HTTPS API (`https://api.resend.com/emails`) when `RESEND_API_KEY` is set —
+# HTTPS works on every Railway tier, whereas outbound SMTP ports (25/465/587)
+# are blocked on non-Pro plans. When `RESEND_API_KEY` is unset, the console
+# backend is used instead: messages print to stdout, which is right locally and
+# wrong in a deployment (`check --deploy` reports it as `mail.E001`).
+_RESEND_EMAIL_BACKEND = "config.mail.ResendEmailBackend"
 _CONSOLE_EMAIL_BACKEND = "django.core.mail.backends.console.EmailBackend"
-_EMAIL_HOST = os.environ.get("EMAIL_HOST", "smtp.gmail.com").strip()
-_EMAIL_PORT_RAW = os.environ.get("EMAIL_PORT", "587").strip()
+_RESEND_API_KEY = os.environ.get("RESEND_API_KEY", "").strip()
+_RESEND_API_URL = os.environ.get(
+    "RESEND_API_URL", "https://api.resend.com/emails"
+).strip()
 _EMAIL_TIMEOUT_RAW = os.environ.get("EMAIL_TIMEOUT", "10").strip()
-_EMAIL_HOST_USER = os.environ.get("EMAIL_HOST_USER", "").strip()
-_EMAIL_HOST_PASSWORD = os.environ.get("EMAIL_HOST_PASSWORD", "").strip()
-# Google displays App Passwords grouped as "xxxx xxxx xxxx xxxx". The spaces are
-# formatting only; Gmail rejects the spaced form over SMTP, so drop them here.
-if "gmail.com" in _EMAIL_HOST.lower():
-    _EMAIL_HOST_PASSWORD = _EMAIL_HOST_PASSWORD.replace(" ", "")
-_EMAIL_USE_TLS = os.environ.get("EMAIL_USE_TLS", "true").strip().lower() in (
-    "1",
-    "true",
-    "yes",
-    "on",
-)
-_EMAIL_USE_SSL = os.environ.get("EMAIL_USE_SSL", "false").strip().lower() in (
-    "1",
-    "true",
-    "yes",
-    "on",
-)
 try:
-    _EMAIL_PORT = int(_EMAIL_PORT_RAW)
     _EMAIL_TIMEOUT = int(_EMAIL_TIMEOUT_RAW)
 except ValueError as exc:
-    raise ImproperlyConfigured(
-        "EMAIL_PORT and EMAIL_TIMEOUT must be whole numbers."
-    ) from exc
+    raise ImproperlyConfigured("EMAIL_TIMEOUT must be a whole number.") from exc
 
 
 def _email_mailer() -> dict[str, object]:
-    """The default mailer: Gmail SMTP when configured, console otherwise.
+    """The default mailer: Resend HTTPS when configured, console otherwise.
 
     Django 6 hands `OPTIONS` straight to the backend constructor, and the
     console backend rejects unknown options — so a local run with the console
-    backend must not carry `host`/`password` keys. `EMAIL_HOST_USER` is the
-    switch: without it the app falls back to the console backend, and with it
-    the SMTP host is required so a misconfiguration fails at startup rather than
-    on the first OTP.
+    backend must not carry transport keys. `RESEND_API_KEY` is the switch:
+    without it the app falls back to the console backend.
     """
-    if not _EMAIL_HOST_USER:
+    if not _RESEND_API_KEY:
         return {"BACKEND": _CONSOLE_EMAIL_BACKEND}
-    if not _EMAIL_HOST:
-        raise ImproperlyConfigured("EMAIL_HOST_USER is set but EMAIL_HOST is empty.")
-    if _EMAIL_USE_TLS and _EMAIL_USE_SSL:
-        raise ImproperlyConfigured(
-            "EMAIL_USE_TLS and EMAIL_USE_SSL are mutually exclusive."
-        )
+    if not _RESEND_API_URL:
+        raise ImproperlyConfigured("RESEND_API_KEY is set but RESEND_API_URL is empty.")
     return {
-        "BACKEND": _SMTP_EMAIL_BACKEND,
+        "BACKEND": _RESEND_EMAIL_BACKEND,
         "OPTIONS": {
-            "host": _EMAIL_HOST,
-            "port": _EMAIL_PORT,
-            "username": _EMAIL_HOST_USER,
-            "password": _EMAIL_HOST_PASSWORD,
-            "use_tls": _EMAIL_USE_TLS,
-            "use_ssl": _EMAIL_USE_SSL,
+            "api_key": _RESEND_API_KEY,
+            "api_url": _RESEND_API_URL,
             "timeout": _EMAIL_TIMEOUT,
         },
     }
@@ -467,12 +439,11 @@ def _email_mailer() -> dict[str, object]:
 
 MAILERS = {"default": _email_mailer()}
 
-# Gmail requires the From address to be the authenticated account (or a
-# verified alias); default to EMAIL_HOST_USER when DEFAULT_FROM_EMAIL is unset.
-DEFAULT_FROM_EMAIL = (
-    os.environ.get("DEFAULT_FROM_EMAIL", "").strip()
-    or _EMAIL_HOST_USER
-    or "webmaster@localhost"
+# Resend allows sending from `onboarding@resend.dev` to the account owner's
+# email before a custom domain is verified; set `DEFAULT_FROM_EMAIL` to an
+# address on a verified domain to deliver to arbitrary recipients.
+DEFAULT_FROM_EMAIL = os.environ.get("DEFAULT_FROM_EMAIL", "").strip() or (
+    "Questly <onboarding@resend.dev>" if _RESEND_API_KEY else "webmaster@localhost"
 )
 
 

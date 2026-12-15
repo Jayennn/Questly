@@ -140,19 +140,22 @@ any of the three schedules (timers, cron file, IaC file) drifts from them.
   is plain HTTP and requires a 2xx; without `SECURE_REDIRECT_EXEMPT` it would get
   a `301` and the deploy would fail before any traffic arrived.
 
-Email is wired through Gmail SMTP (`smtp.gmail.com:587`, STARTTLS, username =
-the Gmail address, password = a Google app password). Django 6.1 keeps the
-transport in `MAILERS["default"]["OPTIONS"]`, which `config/settings.py` builds
-from `EMAIL_HOST`, `EMAIL_PORT`, `EMAIL_USE_TLS`, `EMAIL_HOST_USER` and
-`EMAIL_HOST_PASSWORD`. Setting `EMAIL_HOST_USER` selects the SMTP backend; when
-it is unset the console backend is used, which is right locally and fails
-`manage.py check --deploy` with `mail.E001`. The scheduled services keep the
-console backend because they do not set `EMAIL_HOST_USER`.
+Email is wired through Resend's HTTPS API (`https://api.resend.com/emails`) via
+`config.mail.ResendEmailBackend`, because Railway blocks outbound SMTP ports
+(`25`, `465`, `587`) on non-Pro plans. Django 6.1 keeps the transport in
+`MAILERS["default"]["OPTIONS"]`, which `config/settings.py` builds from
+`RESEND_API_KEY`, `RESEND_API_URL` and `EMAIL_TIMEOUT`. Setting `RESEND_API_KEY`
+selects the Resend backend; when it is unset the console backend is used, which
+is right locally and fails `manage.py check --deploy` with `mail.E001`. The
+scheduled services keep the console backend because they do not set
+`RESEND_API_KEY`.
 
-`DEFAULT_FROM_EMAIL` falls back to `EMAIL_HOST_USER` when unset. Gmail requires
-the From address to be the authenticated account or a verified alias, so set
-`DEFAULT_FROM_EMAIL` to `Questly <you@gmail.com>` (or an alias) and store the
-app password as a Railway variable, never in git.
+`DEFAULT_FROM_EMAIL` defaults to `Questly <onboarding@resend.dev>` when
+`RESEND_API_KEY` is set. Without a verified custom domain on Resend,
+`onboarding@resend.dev` can only deliver to the Resend account's own email
+address; once a custom domain is verified in Resend, set `DEFAULT_FROM_EMAIL` to
+an address on that domain (e.g. `Questly <noreply@questly.id>`) and store
+`RESEND_API_KEY` as a Railway variable, never in git.
 
 ## The API process
 
@@ -296,12 +299,10 @@ the test suite is unaffected. A deployment sets them, and `manage.py check
 | `DJANGO_SECURE_HSTS_INCLUDE_SUBDOMAINS` | `true` | Only once every subdomain is HTTPS |
 | `DJANGO_SECURE_HSTS_PRELOAD` | `true` | Only once you intend to submit to the preload list |
 | `DJANGO_CONN_MAX_AGE` | `60` (or the pooler's idle timeout) | Reuse connections between requests |
-| `EMAIL_HOST` | `smtp.gmail.com` | Gmail SMTP endpoint (defaults to `smtp.gmail.com`) |
-| `EMAIL_PORT` | `587` | STARTTLS port (465/SSL and 25/STARTTLS also work) |
-| `EMAIL_USE_TLS` | `true` | STARTTLS on port 587 |
-| `EMAIL_HOST_USER` | your Gmail address | Selects Gmail SMTP; leave unset to fall back to the console backend (`mail.E001` in a deployment) |
-| `EMAIL_HOST_PASSWORD` | a Google app password | SMTP password; kept as `preserve()` in `.railway/railway.ts` and never committed |
-| `DEFAULT_FROM_EMAIL` | `Questly <you@gmail.com>` | Sender header; falls back to `EMAIL_HOST_USER` when unset |
+| `RESEND_API_KEY` | your Resend API key (`re_…`) | Selects `config.mail.ResendEmailBackend` over HTTPS; leave unset locally to fall back to the console backend (`mail.E001` in a deployment). Kept as `preserve()` in `.railway/railway.ts` and never committed |
+| `RESEND_API_URL` | `https://api.resend.com/emails` | Resend API endpoint (optional; defaults to `https://api.resend.com/emails`) |
+| `EMAIL_TIMEOUT` | `10` | HTTPS request timeout in seconds |
+| `DEFAULT_FROM_EMAIL` | `Questly <onboarding@resend.dev>` | Sender header; defaults to `Questly <onboarding@resend.dev>` when `RESEND_API_KEY` is set. Use a verified domain address to deliver to arbitrary recipients |
 | `CORS_ALLOWED_ORIGINS` | the console's origin(s) | Defaults are `localhost:8081` for the dev server |
 | `CORS_ALLOWED_ORIGIN_REGEXES` | `^https://[a-z0-9-]+\.vercel\.app$` | Allows Vercel production and preview deployments without listing each preview hostname |
 | `CSRF_TRUSTED_ORIGINS` | `https://*.vercel.app` | Trusts Vercel origins for cookie-backed CSRF views |
@@ -327,9 +328,8 @@ DJANGO_BEHIND_TLS_PROXY=true DJANGO_SECURE_SSL_REDIRECT=true \
 DJANGO_SECURE_COOKIES=true DJANGO_SECURE_HSTS_SECONDS=31536000 \
 DJANGO_SECURE_HSTS_INCLUDE_SUBDOMAINS=true DJANGO_SECURE_HSTS_PRELOAD=true \
 DJANGO_CONN_MAX_AGE=60 \
-EMAIL_HOST=smtp.gmail.com EMAIL_PORT=587 EMAIL_USE_TLS=true \
-EMAIL_HOST_USER=ci@example.com EMAIL_HOST_PASSWORD=ci-placeholder \
-DEFAULT_FROM_EMAIL="Questly <ci@example.com>" \
+RESEND_API_KEY=ci-placeholder \
+DEFAULT_FROM_EMAIL="Questly <onboarding@resend.dev>" \
 uv run python manage.py check --deploy
 ```
 

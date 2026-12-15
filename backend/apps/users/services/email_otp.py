@@ -112,7 +112,7 @@ def verify_otp_code(email: str, code: str) -> None:
 
 
 def _send_otp_email(email: str, code: str) -> None:
-    """Deliver the code through the configured mailer (Gmail SMTP or console).
+    """Deliver the code through the configured mailer (Resend HTTPS or console).
 
     A transport failure is logged with its traceback rather than raised: the
     account has already been created and the user can request a new code once
@@ -129,7 +129,11 @@ def _send_otp_email(email: str, code: str) -> None:
     options = (
         default_mailer.get("OPTIONS", {}) if isinstance(default_mailer, dict) else {}
     )
-    host = options.get("host", "console") if isinstance(options, dict) else "console"
+    target = (
+        options.get("api_url") or options.get("host") or "console"
+        if isinstance(options, dict)
+        else "console"
+    )
     try:
         message = EmailMultiAlternatives(
             subject="Your Questly verification code",
@@ -152,5 +156,5 @@ def _send_otp_email(email: str, code: str) -> None:
             "Failed to send OTP verification email to %s via %s (%s)",
             email,
             backend,
-            host,
+            target,
         )

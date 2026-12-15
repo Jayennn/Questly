@@ -141,17 +141,13 @@ export default defineRailway(() => {
       // `RAILWAY_PUBLIC_DOMAIN`, and a custom domain goes in this variable.
       DJANGO_ALLOWED_HOSTS: "healthcheck.railway.app",
 
-      // Transactional email over Gmail SMTP. Only the API sends mail; the
-      // scheduled commands keep the console backend because EMAIL_HOST_USER is
-      // unset there. Set EMAIL_HOST_USER to the Gmail address, EMAIL_HOST_PASSWORD
-      // to a Google app password, and DEFAULT_FROM_EMAIL to the sender; all are
-      // `preserve()`d so a later `apply` never prunes the values set with
-      // `railway variable set`.
-      EMAIL_HOST: "smtp.gmail.com",
-      EMAIL_PORT: "587",
-      EMAIL_USE_TLS: "true",
-      EMAIL_HOST_USER: preserve(),
-      EMAIL_HOST_PASSWORD: preserve(),
+      // Transactional email over Resend's HTTPS API (`https://api.resend.com/emails`).
+      // HTTPS works on every Railway tier (outbound SMTP ports 25/465/587 are
+      // blocked on non-Pro plans). Only the API sends mail; the scheduled
+      // commands keep the console backend because RESEND_API_KEY is unset there.
+      // Both variables are `preserve()`d so a later `apply` never prunes the
+      // values set in Railway Variables.
+      RESEND_API_KEY: preserve(),
       DEFAULT_FROM_EMAIL: preserve(),
     },
   });

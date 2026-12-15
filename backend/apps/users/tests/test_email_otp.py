@@ -1,13 +1,21 @@
 """Email OTP verification: register → verify-otp / resend-otp / unverified login."""
 
+import io
+import json
 import re
+import urllib.error
+import urllib.request
+from email.message import Message
 from smtplib import SMTPException
 from unittest import mock
 
 from django.contrib.auth.hashers import make_password
 from django.core import mail
 from django.core.cache import cache
+from django.core.exceptions import ImproperlyConfigured
+from django.core.mail import EmailMultiAlternatives
 from django.http import HttpResponse
+from django.test import SimpleTestCase
 from rest_framework.test import APIClient
 
 from apps.users.models import User
@@ -17,6 +25,7 @@ from apps.users.services.email_otp import (
     issue_otp,
 )
 from config.errors import ErrorCode
+from config.mail import ResendDeliveryError, ResendEmailBackend
 
 from .helpers import PASSWORD, ApiTestMixin
 
@@ -215,3 +224,93 @@ class ExistingAccountCompatibilityTests(ApiTestMixin):
 
         tokens = self.login(user.email)
         self.assertEqual(set(tokens), {"access", "refresh"})
+
+
+class ResendEmailBackendTests(SimpleTestCase):
+    def test_requires_non_empty_api_key(self) -> None:
+        with self.assertRaises(ImproperlyConfigured):
+            ResendEmailBackend(api_key="   ")
+
+    def test_sends_multipart_message_to_resend_https_api(self) -> None:
+        captured: dict[str, object] = {}
+
+        class _FakeResponse:
+            status = 200
+
+            def __enter__(self) -> "_FakeResponse":
+                return self
+
+            def __exit__(self, *args: object) -> None:
+                return None
+
+            def read(self) -> bytes:
+                return b'{"id": "email_123"}'
+
+        def fake_urlopen(request: object, timeout: float = 10) -> _FakeResponse:
+            captured["request"] = request
+            captured["timeout"] = timeout
+            return _FakeResponse()
+
+        backend = ResendEmailBackend(
+            api_key="re_test_key",
+            api_url="https://api.resend.com/emails",
+            timeout=7,
+        )
+        msg = EmailMultiAlternatives(
+            subject="Your Questly verification code",
+            body="Your Questly verification code is 123456.",
+            from_email="Questly <onboarding@resend.dev>",
+            to=["gianalharitz232@gmail.com"],
+        )
+        msg.attach_alternative("<p>Code: <strong>123456</strong></p>", "text/html")
+
+        with mock.patch("config.mail.urllib.request.urlopen", side_effect=fake_urlopen):
+            sent = backend.send_messages([msg])
+
+        self.assertEqual(sent, 1)
+        self.assertEqual(captured["timeout"], 7)
+        req = captured["request"]
+        assert isinstance(req, urllib.request.Request)
+        self.assertEqual(req.full_url, "https://api.resend.com/emails")
+        self.assertEqual(req.get_method(), "POST")
+        self.assertEqual(req.get_header("Authorization"), "Bearer re_test_key")
+        self.assertEqual(req.get_header("Content-type"), "application/json")
+        assert isinstance(req.data, bytes)
+        payload = json.loads(req.data.decode("utf-8"))
+        self.assertEqual(
+            payload,
+            {
+                "from": "Questly <onboarding@resend.dev>",
+                "to": ["gianalharitz232@gmail.com"],
+                "subject": "Your Questly verification code",
+                "text": "Your Questly verification code is 123456.",
+                "html": "<p>Code: <strong>123456</strong></p>",
+            },
+        )
+
+    def test_http_error_raises_resend_delivery_error(self) -> None:
+        http_error = urllib.error.HTTPError(
+            url="https://api.resend.com/emails",
+            code=403,
+            msg="Forbidden",
+            hdrs=Message(),
+            fp=io.BytesIO(
+                b'{"message":"You can only send testing emails to your own"}'
+            ),
+        )
+        backend = ResendEmailBackend(api_key="re_test_key")
+        msg = EmailMultiAlternatives(
+            subject="Code",
+            body="123456",
+            from_email="Questly <onboarding@resend.dev>",
+            to=["other@example.com"],
+        )
+
+        with (
+            mock.patch("config.mail.urllib.request.urlopen", side_effect=http_error),
+            self.assertRaises(ResendDeliveryError) as ctx,
+        ):
+            backend.send_messages([msg])
+
+        self.assertIn("HTTP 403", str(ctx.exception))
+        self.assertIn("only send testing emails", str(ctx.exception))

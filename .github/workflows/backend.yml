@@ -76,12 +76,8 @@ jobs:
           DJANGO_SECURE_HSTS_INCLUDE_SUBDOMAINS: "true"
           DJANGO_SECURE_HSTS_PRELOAD: "true"
           DJANGO_CONN_MAX_AGE: "60"
-          EMAIL_HOST: smtp.gmail.com
-          EMAIL_PORT: "587"
-          EMAIL_USE_TLS: "true"
-          EMAIL_HOST_USER: ci@example.com
-          EMAIL_HOST_PASSWORD: ci-only-not-a-real-password
-          DEFAULT_FROM_EMAIL: "Questly <ci@example.com>"
+          RESEND_API_KEY: ci-only-not-a-real-resend-key
+          DEFAULT_FROM_EMAIL: "Questly <onboarding@resend.dev>"
         run: uv run python manage.py check --deploy
 
       - name: No unapplied model changes

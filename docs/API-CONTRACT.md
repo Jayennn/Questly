@@ -590,7 +590,7 @@ Email and phone are account identifiers and are treated as sensitive: neither is
 
 The account is created with `is_email_verified = false`. A six-digit numeric
 code is generated, stored hashed in the shared cache with a 10-minute TTL, and
-emailed through the configured mailer (Gmail SMTP when `EMAIL_HOST_USER` is set,
+emailed through the configured mailer (Resend HTTPS when `RESEND_API_KEY` is set,
 console backend locally). No JWT is issued until
 the code is confirmed by E-70. `USER.is_email_verified` defaults to `false` for
 new rows; accounts that predate this rule were marked verified by the migration
