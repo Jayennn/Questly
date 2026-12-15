@@ -12,6 +12,7 @@ from typing import Any
 
 from apps.quests.enums import ApplicationStatus
 from apps.quests.models import Quest, QuestApplication
+from apps.users.enums import AccountStatus
 from apps.users.models import User
 from config.errors import ErrorCode, ServiceError
 
@@ -84,11 +85,16 @@ def list_applicants(
         )
 
     rows = list(queryset.order_by(APPLICANT_SORTS[sort], "id"))
+    # Keep active applicants above suspended ones while preserving the chosen sort.
+    rows.sort(key=lambda row: row.adventurer.account_status == AccountStatus.SUSPENDED)
 
     return ApplicantList(
         applications=rows,
         pending_decision=sum(
-            1 for row in rows if row.status == ApplicationStatus.APPLIED
+            1
+            for row in rows
+            if row.status == ApplicationStatus.APPLIED
+            and row.adventurer.account_status == AccountStatus.ACTIVE
         ),
     )
 

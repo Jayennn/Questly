@@ -12,6 +12,7 @@ import { Screen, StatusBlock, TabHeader } from "@/components/layout";
 import { NotificationBell } from "@/components/notification-bell";
 import { Box } from "@/components/ui/box";
 import { HStack } from "@/components/ui/hstack";
+import { StyledImage } from "@/components/ui/interop";
 import { Pressable } from "@/components/ui/pressable";
 import { SegmentedControl } from "@/components/ui/segmented-control";
 import { Text } from "@/components/ui/text";
@@ -346,6 +347,9 @@ function QuestRow({ quest, scope }: { quest: Quest; scope: QuestHistoryScope }) 
   const actionKind = getQuestActionKind(quest, scope);
   const openQuest = () => router.push(`/quest/${quest.id}`);
   const applicants = quest.application_count ?? 0;
+  const executor = scope === "mine" ? quest.assigned_applicant : null;
+  const isActiveExecution =
+    quest.status === "accepted" || quest.status === "in_progress";
 
   return (
     <Pressable
@@ -411,29 +415,91 @@ function QuestRow({ quest, scope }: { quest: Quest; scope: QuestHistoryScope }) 
 
         <HStack className="items-center gap-1.5">
           <Ionicons
-            name={actionKind === "upload_evidence" || actionKind === "start_quest" ? "time-outline" : "calendar-outline"}
+            name={
+              actionKind === "upload_evidence" ||
+              actionKind === "start_quest" ||
+              (scope === "mine" && isActiveExecution)
+                ? "time-outline"
+                : "calendar-outline"
+            }
             size={13}
             color={
-              actionKind === "upload_evidence" || actionKind === "start_quest"
+              actionKind === "upload_evidence" ||
+              actionKind === "start_quest" ||
+              (scope === "mine" && isActiveExecution)
                 ? colors.primary
                 : colors.textSecondary
             }
           />
           <Text
             size="xs"
-            bold={actionKind === "upload_evidence" || actionKind === "start_quest"}
+            bold={
+              actionKind === "upload_evidence" ||
+              actionKind === "start_quest" ||
+              (scope === "mine" && isActiveExecution)
+            }
             className={
-              actionKind === "upload_evidence" || actionKind === "start_quest"
+              actionKind === "upload_evidence" ||
+              actionKind === "start_quest" ||
+              (scope === "mine" && isActiveExecution)
                 ? "text-primary"
                 : "text-muted-foreground"
             }
           >
-            {actionKind === "upload_evidence" || actionKind === "start_quest"
+            {actionKind === "upload_evidence" ||
+            actionKind === "start_quest" ||
+            (scope === "mine" && isActiveExecution)
               ? `Sisa ${formatRemaining(quest.expires_at)}`
               : formatDate(quest.created_at)}
           </Text>
         </HStack>
       </HStack>
+
+      {/* Assigned Executor Strip for Quest Giver */}
+      {executor && isActiveExecution ? (
+        <HStack className="items-center justify-between gap-2.5 rounded-2xl border border-primary/20 bg-accent/50 px-3 py-2">
+          <HStack className="min-w-0 flex-1 items-center gap-2.5">
+            {executor.photo_url ? (
+              <StyledImage
+                source={{ uri: executor.photo_url }}
+                className="h-7 w-7 rounded-full bg-secondary"
+                contentFit="cover"
+              />
+            ) : (
+              <Box className="h-7 w-7 items-center justify-center rounded-full bg-background">
+                <Text size="xs" bold className="text-primary">
+                  {executor.username.slice(0, 1).toUpperCase()}
+                </Text>
+              </Box>
+            )}
+            <VStack className="min-w-0 flex-1">
+              <HStack className="items-center gap-1">
+                <Text
+                  size="xs"
+                  bold
+                  className="text-foreground"
+                  numberOfLines={1}
+                >
+                  Pelaksana: @{executor.username}
+                </Text>
+                {executor.is_verified ? (
+                  <Ionicons
+                    name="shield-checkmark"
+                    size={12}
+                    color={colors.success}
+                  />
+                ) : null}
+              </HStack>
+              <Text size="2xs" className="text-muted-foreground">
+                Trust {Math.round(Number(executor.trust_score))} · Escrow tertahan
+              </Text>
+            </VStack>
+          </HStack>
+          <Text size="2xs" bold className="text-primary">
+            Pantau →
+          </Text>
+        </HStack>
+      ) : null}
 
       {/* Role-specific Action Context & Quick CTA */}
       {actionKind ? (

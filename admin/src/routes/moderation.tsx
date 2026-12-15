@@ -52,6 +52,7 @@ import {
   useForwardReport,
   useQuestEvidence,
   useRejectReport,
+  useReleaseSuspendedAssignee,
   useRemoveQuestEvidence,
   useReportDetail,
   useReportQueue,
@@ -245,6 +246,7 @@ function ReportPanel({ id, onDecided }: { id: string; onDecided: () => void }) {
   const detail = useReportDetail(id);
   const forward = useForwardReport();
   const reject = useRejectReport();
+  const releaseSuspended = useReleaseSuspendedAssignee();
   const [reason, setReason] = useState("");
 
   if (detail.isPending) {
@@ -263,7 +265,8 @@ function ReportPanel({ id, onDecided }: { id: string; onDecided: () => void }) {
   // does not match the target type, so the report's own target names it.
   const destination =
     report.target_type === "quest" ? "quest_moderation" : "user_moderation";
-  const busy = forward.isPending || reject.isPending;
+  const busy =
+    forward.isPending || reject.isPending || releaseSuspended.isPending;
 
   return (
     <div className="flex flex-col gap-5">
@@ -372,9 +375,31 @@ function ReportPanel({ id, onDecided }: { id: string; onDecided: () => void }) {
             >
               {reject.isPending ? "Rejecting…" : "Reject as unfounded"}
             </Button>
+            {report.target_type === "quest" ? (
+              <Button
+                variant="outline"
+                onClick={() =>
+                  releaseSuspended.mutate(report.target_id, {
+                    onSuccess: () => {
+                      toast.success(
+                        "Pelaksana dilepas & quest dibuka ulang ke status open",
+                      );
+                      onDecided();
+                    },
+                  })
+                }
+                disabled={busy}
+              >
+                {releaseSuspended.isPending
+                  ? "Membuka ulang…"
+                  : "Buka Ulang Quest"}
+              </Button>
+            ) : null}
           </div>
 
-          <ErrorNotice error={forward.error ?? reject.error} />
+          <ErrorNotice
+            error={forward.error ?? reject.error ?? releaseSuspended.error}
+          />
         </FieldGroup>
       )}
     </div>
@@ -504,6 +529,7 @@ function QuestsPanel() {
 function QuestPanel({ id, onDeleted }: { id: string; onDeleted: () => void }) {
   const detail = useReportedQuest(id);
   const remove = useDeleteQuest();
+  const releaseSuspended = useReleaseSuspendedAssignee();
   const [reason, setReason] = useState("");
 
   if (detail.isPending) {
@@ -518,6 +544,10 @@ function QuestPanel({ id, onDeleted }: { id: string; onDeleted: () => void }) {
 
   const data = detail.data;
   const deleted = data.quest.deleted_at !== null;
+  const canReleaseSuspended =
+    !deleted &&
+    data.adventurer?.account_status === "suspended" &&
+    (data.quest.status === "accepted" || data.quest.status === "in_progress");
 
   return (
     <div className="flex flex-col gap-5">
@@ -601,6 +631,39 @@ function QuestPanel({ id, onDeleted }: { id: string; onDeleted: () => void }) {
               </li>
             ))}
           </ul>
+        </div>
+      ) : null}
+
+      {canReleaseSuspended ? (
+        <div className="flex flex-col gap-2 rounded-lg border bg-muted/40 p-3">
+          <p className="text-sm font-medium">
+            Pelaksana quest sedang ditangguhkan ({data.adventurer?.username})
+          </p>
+          <p className="text-xs text-muted-foreground">
+            Lepas pelaksana ini dan buka ulang quest ke status open tanpa
+            melepas dana escrow.
+          </p>
+          <div className="flex flex-wrap items-center gap-2">
+            <Button
+              size="sm"
+              disabled={releaseSuspended.isPending || remove.isPending}
+              onClick={() =>
+                releaseSuspended.mutate(data.quest.id, {
+                  onSuccess: () => {
+                    toast.success(
+                      "Pelaksana dilepas & quest dibuka ulang ke status open",
+                    );
+                    onDeleted();
+                  },
+                })
+              }
+            >
+              {releaseSuspended.isPending
+                ? "Membuka ulang…"
+                : "Buka Ulang Quest"}
+            </Button>
+          </div>
+          <ErrorNotice error={releaseSuspended.error} />
         </div>
       ) : null}
 

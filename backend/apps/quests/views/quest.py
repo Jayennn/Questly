@@ -215,3 +215,29 @@ def cancel(request: Request, quest_id: uuid.UUID) -> Response:
             "closed_applications": result.closed_applications,
         },
     )
+
+
+@api_view(["POST"])
+@permission_classes([IsAuthenticated])
+def revision(request: Request, quest_id: uuid.UUID) -> Response:
+    """EC-17: Request evidence revision from the Adventurer (max 2x per quest)."""
+    payload = cast(dict[str, Any], request.data)
+
+    try:
+        result = services.request_revision(
+            request.user, quest_id, payload.get("reason", "")
+        )
+    except ServiceError as exc:
+        return serviceErrorResponse(exc)
+
+    return successResponse(
+        message="Revision requested",
+        data={
+            "quest": {
+                "id": str(result.quest.id),
+                "status": result.quest.status,
+                "revision_count": result.quest.revision_count,
+                "revision_note": result.quest.revision_note,
+            },
+        },
+    )

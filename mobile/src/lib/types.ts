@@ -146,6 +146,19 @@ export type QuestRole =
   | "applicant"
   | "viewer";
 
+export interface AssignedApplicant {
+  application_id: string;
+  id: string;
+  username: string;
+  photo_url?: string | null;
+  level: number;
+  trust_score: string;
+  is_verified: boolean;
+  account_status?: string;
+  message: string;
+  accepted_at: string | null;
+}
+
 export interface Quest {
   id: string;
   title: string;
@@ -168,6 +181,25 @@ export interface Quest {
   application_count: number | null;
   start_by: string;
   expires_at: string;
+  accepted_at?: string | null;
+  /** Number of times Quest Giver used the 15-min reassign grace window (owner-only). */
+  reassign_count?: number | null;
+  /** True when Quest Giver can undo an accidental acceptance within 15 min. */
+  can_reassign?: boolean;
+  /** Number of evidence revision requests used (max 2). */
+  revision_count?: number;
+  max_revisions?: number;
+  can_request_revision?: boolean;
+  revision_note?: string | null;
+  confirmation_deadline_at?: string | null;
+  /** Selected Adventurer once accepted; visible to participants only. */
+  assigned_applicant?: AssignedApplicant | null;
+  /** Role-filtered applicants (owner sees active + suspended; others get []). */
+  applicants?: QuestApplicant[];
+  /** True when the assigned Adventurer's account is currently suspended. */
+  is_participant_suspended?: boolean;
+  /** True when Quest Giver can release the suspended assignee (no evidence yet). */
+  can_release_suspended_assignee?: boolean;
   created_at: string;
   my_application: {
     id: string;
@@ -243,6 +275,7 @@ export interface QuestApplicant {
     verification_status: VerificationStatus;
   };
   status: "applied" | "accepted" | "rejected" | "withdrawn";
+  is_suspended?: boolean;
   message: string;
   applied_at: string;
   decided_at: string | null;
@@ -478,6 +511,7 @@ export interface BankAccount {
    * the user names one; the server keeps at most one `true` per user.
    */
   is_default: boolean;
+  has_pending_withdrawal?: boolean;
   created_at: string;
 }
 

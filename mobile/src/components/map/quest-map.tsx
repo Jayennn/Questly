@@ -211,7 +211,12 @@ export function QuestMap({
       const layer = L.marker([marker.point.latitude, marker.point.longitude], {
         icon: L.divIcon({
           className: "questly-pin-wrapper",
-          html: pinMarkup(marker.label, Boolean(marker.selected), Boolean(marker.approximate)),
+          html: pinMarkup(
+            marker.label,
+            Boolean(marker.selected),
+            Boolean(marker.approximate),
+            marker.clusterCount,
+          ),
           iconSize: [0, 0],
           iconAnchor: [0, 0],
         }),
@@ -276,7 +281,17 @@ function pinMarkup(
   label: string | undefined,
   selected: boolean,
   approximate: boolean,
+  clusterCount?: number,
 ): string {
+  if (clusterCount && clusterCount > 1) {
+    const classes = [
+      "questly-cluster",
+      selected ? "questly-cluster--selected" : "",
+    ]
+      .filter(Boolean)
+      .join(" ");
+    return `<div class="${classes}">${escapeHtml(String(clusterCount))}</div>`;
+  }
   const classes = [
     "questly-pin",
     approximate ? "questly-pin--approximate" : "",

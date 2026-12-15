@@ -2,6 +2,7 @@ import { afterEach, describe, expect, it, jest } from "@jest/globals";
 
 import {
   CAMERA_START,
+  CLUSTER_MAX_ZOOM,
   FALLBACK_CENTER,
   buildExternalMapsUrl,
   buildRouteUrl,
@@ -9,11 +10,14 @@ import {
   cameraGate,
   cameraKey,
   canSeeExactLocation,
+  clusterQuestsForZoom,
+  clusterZoomRegion,
   computeMapRegion,
   fetchRoute,
   fitZoomForRegion,
   formatDistance,
   formatDuration,
+  groupCoLocatedQuests,
   haversineMeters,
   isValidCoordinate,
   parseOsrmRoute,
@@ -21,8 +25,10 @@ import {
   projectToWorld,
   questMapTarget,
   routeOrigin,
+  shouldZoomIntoCluster,
   straightLineRoute,
   unprojectFromWorld,
+  zoomFromRegion,
 } from "@/lib/map";
 import type { QuestLocation } from "@/lib/types";
 
@@ -543,5 +549,156 @@ describe("routeOrigin", () => {
     // A route drawn from campus is a journey the user never asked for.
     expect(routeOrigin(null)).toBeNull();
     expect(routeOrigin({ latitude: 0, longitude: 0 })).toBeNull();
+  });
+});
+
+describe("groupCoLocatedQuests", () => {
+  const makeEntry = (id: string, lat: string, lng: string) => {
+    const quest = {
+      id,
+      title: `Quest ${id}`,
+      description: "",
+      category: "deliver_or_collect" as const,
+      payment_amount: 50000,
+      currency: "IDR",
+      minimum_level: 1,
+      status: "open" as const,
+      location: {
+        precision: "fuzzy" as const,
+        center: { latitude: lat, longitude: lng },
+        radius_m: 150,
+        label: null,
+      },
+      quest_giver: {
+        id: "g1",
+        username: "giver",
+        level: 1,
+        trust_score: "90.00",
+      },
+      application_count: null,
+      start_by: "2026-12-16T05:00:00Z",
+      expires_at: "2026-12-17T05:00:00Z",
+      created_at: "2026-12-16T01:00:00Z",
+      my_application: null,
+      my_role: "viewer" as const,
+    };
+    const target = questMapTarget(quest)!;
+    return { quest, target };
+  };
+
+  it("groups 3 quests at identical coordinates into one cluster without mutating coordinates", () => {
+    const entries = [
+      makeEntry("q1", "-1.143500", "116.869800"),
+      makeEntry("q2", "-1.143500", "116.869800"),
+      makeEntry("q3", "-1.143500", "116.869800"),
+    ];
+
+    const clusters = groupCoLocatedQuests(entries);
+    expect(clusters).toHaveLength(1);
+    expect(clusters[0].items.map((item) => item.quest.id)).toEqual([
+      "q1",
+      "q2",
+      "q3",
+    ]);
+    // Original quest coordinates stay untouched.
+    expect(clusters[0].items[1].quest.location).toEqual(
+      entries[1].quest.location,
+    );
+  });
+
+  it("groups quests within 15m and keeps quests further apart in separate clusters", () => {
+    const entries = [
+      makeEntry("a", "-1.143500", "116.869800"),
+      // ~5.5 meters north
+      makeEntry("b", "-1.143450", "116.869800"),
+      // ~111 meters north
+      makeEntry("c", "-1.142500", "116.869800"),
+    ];
+
+    const clusters = groupCoLocatedQuests(entries);
+    expect(clusters).toHaveLength(2);
+    expect(clusters[0].items.map((item) => item.quest.id)).toEqual(["a", "b"]);
+    expect(clusters[1].items.map((item) => item.quest.id)).toEqual(["c"]);
+  });
+});
+
+describe("dynamic zoom-based marker clustering", () => {
+  const makeEntry = (id: string, lat: string, lng: string) => {
+    const quest = {
+      id,
+      title: `Quest ${id}`,
+      description: "",
+      category: "deliver_or_collect" as const,
+      payment_amount: 50000,
+      currency: "IDR",
+      minimum_level: 1,
+      status: "open" as const,
+      location: {
+        precision: "fuzzy" as const,
+        center: { latitude: lat, longitude: lng },
+        radius_m: 150,
+        label: null,
+      },
+      quest_giver: {
+        id: "g1",
+        username: "giver",
+        level: 1,
+        trust_score: "90.00",
+      },
+      application_count: null,
+      start_by: "2026-12-16T05:00:00Z",
+      expires_at: "2026-12-17T05:00:00Z",
+      created_at: "2026-12-16T01:00:00Z",
+      my_application: null,
+      my_role: "viewer" as const,
+    };
+    const target = questMapTarget(quest)!;
+    return { quest, target };
+  };
+
+  it("merges nearby quests at low zoom (pinch out) and splits them at high zoom (pinch in)", () => {
+    // ~220 meters apart
+    const entries = [
+      makeEntry("q1", "-1.143500", "116.869800"),
+      makeEntry("q2", "-1.141500", "116.869800"),
+    ];
+
+    // Pinch out (low zoom = 12): within 48px, should merge into 1 cluster.
+    const zoomedOut = clusterQuestsForZoom(entries, 12);
+    expect(zoomedOut).toHaveLength(1);
+    expect(zoomedOut[0].items.map((item) => item.quest.id)).toEqual([
+      "q1",
+      "q2",
+    ]);
+    expect(shouldZoomIntoCluster(zoomedOut[0], 12)).toBe(true);
+
+    // Tapping that cluster computes a tighter zoom region covering both pins.
+    const nextRegion = clusterZoomRegion(zoomedOut[0], 12);
+    expect(zoomFromRegion(nextRegion)).toBeGreaterThan(12);
+
+    // Pinch in (high zoom = 17): separated beyond 48px, should split into 2 pins.
+    const zoomedIn = clusterQuestsForZoom(entries, 17);
+    expect(zoomedIn).toHaveLength(2);
+    expect(zoomedIn.map((c) => c.items[0].quest.id)).toEqual(["q1", "q2"]);
+    expect(shouldZoomIntoCluster(zoomedIn[0], 17)).toBe(false);
+  });
+
+  it("keeps identical-coordinate quests grouped at max zoom and returns all quests on select", () => {
+    const entries = [
+      makeEntry("same-1", "-1.143500", "116.869800"),
+      makeEntry("same-2", "-1.143500", "116.869800"),
+      makeEntry("same-3", "-1.143500", "116.869800"),
+    ];
+
+    const atMaxZoom = clusterQuestsForZoom(entries, CLUSTER_MAX_ZOOM);
+    expect(atMaxZoom).toHaveLength(1);
+    expect(atMaxZoom[0].items.map((item) => item.quest.id)).toEqual([
+      "same-1",
+      "same-2",
+      "same-3",
+    ]);
+    // Because all points are identical (< 10m), tapping opens the preview carousel instead of zooming.
+    expect(shouldZoomIntoCluster(atMaxZoom[0], CLUSTER_MAX_ZOOM)).toBe(false);
+    expect(shouldZoomIntoCluster(atMaxZoom[0], 13)).toBe(false);
   });
 });

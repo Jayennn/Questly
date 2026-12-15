@@ -571,3 +571,199 @@ export function formatDuration(seconds: number): string {
   const hours = Math.floor(minutes / 60);
   return `${hours} j ${minutes % 60} m`;
 }
+
+/** Distance below which two quest pins visually stack and should be grouped. */
+export const CO_LOCATED_THRESHOLD_METERS = 15;
+/** Screen-space radius (px) for dynamic zoom-based marker clustering. */
+export const CLUSTER_PIXEL_RADIUS = 48;
+/** Maximum map zoom level where clusters expand into a swipeable picker. */
+export const CLUSTER_MAX_ZOOM = 18;
+/** Distance below which two points are treated as identical (cannot separate by zooming). */
+export const CLUSTER_IDENTICAL_METERS = 10;
+
+export interface QuestMapEntry {
+  quest: Quest;
+  target: QuestMapTarget;
+}
+
+export interface QuestCluster {
+  /** Anchor quest id (used as the marker id). */
+  id: string;
+  point: LatLng;
+  approximate: boolean;
+  radiusM: number | null;
+  items: QuestMapEntry[];
+}
+
+/**
+ * Derive an approximate Web Mercator zoom level (`1..CLUSTER_MAX_ZOOM`) from a
+ * visible `MapRegion`'s longitude span.
+ */
+export function zoomFromRegion(region: MapRegion): number {
+  const span = Math.max(region.longitudeDelta, 0.0001);
+  const raw = Math.log2(360 / span);
+  return Math.max(1, Math.min(CLUSTER_MAX_ZOOM, raw));
+}
+
+/**
+ * Dynamic zoom-based marker clustering: groups quests whose projected screen
+ * distance at `zoom` is within `pixelRadius` (default 48 px) into one cluster
+ * without altering any quest's stored coordinates.
+ */
+export function clusterQuestsForZoom(
+  entries: QuestMapEntry[],
+  zoom: number,
+  pixelRadius: number = CLUSTER_PIXEL_RADIUS,
+): QuestCluster[] {
+  const clampedZoom = Math.max(1, Math.min(CLUSTER_MAX_ZOOM, zoom));
+  const groups: {
+    id: string;
+    anchorPx: { x: number; y: number };
+    sumLat: number;
+    sumLng: number;
+    approximate: boolean;
+    radiusM: number | null;
+    items: QuestMapEntry[];
+  }[] = [];
+
+  for (const entry of entries) {
+    const point =
+      entry.target.mode === "exact" ? entry.target.point : entry.target.center;
+    const px = projectToWorld(point.latitude, point.longitude, clampedZoom);
+    const approximate = entry.target.mode === "area";
+    const radiusM = entry.target.mode === "area" ? entry.target.radiusM : null;
+
+    const match = groups.find(
+      (g) => Math.hypot(g.anchorPx.x - px.x, g.anchorPx.y - px.y) <= pixelRadius,
+    );
+
+    if (match) {
+      match.items.push(entry);
+      match.sumLat += point.latitude;
+      match.sumLng += point.longitude;
+      if (approximate && match.radiusM === null) {
+        match.radiusM = radiusM;
+      }
+      if (!approximate) {
+        match.approximate = false;
+      }
+    } else {
+      groups.push({
+        id: entry.quest.id,
+        anchorPx: px,
+        sumLat: point.latitude,
+        sumLng: point.longitude,
+        approximate,
+        radiusM,
+        items: [entry],
+      });
+    }
+  }
+
+  return groups.map((g) => ({
+    id: g.id,
+    point: {
+      latitude: g.sumLat / g.items.length,
+      longitude: g.sumLng / g.items.length,
+    },
+    approximate: g.approximate,
+    radiusM: g.radiusM,
+    items: g.items,
+  }));
+}
+
+/** Whether a cluster contains at least two quests at distinct coordinates (`>= 10 m`). */
+export function clusterHasDistinctLocations(
+  cluster: QuestCluster,
+  thresholdMeters: number = CLUSTER_IDENTICAL_METERS,
+): boolean {
+  if (cluster.items.length < 2) {
+    return false;
+  }
+  const first = cluster.items[0].target;
+  const anchor = first.mode === "exact" ? first.point : first.center;
+  return cluster.items.slice(1).some((entry) => {
+    const pt =
+      entry.target.mode === "exact" ? entry.target.point : entry.target.center;
+    return haversineMeters(anchor, pt) >= thresholdMeters;
+  });
+}
+
+/**
+ * Whether tapping a cluster should zoom in to split it (`true`) or open the
+ * swipeable preview carousel (`false` — single quest, max zoom, or identical spot).
+ */
+export function shouldZoomIntoCluster(
+  cluster: QuestCluster,
+  currentZoom: number,
+): boolean {
+  return (
+    cluster.items.length > 1 &&
+    currentZoom < CLUSTER_MAX_ZOOM - 0.25 &&
+    clusterHasDistinctLocations(cluster)
+  );
+}
+
+/** Target camera region when tapping a multi-point cluster to zoom in. */
+export function clusterZoomRegion(
+  cluster: QuestCluster,
+  currentZoom: number,
+): MapRegion {
+  const points = cluster.items.map((item) =>
+    item.target.mode === "exact" ? item.target.point : item.target.center,
+  );
+  const fitted = computeMapRegion(points, null);
+  // Guarantee at least +2 zoom steps in so tapping always visibly expands.
+  const targetSpan = 360 / Math.pow(2, Math.min(CLUSTER_MAX_ZOOM, currentZoom + 2));
+  const lngDelta = Math.min(fitted.longitudeDelta, targetSpan);
+  const latDelta = Math.min(fitted.latitudeDelta, targetSpan);
+  return {
+    latitude: fitted.latitude,
+    longitude: fitted.longitude,
+    latitudeDelta: Math.max(latDelta, 0.0008),
+    longitudeDelta: Math.max(lngDelta, 0.0008),
+  };
+}
+
+/**
+ * Group quests whose map pin sits at identical or nearly identical coordinates
+ * (`< thresholdMeters`) so stacked pins render as one numbered cluster marker
+ * without altering any quest's stored coordinates.
+ */
+export function groupCoLocatedQuests(
+  entries: QuestMapEntry[],
+  thresholdMeters: number = CO_LOCATED_THRESHOLD_METERS,
+): QuestCluster[] {
+  const clusters: QuestCluster[] = [];
+
+  for (const entry of entries) {
+    const point =
+      entry.target.mode === "exact" ? entry.target.point : entry.target.center;
+    const approximate = entry.target.mode === "area";
+    const radiusM = entry.target.mode === "area" ? entry.target.radiusM : null;
+
+    const match = clusters.find(
+      (cluster) => haversineMeters(cluster.point, point) < thresholdMeters,
+    );
+
+    if (match) {
+      match.items.push(entry);
+      if (approximate && match.radiusM === null) {
+        match.radiusM = radiusM;
+      }
+      if (!approximate) {
+        match.approximate = false;
+      }
+    } else {
+      clusters.push({
+        id: entry.quest.id,
+        point,
+        approximate,
+        radiusM,
+        items: [entry],
+      });
+    }
+  }
+
+  return clusters;
+}

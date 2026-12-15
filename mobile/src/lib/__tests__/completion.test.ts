@@ -174,4 +174,28 @@ describe("footerAction", () => {
     );
     expect(footerAction(quest("paid", "applicant")).label).toBe("Paid");
   });
+
+  it("re-enables Apply after pending withdrawal and blocks after post-accept withdrawal", () => {
+    expect(
+      footerAction({
+        ...quest("open", "applicant"),
+        my_application: {
+          id: "a1",
+          status: "withdrawn_pending",
+          applied_at: "2026-12-16T01:00:00Z",
+        },
+      }),
+    ).toEqual({ label: "Apply to Help", disabled: false });
+
+    expect(
+      footerAction({
+        ...quest("open", "applicant"),
+        my_application: {
+          id: "a2",
+          status: "withdrawn",
+          applied_at: "2026-12-16T01:00:00Z",
+        },
+      }),
+    ).toEqual({ label: "Tidak dapat melamar kembali", disabled: true });
+  });
 });

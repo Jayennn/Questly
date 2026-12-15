@@ -463,20 +463,26 @@ class BrowseQuestTests(QuestApiMixin):
 
         self.assertEqual(self.body(response)["data"]["count"], 0)
 
-    def test_scope_assigned_excludes_applications_that_were_not_accepted(self) -> None:
-        # An application that was never accepted — or whose assignment ended —
-        # does not put the quest in this caller's assigned list.
+    def test_scope_assigned_includes_pending_and_excludes_closed_applications(
+        self,
+    ) -> None:
+        # Pending (`applied`) applications are visible in the Adventurer's list
+        # so they can track or withdraw them; ended applications are excluded.
+        pending = make_quest(self.giver, status=QuestStatus.APPLIED, title="Pending")
+        self.assign(pending, self.viewer, status=ApplicationStatus.APPLIED)
         for status in (
-            ApplicationStatus.APPLIED,
             ApplicationStatus.REJECTED,
             ApplicationStatus.WITHDRAWN,
+            ApplicationStatus.WITHDRAWN_PENDING,
             ApplicationStatus.TIMED_OUT,
         ):
             self.assign(make_quest(self.giver), self.viewer, status=status)
 
         response = self.get("/api/v1/quests/?scope=assigned")
 
-        self.assertEqual(self.body(response)["data"]["count"], 0)
+        data = self.body(response)["data"]
+        self.assertEqual(data["count"], 1)
+        self.assertEqual(data["results"][0]["id"], str(pending.id))
 
     def test_scope_assigned_can_filter_by_status(self) -> None:
         self.assign(make_quest(self.giver, status=QuestStatus.IN_PROGRESS), self.viewer)

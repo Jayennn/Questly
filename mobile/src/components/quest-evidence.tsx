@@ -8,6 +8,7 @@ import { StyledImage } from "@/components/ui/interop";
 import { Box } from "@/components/ui/box";
 import { Button } from "@/components/ui/button";
 import { HStack } from "@/components/ui/hstack";
+import { Input } from "@/components/ui/input";
 import { Text } from "@/components/ui/text";
 import { VStack } from "@/components/ui/vstack";
 import { colors } from "@/constants/theme";
@@ -25,6 +26,7 @@ import {
   useCompleteWork,
   useConfirmCompletion,
   useQuestEvidence,
+  useRequestRevision,
 } from "@/lib/queries";
 import type { EvidenceDraft, Quest } from "@/lib/types";
 import * as ImagePicker from "expo-image-picker";
@@ -53,13 +55,28 @@ export function QuestEvidenceSection({ quest }: { quest: Quest }) {
   const add = useAddQuestEvidence(quest.id);
   const complete = useCompleteWork(quest.id);
   const confirm = useConfirmCompletion(quest.id);
+  const requestRevision = useRequestRevision(quest.id);
   const [picking, setPicking] = useState(false);
   const [confirming, setConfirming] = useState(false);
+  const [revising, setRevising] = useState(false);
+  const [revisionReason, setRevisionReason] = useState("");
+  const [failedDraft, setFailedDraft] = useState<EvidenceDraft | null>(null);
 
   const photos = listing.data?.results ?? [];
   const isAdventurer = quest.my_role === "accepted_adventurer";
   const canUpload = canAddEvidence(quest, photos.length);
   const canConfirm = canConfirmCompletion(quest);
+  const revisionCount = quest.revision_count ?? 0;
+  const maxRevisions = quest.max_revisions ?? 2;
+  const canRequestRevision = canConfirm && revisionCount < maxRevisions;
+
+  const uploadDraft = (draft: EvidenceDraft) => {
+    setFailedDraft(null);
+    add.mutate(draft, {
+      onError: () => setFailedDraft(draft),
+      onSuccess: () => setFailedDraft(null),
+    });
+  };
 
   const pick = async () => {
     setPicking(true);
@@ -81,7 +98,7 @@ export function QuestEvidenceSection({ quest }: { quest: Quest }) {
         type: asset.mimeType ?? "image/jpeg",
         file: asset.file,
       };
-      add.mutate(draft);
+      uploadDraft(draft);
     } finally {
       setPicking(false);
     }
@@ -109,8 +126,10 @@ export function QuestEvidenceSection({ quest }: { quest: Quest }) {
       ) : photos.length === 0 ? (
         <Text size="sm" className="leading-relaxed text-tertiary-foreground">
           {isAdventurer
-            ? "Photograph the finished work before marking it complete."
-            : "The Adventurer has not attached any proof yet."}
+            ? "Foto hasil pekerjaan sebelum menandai misi selesai."
+            : quest.status === "completed" || quest.status === "paid"
+              ? "Misi telah diselesaikan."
+              : "Belum ada lampiran bukti dari Adventurer."}
         </Text>
       ) : (
         <HStack className="flex-wrap gap-2">
@@ -195,7 +214,47 @@ export function QuestEvidenceSection({ quest }: { quest: Quest }) {
         </VStack>
       ) : null}
 
-      {add.error ? <SubmitError message={describeError(add.error)} /> : null}
+      {add.error ? (
+        <VStack className="gap-2 rounded-2xl border border-destructive/25 bg-destructive/5 p-3">
+          <SubmitError message={describeError(add.error)} />
+          {failedDraft ? (
+            <HStack className="items-center gap-3">
+              <StyledImage
+                source={{ uri: failedDraft.uri }}
+                className="h-12 w-12 rounded-xl bg-secondary"
+                contentFit="cover"
+              />
+              <Box className="flex-1">
+                <Button
+                  text={add.isPending ? undefined : "Coba Lagi Unggah"}
+                  variant="outline"
+                  disabled={add.isPending}
+                  onPress={() => uploadDraft(failedDraft)}
+                  icon={
+                    add.isPending ? (
+                      <ActivityIndicator color={colors.primary} />
+                    ) : undefined
+                  }
+                />
+              </Box>
+            </HStack>
+          ) : null}
+        </VStack>
+      ) : null}
+
+      {isAdventurer && quest.status === "in_progress" && quest.revision_note ? (
+        <HStack className="items-start gap-2 rounded-2xl border border-warning/30 bg-warning/10 p-3">
+          <Ionicons name="alert-circle" size={16} color={colors.warning} />
+          <VStack className="flex-1 gap-0.5">
+            <Text size="xs" bold className="text-foreground">
+              Catatan Revisi dari Quest Giver ({revisionCount}/{maxRevisions})
+            </Text>
+            <Text size="xs" className="leading-snug text-muted-foreground">
+              {quest.revision_note}
+            </Text>
+          </VStack>
+        </HStack>
+      ) : null}
 
       {/*
         Completion is gated on the listing, not on a local flag: the server
@@ -286,12 +345,103 @@ export function QuestEvidenceSection({ quest }: { quest: Quest }) {
             </HStack>
           </VStack>
         ) : (
-          <Button
-            text="Confirm completion & release payment"
-            onPress={() => setConfirming(true)}
-            accessibilityRole="button"
-            accessibilityLabel="Confirm completion and release payment"
-          />
+          <VStack className="gap-2.5">
+            <Button
+              text="Setujui & Rilis Dana"
+              disabled={confirm.isPending || requestRevision.isPending}
+              onPress={() => {
+                setRevising(false);
+                setConfirming(true);
+              }}
+              accessibilityRole="button"
+              accessibilityLabel="Confirm completion and release payment"
+            />
+
+            {canRequestRevision ? (
+              revising ? (
+                <VStack className="gap-2 rounded-2xl border border-primary/25 bg-accent p-3.5">
+                  <Text size="xs" bold className="text-foreground">
+                    Minta Revisi Bukti ({revisionCount + 1}/{maxRevisions})
+                  </Text>
+                  <Input
+                    value={revisionReason}
+                    onChangeText={setRevisionReason}
+                    placeholder="Jelaskan bagian bukti yang perlu diperbaiki..."
+                    multiline
+                    maxLength={300}
+                    editable={!requestRevision.isPending}
+                  />
+                  {requestRevision.error ? (
+                    <SubmitError message={describeError(requestRevision.error)} />
+                  ) : null}
+                  <HStack className="gap-2">
+                    <Box className="flex-1">
+                      <Button
+                        text="Batal"
+                        variant="outline"
+                        disabled={requestRevision.isPending}
+                        onPress={() => {
+                          setRevising(false);
+                          requestRevision.reset();
+                        }}
+                      />
+                    </Box>
+                    <Box className="flex-1">
+                      <Button
+                        text={
+                          requestRevision.isPending
+                            ? undefined
+                            : "Kirim Revisi"
+                        }
+                        disabled={
+                          requestRevision.isPending ||
+                          revisionReason.trim().length === 0
+                        }
+                        onPress={() =>
+                          requestRevision.mutate(revisionReason.trim(), {
+                            onSuccess: () => {
+                              setRevising(false);
+                              setRevisionReason("");
+                            },
+                          })
+                        }
+                        icon={
+                          requestRevision.isPending ? (
+                            <ActivityIndicator color={colors.background} />
+                          ) : undefined
+                        }
+                      />
+                    </Box>
+                  </HStack>
+                </VStack>
+              ) : (
+                <Button
+                  text={`Minta Revisi (sisa ${maxRevisions - revisionCount}×)`}
+                  variant="outline"
+                  disabled={confirm.isPending || requestRevision.isPending}
+                  onPress={() => setRevising(true)}
+                  accessibilityRole="button"
+                  accessibilityLabel="Minta revisi bukti kerja"
+                />
+              )
+            ) : (
+              <HStack className="items-start gap-2 rounded-2xl border border-border bg-muted/50 p-3">
+                <Ionicons
+                  name="information-circle-outline"
+                  size={16}
+                  color={colors.textSecondary}
+                />
+                <Text size="xs" className="flex-1 leading-snug text-muted-foreground">
+                  Batas permintaan revisi ({maxRevisions}×) sudah tercapai.
+                  Silakan pilih{" "}
+                  <Text size="xs" bold className="text-foreground">
+                    Setujui & Rilis Dana
+                  </Text>{" "}
+                  untuk menyelesaikan quest ini.
+                </Text>
+              </HStack>
+            )}
+          </VStack>
         )
       ) : null}
 

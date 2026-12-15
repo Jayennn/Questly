@@ -15,8 +15,10 @@ from apps.quests.models import (
     MIN_PAYMENT_AMOUNT,
     Quest,
     QuestApplication,
+    QuestEvidence,
 )
 from apps.quests.policy import auto_release_enabled
+from apps.users.enums import AccountStatus, VerificationStatus
 from apps.users.services.avatars import photo_url
 
 MIN_TITLE_LENGTH = 5
@@ -192,6 +194,72 @@ def quest_payload(
     else:
         my_role = "viewer"
 
+    from apps.quests.enums import LIVE_APPLICATION_STATUSES
+    from apps.quests.serializers.application import application_payload
+    from apps.quests.services.applications import can_reassign_quest
+
+    assigned_applicant = None
+    is_participant_suspended = False
+    if (is_giver or is_accepted_adventurer) and quest.status in {
+        QuestStatus.ACCEPTED,
+        QuestStatus.IN_PROGRESS,
+        QuestStatus.COMPLETED,
+        QuestStatus.PAID,
+    }:
+        accepted_app = (
+            QuestApplication.objects.select_related("adventurer")
+            .filter(quest=quest, status=ApplicationStatus.ACCEPTED)
+            .first()
+        )
+        if accepted_app is not None:
+            adv = accepted_app.adventurer
+            is_participant_suspended = adv.account_status == AccountStatus.SUSPENDED
+            # Hide suspended executor details from non-owners.
+            if is_giver or not is_participant_suspended:
+                assigned_applicant = {
+                    "application_id": str(accepted_app.id),
+                    "id": str(adv.id),
+                    "username": adv.username,
+                    "photo_url": photo_url(adv.avatar_key),
+                    "level": adv.level,
+                    "trust_score": str(adv.trust_score),
+                    "is_verified": (
+                        adv.verification_status == VerificationStatus.VERIFIED
+                    ),
+                    "account_status": adv.account_status,
+                    "is_suspended": is_participant_suspended,
+                    "message": accepted_app.message,
+                    "accepted_at": (
+                        quest.accepted_at.isoformat() if quest.accepted_at else None
+                    ),
+                }
+
+    # Role-based applicant visibility: Quest Giver sees live applicants (active
+    # first, then suspended with `is_suspended=True`; banned excluded). Public /
+    # other Adventurers never receive suspended or banned applicants.
+    visible_applicants: list[dict] = []
+    if is_giver:
+        owner_apps = list(
+            QuestApplication.objects.select_related("adventurer")
+            .filter(quest=quest, status__in=LIVE_APPLICATION_STATUSES)
+            .exclude(adventurer__account_status=AccountStatus.BANNED)
+            .order_by("applied_at", "id")
+        )
+        owner_apps.sort(
+            key=lambda row: row.adventurer.account_status == AccountStatus.SUSPENDED
+        )
+        visible_applicants = [
+            application_payload(row, include_moderation_state=True)
+            for row in owner_apps
+        ]
+
+    can_release_suspended_assignee = (
+        is_giver
+        and quest.status in {QuestStatus.ACCEPTED, QuestStatus.IN_PROGRESS}
+        and is_participant_suspended
+        and not QuestEvidence.objects.filter(quest=quest).exists()
+    )
+
     payload = {
         "id": str(quest.id),
         "title": quest.title,
@@ -213,6 +281,26 @@ def quest_payload(
         "application_count": (application_count or 0) if is_giver else None,
         "start_by": quest.start_by.isoformat(),
         "expires_at": quest.expires_at.isoformat(),
+        "accepted_at": quest.accepted_at.isoformat() if quest.accepted_at else None,
+        "reassign_count": quest.reassign_count if is_giver else None,
+        "can_reassign": can_reassign_quest(quest) if is_giver else False,
+        "revision_count": quest.revision_count,
+        "max_revisions": 2,
+        "can_request_revision": (
+            is_giver
+            and quest.status == QuestStatus.COMPLETED
+            and quest.revision_count < 2
+        ),
+        "revision_note": quest.revision_note or None,
+        "confirmation_deadline_at": (
+            quest.confirmation_deadline_at.isoformat()
+            if quest.confirmation_deadline_at
+            else None
+        ),
+        "assigned_applicant": assigned_applicant,
+        "applicants": visible_applicants,
+        "is_participant_suspended": is_participant_suspended,
+        "can_release_suspended_assignee": can_release_suspended_assignee,
         "created_at": quest.created_at.isoformat(),
         "my_application": (
             {

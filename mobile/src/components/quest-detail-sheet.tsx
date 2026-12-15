@@ -4,9 +4,11 @@ import { QuestMiniMap } from "@/components/map/quest-mini-map";
 import { QuestApplicantsSection } from "@/components/quest-applicants";
 import { QuestCancellationSection } from "@/components/quest-cancellation";
 import { QuestEvidenceSection } from "@/components/quest-evidence";
+import { QuestExecutorCard } from "@/components/quest-executor-card";
 import { QuestRatingSection } from "@/components/quest-rating";
 import { QuestReportSection } from "@/components/quest-report";
 import { AppBottomSheet } from "@/components/ui/app-bottom-sheet";
+import { Box } from "@/components/ui/box";
 import { Button } from "@/components/ui/button";
 import { HStack } from "@/components/ui/hstack";
 import { Pressable } from "@/components/ui/pressable";
@@ -16,15 +18,25 @@ import { colors } from "@/constants/theme";
 import { describeError } from "@/lib/api";
 import { canStartWork, footerAction } from "@/lib/completion";
 import {
+  payoutFooterLabel,
+  shouldShowApplicationMeta,
+} from "@/lib/executorTracker";
+import {
   CATEGORY_LABELS,
   formatLocation,
   formatRupiah,
   formatSchedule,
 } from "@/lib/format";
 import { questMapTarget } from "@/lib/map";
-import { useApplyToQuest, useQuest, useStartWork } from "@/lib/queries";
+import {
+  useApplyToQuest,
+  useQuest,
+  useReleaseSuspendedAssignee,
+  useStartWork,
+} from "@/lib/queries";
 import { Ionicons } from "@expo/vector-icons";
 import { router } from "expo-router";
+import { useState } from "react";
 import { ActivityIndicator, ScrollView } from "react-native";
 
 export interface QuestDetailSheetProps {
@@ -46,7 +58,13 @@ export function QuestDetailSheet({ questId, onClose }: QuestDetailSheetProps) {
   const { data: quest, isPending, error, refetch } = useQuest(questId);
   const apply = useApplyToQuest();
   const start = useStartWork(questId);
+  const releaseSuspended = useReleaseSuspendedAssignee(questId);
+  const [confirmingRelease, setConfirmingRelease] = useState(false);
   const action = quest ? footerAction(quest) : null;
+  const isSuspendedGiverView =
+    quest?.my_role === "quest_giver" && Boolean(quest.is_participant_suspended);
+  const canReleaseSuspended =
+    isSuspendedGiverView && Boolean(quest?.can_release_suspended_assignee);
   // E-31 and E-22 share one footer control: only one of them can apply to the
   // quest as it stands, so the button asks the decision, not the status.
   const canStart = quest ? canStartWork(quest) : false;
@@ -71,7 +89,7 @@ export function QuestDetailSheet({ questId, onClose }: QuestDetailSheetProps) {
       <HStack className="items-center justify-between gap-3">
         <VStack className="gap-0.5">
           <Text size="xs" className="text-muted-foreground">
-            Bayaran · diamankan di escrow
+            {payoutFooterLabel(quest.status)}
           </Text>
           <Text
             size="2xl"
@@ -83,32 +101,100 @@ export function QuestDetailSheet({ questId, onClose }: QuestDetailSheetProps) {
         </VStack>
       </HStack>
 
-      <Button
-        variant={action?.disabled ? "secondary" : "primary"}
-        disabled={action?.disabled !== false || footerPending}
-        onPress={runFooterAction}
-        accessibilityRole="button"
-        accessibilityLabel={action?.label}
-        icon={
-          footerPending ? (
-            <ActivityIndicator color={colors.background} />
-          ) : undefined
-        }
-      >
-        {footerPending ? null : (
-          <Text
-            size="sm"
-            className={
-              action?.disabled
-                ? "font-semibold text-secondary-foreground"
-                : "font-semibold text-primary-foreground"
-            }
-            numberOfLines={1}
-          >
-            {action?.label}
-          </Text>
-        )}
-      </Button>
+      {isSuspendedGiverView ? (
+        canReleaseSuspended ? (
+          confirmingRelease ? (
+            <VStack className="gap-2.5 rounded-2xl border border-primary/25 bg-accent p-3.5">
+              <Text size="xs" bold className="text-foreground">
+                Lepas Pelaksana & Cari Pengganti?
+              </Text>
+              <Text size="xs" className="leading-snug text-muted-foreground">
+                Dana escrow {formatRupiah(quest.payment_amount)} tetap aktif
+                dan aman. Quest akan dibuka kembali ke status terbuka agar
+                pelamar baru dapat segera mendaftar.
+              </Text>
+              <HStack className="gap-2">
+                <Box className="flex-1">
+                  <Button
+                    text="Batal"
+                    variant="outline"
+                    disabled={releaseSuspended.isPending}
+                    onPress={() => {
+                      setConfirmingRelease(false);
+                      releaseSuspended.reset();
+                    }}
+                  />
+                </Box>
+                <Box className="flex-1">
+                  <Button
+                    text={
+                      releaseSuspended.isPending ? undefined : "Ya, Buka Ulang"
+                    }
+                    disabled={releaseSuspended.isPending}
+                    onPress={() =>
+                      releaseSuspended.mutate(undefined, {
+                        onSuccess: () => setConfirmingRelease(false),
+                      })
+                    }
+                    icon={
+                      releaseSuspended.isPending ? (
+                        <ActivityIndicator color={colors.background} />
+                      ) : undefined
+                    }
+                  />
+                </Box>
+              </HStack>
+              {releaseSuspended.error ? (
+                <SubmitError message={describeError(releaseSuspended.error)} />
+              ) : null}
+            </VStack>
+          ) : (
+            <Button
+              text="Lepas Pelaksana & Cari Pengganti"
+              disabled={releaseSuspended.isPending}
+              onPress={() => setConfirmingRelease(true)}
+              accessibilityRole="button"
+              accessibilityLabel="Lepas pelaksana yang ditangguhkan dan cari pengganti"
+            />
+          )
+        ) : (
+          <Button
+            variant="secondary"
+            disabled
+            text="Menunggu Keputusan Moderator"
+            onPress={() => undefined}
+            accessibilityRole="button"
+            accessibilityLabel="Menunggu keputusan moderator"
+          />
+        )
+      ) : (
+        <Button
+          variant={action?.disabled ? "secondary" : "primary"}
+          disabled={action?.disabled !== false || footerPending}
+          onPress={runFooterAction}
+          accessibilityRole="button"
+          accessibilityLabel={action?.label}
+          icon={
+            footerPending ? (
+              <ActivityIndicator color={colors.background} />
+            ) : undefined
+          }
+        >
+          {footerPending ? null : (
+            <Text
+              size="sm"
+              className={
+                action?.disabled
+                  ? "font-semibold text-secondary-foreground"
+                  : "font-semibold text-primary-foreground"
+              }
+              numberOfLines={1}
+            >
+              {action?.label}
+            </Text>
+          )}
+        </Button>
+      )}
 
       {footerError ? (
         <SubmitError message={describeError(footerError)} />
@@ -220,10 +306,11 @@ export function QuestDetailSheet({ questId, onClose }: QuestDetailSheetProps) {
                 </VStack>
 
                 {/*
-                  The count is owner-only: to an applicant it would tell them how
-                  many rivals they have.
+                  `Applicants` and `Apply By` are only shown while the quest is
+                  still `open` with no selected executor.
                 */}
-                {quest.application_count !== null ? (
+                {shouldShowApplicationMeta(quest) &&
+                quest.application_count !== null ? (
                   <VStack className="gap-1 rounded-2xl border border-border bg-muted/50 p-3">
                     <Text
                       size="xs"
@@ -237,17 +324,19 @@ export function QuestDetailSheet({ questId, onClose }: QuestDetailSheetProps) {
                   </VStack>
                 ) : null}
 
-                <VStack className="gap-1 rounded-2xl border border-border bg-muted/50 p-3">
-                  <Text
-                    size="xs"
-                    className="font-medium leading-tight text-tertiary-foreground"
-                  >
-                    Apply By
-                  </Text>
-                  <Text size="sm" className="font-medium text-foreground">
-                    {formatSchedule(quest.expires_at)}
-                  </Text>
-                </VStack>
+                {shouldShowApplicationMeta(quest) ? (
+                  <VStack className="gap-1 rounded-2xl border border-border bg-muted/50 p-3">
+                    <Text
+                      size="xs"
+                      className="font-medium leading-tight text-tertiary-foreground"
+                    >
+                      Apply By
+                    </Text>
+                    <Text size="sm" className="font-medium text-foreground">
+                      {formatSchedule(quest.expires_at)}
+                    </Text>
+                  </VStack>
+                ) : null}
               </VStack>
 
               {/*
@@ -257,6 +346,12 @@ export function QuestDetailSheet({ questId, onClose }: QuestDetailSheetProps) {
                 moved past `open`/`applied`.
               */}
               <QuestApplicantsSection quest={quest} />
+
+              {/*
+                Assigned executor card + 4-stage mission progress tracker for the
+                Quest Giver once an Adventurer has been accepted.
+              */}
+              <QuestExecutorCard quest={quest} />
 
               <VStack className="gap-2">
                 <Text size="sm" className="font-medium text-foreground">

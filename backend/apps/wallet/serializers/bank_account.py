@@ -2,8 +2,8 @@
 
 from typing import Any
 
-from apps.wallet.enums import BANK_META
-from apps.wallet.models import BankAccount
+from apps.wallet.enums import BANK_META, WithdrawalStatus
+from apps.wallet.models import BankAccount, Withdrawal
 
 
 def mask_account_number(number: str) -> str:
@@ -42,6 +42,10 @@ def bank_account_payload(account: BankAccount) -> dict[str, Any]:
     response carrying it is owner-scoped, and withdrawal history keeps only the
     masked copy.
     """
+    has_pending_withdrawal = Withdrawal.objects.filter(
+        bank_account=account,
+        status=WithdrawalStatus.PROCESSING,
+    ).exists()
     return {
         "id": str(account.id),
         "bank_code": account.bank_code,
@@ -52,5 +56,6 @@ def bank_account_payload(account: BankAccount) -> dict[str, Any]:
         "account_holder_name": account.account_holder_name,
         "name_checked_by": account.name_checked_by,
         "is_default": account.is_default,
+        "has_pending_withdrawal": has_pending_withdrawal,
         "created_at": account.created_at.isoformat(),
     }

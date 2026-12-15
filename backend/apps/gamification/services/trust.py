@@ -4,13 +4,16 @@ from dataclasses import dataclass
 from decimal import ROUND_HALF_UP, Decimal
 
 from django.conf import settings
-from django.db.models import Avg
+from django.db.models import Avg, Count
 
 from apps.users.models import User
 
 TWO_PLACES = Decimal("0.01")
 PERCENT = Decimal(100)
 MAX_RATING = Decimal(5)
+# EC-22: Anti-wash trading cap — at most 2 completed quests from the same
+# Quest Giver count toward an Adventurer's Trust Score completion volume.
+MAX_TRUST_QUESTS_PER_PAIR = 2
 
 
 def _quantize(value: Decimal) -> Decimal:
@@ -73,14 +76,17 @@ def inputs_for(user: User) -> TrustInputs:
     from apps.quests.models import Quest, QuestApplication
     from apps.ratings.models import Rating
 
-    completed_paid = (
+    pair_counts = (
         Quest.objects.filter(
             status=QuestStatus.PAID,
             applications__adventurer=user,
             applications__status=ApplicationStatus.ACCEPTED,
         )
-        .distinct()
-        .count()
+        .values("quest_giver_id")
+        .annotate(n=Count("id", distinct=True))
+    )
+    completed_paid = sum(
+        min(int(row["n"]), MAX_TRUST_QUESTS_PER_PAIR) for row in pair_counts
     )
 
     cancelled_after_approval = QuestApplication.objects.filter(

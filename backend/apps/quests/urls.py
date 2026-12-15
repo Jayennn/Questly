@@ -26,6 +26,21 @@ urlpatterns = [
         name="quest-reject",
     ),
     path(
+        "quests/<uuid:quest_id>/reassign/",
+        views.reassign,
+        name="quest-reassign",
+    ),
+    path(
+        "quests/<uuid:quest_id>/release-suspended-assignee/",
+        views.release_suspended_assignee,
+        name="quest-release-suspended-assignee",
+    ),
+    path(
+        "admin/quests/<uuid:quest_id>/release-suspended-assignee/",
+        views.admin_release_suspended_assignee,
+        name="admin-quest-release-suspended-assignee",
+    ),
+    path(
         "quests/<uuid:quest_id>/start/",
         views.start,
         name="quest-start",
@@ -55,6 +70,11 @@ urlpatterns = [
         "quests/<uuid:quest_id>/confirm/",
         views.confirm,
         name="quest-confirm",
+    ),
+    path(
+        "quests/<uuid:quest_id>/revision/",
+        views.revision,
+        name="quest-revision",
     ),
     path(
         "quests/<uuid:quest_id>/cancel/",

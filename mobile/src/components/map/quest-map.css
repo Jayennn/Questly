@@ -68,3 +68,25 @@
   border-radius: 4px;
   background: currentcolor;
 }
+
+.questly-cluster {
+  display: inline-flex;
+  align-items: center;
+  justify-content: center;
+  width: 40px;
+  height: 40px;
+  border-radius: 999px;
+  background: rgb(var(--primary));
+  border: 3px solid rgb(var(--background));
+  box-shadow:
+    0 0 0 4px rgb(var(--primary) / 22%),
+    0 3px 8px rgb(var(--foreground) / 25%);
+  color: rgb(var(--primary-foreground));
+  font: 800 13px/1 system-ui, sans-serif;
+  transform: translate(-50%, -50%);
+  transition: transform 120ms ease-out;
+}
+
+.questly-cluster--selected {
+  transform: translate(-50%, -50%) scale(1.1);
+}

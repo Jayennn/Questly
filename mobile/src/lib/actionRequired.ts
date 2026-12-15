@@ -1,6 +1,7 @@
 import type { Href } from "expo-router";
 
 import { canConfirmCompletion, isRunningQuest } from "./completion";
+import { formatRupiah } from "./format";
 import type { Quest } from "./types";
 
 export type ActionRole = "quest_giver" | "adventurer";
@@ -34,8 +35,10 @@ export interface ActionRequiredSummary {
   adventurerCount: number;
   pendingApplicantCount: number;
   evidenceReviewCount: number;
+  activeGiverCount: number;
   giverItems: ActionItem[];
   adventurerItems: ActionItem[];
+  activeGiverQuests: Quest[];
   banner: ActionBannerModel | null;
 }
 
@@ -113,10 +116,14 @@ export function selectActionRequired(
   now: number = Date.now(),
 ): ActionRequiredSummary {
   const giverItems: ActionItem[] = [];
+  const activeGiverQuests: Quest[] = [];
   let pendingApplicantCount = 0;
   let evidenceReviewCount = 0;
 
   for (const quest of publishedQuests) {
+    if (isRunningQuest(quest, now)) {
+      activeGiverQuests.push(quest);
+    }
     const kind = getQuestActionKind(quest, "mine", now);
     if (!kind) {
       continue;
@@ -167,6 +174,7 @@ export function selectActionRequired(
     evidenceReviewCount,
     giverItems,
     adventurerItems,
+    activeGiverQuests,
   });
 
   return {
@@ -175,8 +183,10 @@ export function selectActionRequired(
     adventurerCount,
     pendingApplicantCount,
     evidenceReviewCount,
+    activeGiverCount: activeGiverQuests.length,
     giverItems,
     adventurerItems,
+    activeGiverQuests,
     banner,
   };
 }
@@ -189,6 +199,7 @@ function buildActionBanner(input: {
   evidenceReviewCount: number;
   giverItems: ActionItem[];
   adventurerItems: ActionItem[];
+  activeGiverQuests: Quest[];
 }): ActionBannerModel | null {
   const {
     totalCount,
@@ -198,10 +209,34 @@ function buildActionBanner(input: {
     evidenceReviewCount,
     giverItems,
     adventurerItems,
+    activeGiverQuests,
   } = input;
 
   if (totalCount === 0) {
-    return null;
+    if (activeGiverQuests.length === 0) {
+      return null;
+    }
+    const lead = activeGiverQuests[0];
+    const totalEscrow = activeGiverQuests.reduce(
+      (sum, q) => sum + q.payment_amount,
+      0,
+    );
+    const executorName = lead.assigned_applicant?.username;
+    return {
+      title: "Quest Sedang Berjalan",
+      message:
+        activeGiverQuests.length === 1
+          ? executorName
+            ? `1 Quest sedang dikerjakan oleh @${executorName} • Dana escrow ${formatRupiah(lead.payment_amount)}`
+            : `1 Quest sedang berjalan ("${lead.title}") • Dana escrow ${formatRupiah(lead.payment_amount)}`
+          : `${activeGiverQuests.length} Quest sedang aktif dikerjakan • Total escrow ${formatRupiah(totalEscrow)}`,
+      ctaLabel: "Pantau",
+      target:
+        activeGiverQuests.length === 1
+          ? { pathname: "/quest/[id]", params: { id: lead.id } }
+          : { pathname: "/(tabs)/history", params: { scope: "mine" } },
+      totalCount: activeGiverQuests.length,
+    };
   }
 
   // Both roles need attention simultaneously -> combined summary to History.

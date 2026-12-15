@@ -17,13 +17,18 @@ from typing import Any, cast
 
 from django.conf import settings
 from django.db import transaction as db_transaction
+from django.db.models import Q
 from django.utils import timezone
 
 from apps.audit import services as audit
 from apps.audit.models import AuditAction
 from apps.notifications.enums import NotificationType
 from apps.notifications.services import notify
-from apps.users.enums import VerificationDecision, VerificationStatus
+from apps.users.enums import (
+    AccountStatus,
+    VerificationDecision,
+    VerificationStatus,
+)
 from apps.users.models import ReviewClaim, User, VerificationSubmission
 from apps.users.serializers import (
     VerificationSubmissionSerializer,
@@ -36,6 +41,30 @@ from config.errors import ErrorCode, ServiceError
 # reviewer works through them by hand.
 DEFAULT_PAGE_SIZE = 20
 MAX_PAGE_SIZE = 100
+
+
+def _ensure_nik_unique(user: User, id_number: str) -> None:
+    """EC-21: Reject duplicate NIK already bound to another verified or banned user."""
+    normalized = "".join(ch for ch in id_number if ch.isdigit())
+    if not normalized:
+        return
+    conflict = (
+        VerificationSubmission.objects.filter(id_number=normalized)
+        .exclude(user=user)
+        .filter(
+            Q(status=VerificationDecision.APPROVED)
+            | Q(user__verification_status=VerificationStatus.VERIFIED)
+            | Q(user__account_status=AccountStatus.BANNED)
+        )
+        .exists()
+    )
+    if conflict:
+        raise ServiceError(
+            "This e-KTP NIK is already registered to another account",
+            400,
+            {"id_number": ["is already registered to another account"]},
+            code=ErrorCode.IDENTITY_NUMBER_ALREADY_USED,
+        )
 
 
 def _latest(user: User) -> VerificationSubmission | None:
@@ -82,6 +111,7 @@ def submit(user: User, data: Mapping[str, Any]) -> VerificationSubmission:
         )
 
     cleaned = cast(dict[str, Any], serializer.validated_data)
+    _ensure_nik_unique(user, cleaned["id_number"])
     document = documents.validate_document(data.get("file"))
 
     # The id is chosen here rather than by the database, because the object key
@@ -244,6 +274,8 @@ def approve(
                 409,
                 code=ErrorCode.VERIFICATION_ALREADY_DECIDED,
             )
+
+        _ensure_nik_unique(submission.user, submission.id_number)
 
         submission.status = VerificationDecision.APPROVED
         submission.reviewed_by = reviewer

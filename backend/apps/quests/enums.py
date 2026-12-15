@@ -55,6 +55,8 @@ class ApplicationStatus(models.TextChoices):
     ACCEPTED = "accepted"
     REJECTED = "rejected"
     WITHDRAWN = "withdrawn"
+    WITHDRAWN_PENDING = "withdrawn_pending"
+    WITHDRAWN_BY_GIVER = "withdrawn_by_giver"
     TIMED_OUT = "timed_out"
     EXPIRED = "expired"
     CANCELLED_BY_GIVER = "cancelled_by_giver"

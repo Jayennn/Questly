@@ -321,6 +321,89 @@ def cancel_quest(
         return LifecycleResult(quest=quest, closed_applications=closed)
 
 
+MAX_EVIDENCE_REVISIONS = 2
+
+
+def request_revision(
+    giver: User,
+    quest_id: uuid.UUID,
+    reason: str = "",
+) -> LifecycleResult:
+    """EC-17: Request evidence revision from the Adventurer (max 2x per quest).
+
+    Moves a `completed` quest back to `in_progress`, clears the 48h auto-release
+    deadline so escrow does not auto-release while the Adventurer is revising,
+    and notifies the Adventurer. Refused once `revision_count >= 2`.
+    """
+    if not isinstance(reason, str):
+        raise ServiceError(
+            "Revision request invalid",
+            400,
+            {"reason": ["must be a string"]},
+            code=ErrorCode.VALIDATION_ERROR,
+        )
+    note = reason.strip()
+    if not note or len(note) > MAX_CANCELLATION_REASON:
+        raise ServiceError(
+            "Revision request invalid",
+            400,
+            {"reason": [f"must be 1 to {MAX_CANCELLATION_REASON} characters"]},
+            code=ErrorCode.VALIDATION_ERROR,
+        )
+
+    with transaction.atomic():
+        quest = _owned_locked(giver, quest_id)
+
+        if quest.status != QuestStatus.COMPLETED:
+            raise ServiceError(
+                "Revision can only be requested while completion proof is under review",
+                409,
+                code=ErrorCode.QUEST_NOT_AWAITING_CONFIRMATION,
+            )
+
+        if quest.revision_count >= MAX_EVIDENCE_REVISIONS:
+            raise ServiceError(
+                f"Maximum of {MAX_EVIDENCE_REVISIONS} revision requests per quest "
+                "has been reached",
+                400,
+                code=ErrorCode.REVISION_LIMIT_REACHED,
+            )
+
+        accepted = (
+            QuestApplication.objects.select_related("adventurer")
+            .filter(quest=quest, status=ApplicationStatus.ACCEPTED)
+            .first()
+        )
+
+        quest.status = QuestStatus.IN_PROGRESS
+        quest.completed_at = None
+        quest.confirmation_deadline_at = None
+        quest.revision_count += 1
+        quest.revision_note = note
+        quest.save(
+            update_fields=[
+                "status",
+                "completed_at",
+                "confirmation_deadline_at",
+                "revision_count",
+                "revision_note",
+                "updated_at",
+            ]
+        )
+
+        if accepted is not None:
+            notify(
+                recipient=accepted.adventurer,
+                type=NotificationType.QUEST_REOPENED,
+                payload={
+                    "quest_id": quest.id,
+                    "quest_title": quest.title,
+                },
+            )
+
+        return LifecycleResult(quest=quest, application=accepted)
+
+
 def _locked(quest_id: uuid.UUID) -> Quest:
     quest = Quest.objects.select_for_update().filter(id=quest_id).first()
     if quest is None:
@@ -446,11 +529,50 @@ def withdraw_assignment(
     with transaction.atomic():
         quest = _locked(quest_id)
 
-        application = _assignment(quest, adventurer)
+        application = (
+            QuestApplication.objects.filter(
+                quest=quest,
+                adventurer=adventurer,
+                status__in=[ApplicationStatus.ACCEPTED, ApplicationStatus.APPLIED],
+            )
+            .order_by("-applied_at")
+            .first()
+        )
         if application is None:
             # 404 for a stranger as well as for a previous applicant: neither
             # should learn that this quest has a live assignment.
             raise ServiceError("Quest not found", 404, code=ErrorCode.QUEST_NOT_FOUND)
+
+        now = timezone.now()
+
+        # Case 2a: Pending application withdrawal — no Trust Score penalty,
+        # allows 1x re-apply, and reverts quest to `open` if no pending apps remain.
+        if application.status == ApplicationStatus.APPLIED:
+            if quest.status not in {QuestStatus.OPEN, QuestStatus.APPLIED}:
+                raise ServiceError(
+                    "This application can no longer be cancelled",
+                    409,
+                    code=ErrorCode.APPLICATION_NOT_CANCELLABLE,
+                )
+            application.status = ApplicationStatus.WITHDRAWN_PENDING
+            application.decided_at = now
+            application.cancellation_reason = reason.strip()
+            application.save(
+                update_fields=["status", "decided_at", "cancellation_reason"]
+            )
+
+            remaining = QuestApplication.objects.filter(
+                quest=quest, status=ApplicationStatus.APPLIED
+            ).count()
+            if remaining == 0 and quest.status == QuestStatus.APPLIED:
+                quest.status = QuestStatus.OPEN
+                quest.save(update_fields=["status", "updated_at"])
+
+            return LifecycleResult(
+                quest=quest,
+                application=application,
+                gamification=None,
+            )
 
         if quest.status not in {QuestStatus.ACCEPTED, QuestStatus.IN_PROGRESS}:
             raise ServiceError(
@@ -459,7 +581,6 @@ def withdraw_assignment(
                 code=ErrorCode.APPLICATION_NOT_CANCELLABLE,
             )
 
-        now = timezone.now()
         if now > quest.expires_at:
             raise ServiceError(
                 "The quest deadline has passed; the expiry sweep will close it",

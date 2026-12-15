@@ -437,6 +437,41 @@ export function useSubmitRating(questId: string | undefined) {
 }
 
 /**
+ * Undo an accidental applicant acceptance within the 15-minute grace period
+ * (`POST /quests/<id>/reassign/`). Escrow stays held; peers return to pending.
+ */
+export function useReassignApplicant(questId: string | undefined) {
+  const queryClient = useQueryClient();
+
+  return useMutation({
+    mutationFn: () =>
+      request<{
+        quest: { id: string; status: string; reassign_count: number };
+        restored_applications: number;
+      }>(`/quests/${questId}/reassign/`, {
+        method: "POST",
+        body: {},
+      }),
+    onSuccess: () => {
+      void queryClient.invalidateQueries({
+        queryKey: queryKeys.quest(questId ?? ""),
+        refetchType: "all",
+      });
+      void queryClient.invalidateQueries({
+        queryKey: queryKeys.questApplicants(questId ?? ""),
+        refetchType: "all",
+      });
+      void queryClient.invalidateQueries({
+        queryKey: ["quests"],
+        refetchType: "all",
+      });
+      void queryClient.invalidateQueries({ queryKey: ["notifications"] });
+    },
+  });
+}
+
+
+/**
  * The applicants on one of the caller's quests (E-27).
  *
  * Quest Giver only, and the server is the one that enforces it: the hook takes
@@ -499,6 +534,7 @@ export function useApproveApplicant(questId: string | undefined) {
   });
 }
 
+
 /** What `POST /quests/<id>/reject/` answers (E-29). */
 export interface RejectApplicantResult {
   quest: { id: string; status: string; reopened: boolean };
@@ -534,6 +570,7 @@ export function useRejectApplicant(questId: string | undefined) {
     },
   });
 }
+
 
 export type ReportCategory =
   | "fraud"
@@ -653,6 +690,73 @@ export function useWithdrawAssignment(questId: string | undefined) {
       });
       void queryClient.invalidateQueries({ queryKey: queryKeys.gamification });
       void queryClient.invalidateQueries({ queryKey: queryKeys.me });
+      void queryClient.invalidateQueries({ queryKey: ["notifications"] });
+    },
+  });
+}
+
+/**
+ * Request evidence revision on a completed quest (EC-17, max 2x per quest).
+ */
+export function useRequestRevision(questId: string | undefined) {
+  const queryClient = useQueryClient();
+
+  return useMutation({
+    mutationFn: (reason: string) =>
+      request<{
+        quest: {
+          id: string;
+          status: string;
+          revision_count: number;
+          revision_note: string;
+        };
+      }>(`/quests/${questId}/revision/`, {
+        method: "POST",
+        body: { reason },
+      }),
+    onSuccess: () => {
+      void queryClient.invalidateQueries({
+        queryKey: queryKeys.quest(questId ?? ""),
+        refetchType: "all",
+      });
+      void queryClient.invalidateQueries({
+        queryKey: ["quests"],
+        refetchType: "all",
+      });
+      void queryClient.invalidateQueries({ queryKey: ["notifications"] });
+    },
+  });
+}
+
+/**
+ * Release a suspended Adventurer and reopen the quest to `open` without
+ * releasing escrow (`POST /quests/<id>/release-suspended-assignee/`).
+ */
+export function useReleaseSuspendedAssignee(questId: string | undefined) {
+  const queryClient = useQueryClient();
+
+  return useMutation({
+    mutationFn: () =>
+      request<{
+        quest: { id: string; status: string };
+        resolved_reports: number;
+      }>(`/quests/${questId}/release-suspended-assignee/`, {
+        method: "POST",
+        body: {},
+      }),
+    onSuccess: () => {
+      void queryClient.invalidateQueries({
+        queryKey: queryKeys.quest(questId ?? ""),
+        refetchType: "all",
+      });
+      void queryClient.invalidateQueries({
+        queryKey: queryKeys.questApplicants(questId ?? ""),
+        refetchType: "all",
+      });
+      void queryClient.invalidateQueries({
+        queryKey: ["quests"],
+        refetchType: "all",
+      });
       void queryClient.invalidateQueries({ queryKey: ["notifications"] });
     },
   });

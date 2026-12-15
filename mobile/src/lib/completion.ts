@@ -80,7 +80,10 @@ export function canStartWork(
  * What it does here is stop saying "Your quest" once the quest has reached a
  * terminal state, so the footer agrees with the status shown above it.
  */
-export function footerAction(quest: Pick<Quest, "status" | "my_role">): FooterAction {
+export function footerAction(
+  quest: Pick<Quest, "status" | "my_role"> &
+    Partial<Pick<Quest, "my_application">>,
+): FooterAction {
   if (quest.my_role === "quest_giver") {
     if (
       quest.status === "completed" ||
@@ -102,18 +105,25 @@ export function footerAction(quest: Pick<Quest, "status" | "my_role">): FooterAc
     return { label: "You are on this quest", disabled: true };
   }
 
-  // "Application sent" is only true while the application is still undecided.
-  // The server reports `applicant` for anyone who applied whose assignment is
-  // no longer live — including the Adventurer who just completed the work — so
-  // past that point the quest's own status is the honest label.
+  // "Application sent" is only true while the application is still undecided
+  // (`applied`). A pending withdrawal (`withdrawn_pending`) lets the Adventurer
+  // re-apply (up to the server's 1x cap), whereas a post-accept withdrawal
+  // (`withdrawn`) permanently blocks re-applying to the same quest.
   if (
     quest.my_role === "applicant" &&
     (quest.status === "open" || quest.status === "applied")
   ) {
-    return { label: "Application sent", disabled: true };
+    const appStatus = quest.my_application?.status;
+    if (appStatus === "withdrawn") {
+      return { label: "Tidak dapat melamar kembali", disabled: true };
+    }
+    if (appStatus === undefined || appStatus === "applied") {
+      return { label: "Application sent", disabled: true };
+    }
+    return { label: "Apply to Help", disabled: false };
   }
 
-  if (quest.status !== "open") {
+  if (quest.status !== "open" && quest.status !== "applied") {
     return { label: STATUS_LABELS[quest.status], disabled: true };
   }
 

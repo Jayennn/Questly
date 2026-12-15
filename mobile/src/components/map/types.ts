@@ -23,6 +23,8 @@ export interface MapMarker {
   approximate?: boolean;
   /** The pin picker's single pin: the user drags it to move the coordinate. */
   draggable?: boolean;
+  /** When > 1, renders a distinct circular cluster bubble with this count. */
+  clusterCount?: number;
 }
 
 export interface MapCircle {

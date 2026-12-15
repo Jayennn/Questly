@@ -339,6 +339,18 @@ export function useRejectReport() {
   });
 }
 
+export function useReleaseSuspendedAssignee() {
+  const queryClient = useQueryClient();
+  return useMutation({
+    mutationFn: (questId: string) =>
+      request(`/admin/quests/${questId}/release-suspended-assignee/`, {
+        method: "POST",
+        data: {},
+      }),
+    onSuccess: () => invalidate(queryClient, ["admin"]),
+  });
+}
+
 // ----------------------------------------------------------- quest moderation
 
 export function useReportedQuests(page: number) {

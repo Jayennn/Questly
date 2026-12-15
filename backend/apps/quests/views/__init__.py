@@ -16,16 +16,20 @@ caller refer to `views.<name>`:
 """
 
 from .application import (
+    admin_release_suspended_assignee,
     applicants,
     apply_to_quest,
     approve,
+    reassign,
     reject,
+    release_suspended_assignee,
     withdraw,
 )
 from .evidence import evidence, remove
-from .quest import cancel, complete, confirm, detail, index, start
+from .quest import cancel, complete, confirm, detail, index, revision, start
 
 __all__ = [
+    "admin_release_suspended_assignee",
     "applicants",
     "apply_to_quest",
     "approve",
@@ -35,8 +39,11 @@ __all__ = [
     "detail",
     "evidence",
     "index",
+    "reassign",
     "reject",
+    "release_suspended_assignee",
     "remove",
+    "revision",
     "start",
     "withdraw",
 ]

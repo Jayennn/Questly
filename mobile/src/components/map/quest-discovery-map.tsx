@@ -1,23 +1,32 @@
-import { Fonts, colors } from "@/constants/theme";
-import { CATEGORY_LABELS, formatRupiah } from "@/lib/format";
+import { Box } from "@/components/ui/box";
+import { HStack } from "@/components/ui/hstack";
+import { Pressable } from "@/components/ui/pressable";
+import { Text } from "@/components/ui/text";
+import { VStack } from "@/components/ui/vstack";
+import { colors } from "@/constants/theme";
+import { CATEGORY_SHORT_LABELS, formatRupiah } from "@/lib/format";
 import {
   canSeeExactLocation,
+  clusterQuestsForZoom,
+  clusterZoomRegion,
   computeMapRegion,
   formatDistance,
   questMapTarget,
+  shouldZoomIntoCluster,
+  zoomFromRegion,
   type LatLng,
   type MapRegion,
-  type QuestMapTarget,
+  type QuestMapEntry,
 } from "@/lib/map";
 import type { Quest } from "@/lib/types";
 import { Ionicons } from "@expo/vector-icons";
-import { useMemo, useState } from "react";
+import { type ComponentRef, useMemo, useRef, useState } from "react";
 import {
   ActivityIndicator,
-  Pressable,
-  StyleSheet,
-  Text,
+  ScrollView,
   View,
+  type NativeScrollEvent,
+  type NativeSyntheticEvent,
 } from "react-native";
 
 import { QuestMap } from "./quest-map";
@@ -50,17 +59,12 @@ export interface QuestDiscoveryMapProps {
 }
 
 /**
- * The Guild, as pins on a map.
+ * Explore map with automatic co-located grouping (`< 15 m`).
  *
- * What each pin shows is decided by the payload, not by this component: a quest
- * the caller published (or is running) carries `precision: "precise"` and gets a
- * solid pin at the door; every other quest carries a fuzzy centre and a stated
- * radius, so it gets a hollow pin plus the 150 m ring the backend promises. The
- * map never has the true coordinate to leak — the server already rounded it.
- *
- * The preview card is drawn over the map rather than in a second screen: tapping
- * a pin is a way of reading the board, and pushing a route for it would lose the
- * pins behind it.
+ * When 2+ quests sit at the same building/campus coordinates, they render as a
+ * single numbered cluster pin (`2`, `3`, …). Tapping it opens a swipeable
+ * bottom preview carousel so every quest at that spot stays reachable without
+ * modifying any stored coordinates.
  */
 export function QuestDiscoveryMap({
   quests,
@@ -74,82 +78,163 @@ export function QuestDiscoveryMap({
   locationNotice = null,
   onDismissNotice,
   height,
-  emptyMessage = "No quests with map coordinates in this area.",
+  emptyMessage = "Tidak ada quest dengan koordinat peta di area ini.",
 }: QuestDiscoveryMapProps) {
-  const targets = useMemo(
+  const entries = useMemo<QuestMapEntry[]>(
     () =>
       quests
         .map((quest) => ({ quest, target: questMapTarget(quest) }))
-        .filter(
-          (
-            entry,
-          ): entry is { quest: Quest; target: QuestMapTarget } =>
-            entry.target !== null,
-        ),
+        .filter((entry): entry is QuestMapEntry => entry.target !== null),
     [quests],
+  );
+
+  const defaultRegion = useMemo<MapRegion>(
+    () =>
+      computeMapRegion(
+        entries.map((entry) =>
+          entry.target.mode === "exact"
+            ? entry.target.point
+            : entry.target.center,
+        ),
+        userLocation,
+      ),
+    [entries, userLocation],
+  );
+
+  // Live visible region updated on every pinch/pan (`onRegionChange`), plus an
+  // explicit `focusRegion` when tapping a multi-point cluster to zoom in.
+  const [viewRegion, setViewRegion] = useState<MapRegion | null>(null);
+  const [focusRegion, setFocusRegion] = useState<MapRegion | null>(null);
+  const activeRegion = viewRegion ?? focusRegion ?? defaultRegion;
+  const currentZoom = useMemo(
+    () => zoomFromRegion(activeRegion),
+    [activeRegion],
+  );
+
+  const clusters = useMemo(
+    () => clusterQuestsForZoom(entries, currentZoom),
+    [entries, currentZoom],
+  );
+
+  const selectedCluster = useMemo(
+    () =>
+      selectedId === null
+        ? null
+        : (clusters.find(
+            (cluster) =>
+              cluster.id === selectedId ||
+              cluster.items.some((item) => item.quest.id === selectedId),
+          ) ?? null),
+    [clusters, selectedId],
   );
 
   const markers = useMemo<MapMarker[]>(
     () =>
-      targets.map(({ quest, target }) => ({
-        id: quest.id,
-        point: target.mode === "exact" ? target.point : target.center,
-        label: formatRupiah(quest.payment_amount),
-        selected: quest.id === selectedId,
-        approximate: target.mode === "area",
+      clusters.map((cluster) => ({
+        id: cluster.id,
+        point: cluster.point,
+        label:
+          cluster.items.length > 1
+            ? String(cluster.items.length)
+            : formatRupiah(cluster.items[0].quest.payment_amount),
+        clusterCount:
+          cluster.items.length > 1 ? cluster.items.length : undefined,
+        selected: selectedCluster?.id === cluster.id,
+        approximate: cluster.approximate,
       })),
-    [targets, selectedId],
+    [clusters, selectedCluster],
   );
 
   const circles = useMemo<MapCircle[]>(() => {
-    const areas: MapCircle[] = targets.flatMap(({ quest, target }) =>
-      target.mode === "area"
+    const areas: MapCircle[] = clusters.flatMap((cluster) =>
+      cluster.radiusM !== null
         ? [
             {
-              id: `area-${quest.id}`,
-              center: target.center,
-              radiusM: target.radiusM,
+              id: `area-${cluster.id}`,
+              center: cluster.point,
+              radiusM: cluster.radiusM,
             },
           ]
         : [],
     );
 
-    // The search radius belongs on the map: without it "within 2 km" is a claim
-    // the picture does not support.
     if (userLocation) {
       areas.push({
         id: "guild-radius",
         center: userLocation,
         radiusM: radiusKm * 1000,
-        color: "#8e8e93",
+        color: colors.textTertiary,
       });
     }
     return areas;
-  }, [targets, userLocation, radiusKm]);
+  }, [clusters, userLocation, radiusKm]);
 
-  const region = useMemo<MapRegion>(
-    () =>
-      computeMapRegion(
-        markers.map((marker) => marker.point),
-        userLocation,
-      ),
-    [markers, userLocation],
-  );
-
-  const selected = quests.find((quest) => quest.id === selectedId) ?? null;
+  const region = focusRegion ?? defaultRegion;
 
   // Bumped on every press so the camera moves even when the fix — and therefore
-  // the region — is exactly what the map already shows. Without it, "Locate me"
-  // after a pan is a button that does nothing.
+  // the region — is exactly what the map already shows.
   const [cameraToken, setCameraToken] = useState(0);
+  const [cardWidth, setCardWidth] = useState(320);
+  const [activeIndex, setActiveIndex] = useState(0);
+  const carouselRef = useRef<ComponentRef<typeof ScrollView>>(null);
+
+  const clusterQuests = selectedCluster?.items.map((item) => item.quest) ?? [];
+  const safeIndex =
+    clusterQuests.length === 0
+      ? 0
+      : Math.min(activeIndex, clusterQuests.length - 1);
 
   const recenter = () => {
+    setFocusRegion(null);
+    setViewRegion(null);
     setCameraToken((token) => token + 1);
     onRecenter();
   };
 
+  const handleMarkerPress = (markerId: string) => {
+    const cluster = clusters.find((c) => c.id === markerId);
+    if (cluster && shouldZoomIntoCluster(cluster, currentZoom)) {
+      const nextRegion = clusterZoomRegion(cluster, currentZoom);
+      setFocusRegion(nextRegion);
+      setViewRegion(nextRegion);
+      setCameraToken((token) => token + 1);
+      onSelect(null);
+      return;
+    }
+    setActiveIndex(0);
+    carouselRef.current?.scrollTo({ x: 0, animated: false });
+    onSelect(markerId);
+  };
+
+  const scrollToSlide = (nextIndex: number) => {
+    if (nextIndex < 0 || nextIndex >= clusterQuests.length) {
+      return;
+    }
+    setActiveIndex(nextIndex);
+    carouselRef.current?.scrollTo({
+      x: nextIndex * cardWidth,
+      animated: true,
+    });
+  };
+
+  const handleCarouselMomentumEnd = (
+    event: NativeSyntheticEvent<NativeScrollEvent>,
+  ) => {
+    if (cardWidth <= 0) {
+      return;
+    }
+    const index = Math.round(event.nativeEvent.contentOffset.x / cardWidth);
+    const clamped = Math.max(0, Math.min(index, clusterQuests.length - 1));
+    setActiveIndex(clamped);
+  };
+
   return (
-    <View style={[styles.container, height === undefined ? styles.fill : { height }]}>
+    <View
+      className={`min-h-60 overflow-hidden rounded-2xl border border-border bg-accent ${
+        height === undefined ? "flex-1" : ""
+      }`}
+      style={height !== undefined ? { height } : undefined}
+    >
       <QuestMap
         region={region}
         cameraToken={cameraToken}
@@ -157,16 +242,17 @@ export function QuestDiscoveryMap({
         circles={circles}
         userLocation={userLocation}
         onPress={() => onSelect(null)}
-        onMarkerPress={onSelect}
+        onMarkerPress={handleMarkerPress}
+        onRegionChange={setViewRegion}
       />
 
-      <View style={styles.controls}>
+      <Box className="absolute top-2.5 right-2.5">
         <Pressable
-          style={styles.controlButton}
+          className="h-9 w-9 items-center justify-center rounded-full border border-border bg-background shadow-sm active:opacity-80"
           onPress={recenter}
           disabled={locating}
           accessibilityRole="button"
-          accessibilityLabel="Center the map on my location"
+          accessibilityLabel="Pusatkan peta ke lokasi saya"
         >
           {locating ? (
             <ActivityIndicator size="small" color={colors.primary} />
@@ -174,251 +260,224 @@ export function QuestDiscoveryMap({
             <Ionicons name="locate" size={18} color={colors.primary} />
           )}
         </Pressable>
-      </View>
+      </Box>
 
       {locationNotice ? (
-        <View style={styles.notice}>
-          <Ionicons name="information-circle" size={14} color="#ffffff" />
-          <Text style={styles.noticeText}>{locationNotice}</Text>
+        <HStack className="absolute top-2.5 right-14 left-2.5 items-center gap-1.5 rounded-full bg-foreground/85 px-3 py-1.5">
+          <Ionicons
+            name="information-circle"
+            size={14}
+            color={colors.background}
+          />
+          <Text
+            size="2xs"
+            className="flex-1 text-background"
+            numberOfLines={2}
+          >
+            {locationNotice}
+          </Text>
           <Pressable
             onPress={recenter}
             disabled={locating}
             hitSlop={6}
             accessibilityRole="button"
-            accessibilityLabel="Retry getting my location"
+            accessibilityLabel="Coba ulang ambil lokasi"
           >
-            <Text style={styles.noticeAction}>Retry</Text>
+            <Text size="2xs" bold className="text-background underline">
+              Coba lagi
+            </Text>
           </Pressable>
           {onDismissNotice ? (
             <Pressable
               onPress={onDismissNotice}
               hitSlop={6}
               accessibilityRole="button"
-              accessibilityLabel="Dismiss the location notice"
+              accessibilityLabel="Tutup pesan lokasi"
             >
-              <Ionicons name="close" size={13} color="#ffffff" />
+              <Ionicons name="close" size={13} color={colors.background} />
             </Pressable>
           ) : null}
-        </View>
+        </HStack>
       ) : null}
 
       {markers.length === 0 ? (
-        <View style={styles.emptyOverlay} pointerEvents="none">
-          <View style={styles.emptyCard}>
+        <View
+          className="absolute right-0 bottom-0 left-0 items-center justify-end p-3"
+          pointerEvents="none"
+        >
+          <HStack className="items-center gap-2 rounded-2xl border border-border bg-background/95 px-3.5 py-3">
             <Ionicons
               name="map-outline"
               size={20}
               color={colors.textSecondary}
             />
-            <Text style={styles.emptyText}>{emptyMessage}</Text>
-          </View>
+            <Text size="xs" className="shrink text-muted-foreground">
+              {emptyMessage}
+            </Text>
+          </HStack>
         </View>
       ) : null}
 
-      {selected ? (
-        <View style={styles.preview}>
-          <View style={styles.previewHeader}>
-            <Text style={styles.previewCategory}>
-              {CATEGORY_LABELS[selected.category]}
-            </Text>
-            <Text style={styles.previewBounty}>
-              {formatRupiah(selected.payment_amount)}
-            </Text>
-          </View>
-
-          <Text style={styles.previewTitle} numberOfLines={2}>
-            {selected.title}
-          </Text>
-
-          <View style={styles.previewMeta}>
-            <Ionicons name="navigate-outline" size={13} color={colors.textTertiary} />
-            <Text style={styles.previewMetaText}>
-              {selected.distance_km === undefined
-                ? "Distance unknown"
-                : formatDistance(selected.distance_km * 1000)}
-            </Text>
-            {!canSeeExactLocation(selected.my_role) ? (
-              <>
-                <Text style={styles.previewDot}>•</Text>
-                <Text style={styles.previewMetaText}>
-                  Approximate area
+      {clusterQuests.length > 0 ? (
+        <VStack
+          className="absolute right-2.5 bottom-2.5 left-2.5 overflow-hidden rounded-2xl border border-border bg-background shadow-md"
+          onLayout={(event) => {
+            const w = Math.floor(event.nativeEvent.layout.width);
+            if (w > 0 && w !== cardWidth) {
+              setCardWidth(w);
+            }
+          }}
+        >
+          {clusterQuests.length > 1 ? (
+            <HStack className="items-center justify-between border-b border-border bg-accent/60 px-3.5 py-2">
+              <HStack className="items-center gap-1.5">
+                <Box className="h-5 min-w-5 items-center justify-center rounded-full bg-primary px-1.5">
+                  <Text size="2xs" bold className="text-primary-foreground">
+                    {clusterQuests.length}
+                  </Text>
+                </Box>
+                <Text size="xs" bold className="text-foreground">
+                  {clusterQuests.length} quest di lokasi ini · {safeIndex + 1}/
+                  {clusterQuests.length}
                 </Text>
-              </>
-            ) : null}
-          </View>
+              </HStack>
 
-          <View style={styles.previewActions}>
-            <Pressable
-              style={styles.secondaryAction}
-              onPress={() => onSelect(null)}
-              accessibilityRole="button"
-            >
-              <Text style={styles.secondaryActionText}>Close</Text>
-            </Pressable>
-            <Pressable
-              style={styles.primaryAction}
-              onPress={() => onOpen(selected)}
-              accessibilityRole="button"
-            >
-              <Text style={styles.primaryActionText}>View quest</Text>
-            </Pressable>
-          </View>
-        </View>
+              <HStack className="items-center gap-1">
+                <Pressable
+                  onPress={() => scrollToSlide(safeIndex - 1)}
+                  disabled={safeIndex === 0}
+                  className={`h-7 w-7 items-center justify-center rounded-full bg-background ${
+                    safeIndex === 0 ? "opacity-40" : "active:opacity-75"
+                  }`}
+                  accessibilityRole="button"
+                  accessibilityLabel="Quest sebelumnya di lokasi ini"
+                >
+                  <Ionicons
+                    name="chevron-back"
+                    size={15}
+                    color={colors.primary}
+                  />
+                </Pressable>
+                <Pressable
+                  onPress={() => scrollToSlide(safeIndex + 1)}
+                  disabled={safeIndex === clusterQuests.length - 1}
+                  className={`h-7 w-7 items-center justify-center rounded-full bg-background ${
+                    safeIndex === clusterQuests.length - 1
+                      ? "opacity-40"
+                      : "active:opacity-75"
+                  }`}
+                  accessibilityRole="button"
+                  accessibilityLabel="Quest berikutnya di lokasi ini"
+                >
+                  <Ionicons
+                    name="chevron-forward"
+                    size={15}
+                    color={colors.primary}
+                  />
+                </Pressable>
+              </HStack>
+            </HStack>
+          ) : null}
+
+          <ScrollView
+            ref={carouselRef}
+            horizontal
+            pagingEnabled
+            showsHorizontalScrollIndicator={false}
+            onMomentumScrollEnd={handleCarouselMomentumEnd}
+            scrollEnabled={clusterQuests.length > 1}
+          >
+            {clusterQuests.map((quest) => (
+              <VStack
+                key={quest.id}
+                style={{ width: cardWidth }}
+                className="gap-2 p-3.5"
+              >
+                <HStack className="items-center justify-between gap-2">
+                  <Text
+                    size="2xs"
+                    bold
+                    className="uppercase tracking-wide text-primary"
+                  >
+                    {CATEGORY_SHORT_LABELS[quest.category]}
+                  </Text>
+                  <Text size="sm" bold className="text-foreground">
+                    {formatRupiah(quest.payment_amount)}
+                  </Text>
+                </HStack>
+
+                <Text
+                  size="md"
+                  bold
+                  className="leading-snug text-foreground"
+                  numberOfLines={2}
+                >
+                  {quest.title}
+                </Text>
+
+                <HStack className="items-center gap-1.5">
+                  <Ionicons
+                    name="navigate-outline"
+                    size={13}
+                    color={colors.textTertiary}
+                  />
+                  <Text size="xs" className="text-muted-foreground">
+                    {quest.distance_km === undefined
+                      ? "Jarak tidak diketahui"
+                      : formatDistance(quest.distance_km * 1000)}
+                  </Text>
+                  {!canSeeExactLocation(quest.my_role) ? (
+                    <>
+                      <Text size="xs" className="text-muted-foreground">
+                        •
+                      </Text>
+                      <Text size="xs" className="text-muted-foreground">
+                        Area perkiraan
+                      </Text>
+                    </>
+                  ) : null}
+                </HStack>
+
+                <HStack className="mt-1 gap-2">
+                  <Pressable
+                    className="items-center justify-center rounded-full bg-secondary px-4 py-2.5 active:opacity-80"
+                    onPress={() => onSelect(null)}
+                    accessibilityRole="button"
+                    accessibilityLabel="Tutup pratinjau"
+                  >
+                    <Text size="xs" bold className="text-muted-foreground">
+                      Tutup
+                    </Text>
+                  </Pressable>
+                  <Pressable
+                    className="flex-1 items-center justify-center rounded-full bg-primary py-2.5 active:opacity-85"
+                    onPress={() => onOpen(quest)}
+                    accessibilityRole="button"
+                    accessibilityLabel={`Lihat quest ${quest.title}`}
+                  >
+                    <Text size="xs" bold className="text-primary-foreground">
+                      Lihat Quest
+                    </Text>
+                  </Pressable>
+                </HStack>
+              </VStack>
+            ))}
+          </ScrollView>
+
+          {clusterQuests.length > 1 ? (
+            <HStack className="items-center justify-center gap-1.5 pb-2.5">
+              {clusterQuests.map((quest, index) => (
+                <Box
+                  key={quest.id}
+                  className={`h-1.5 rounded-full ${
+                    index === safeIndex ? "w-4 bg-primary" : "w-1.5 bg-border"
+                  }`}
+                />
+              ))}
+            </HStack>
+          ) : null}
+        </VStack>
       ) : null}
     </View>
   );
 }
-
-const styles = StyleSheet.create({
-  container: {
-    borderRadius: 18,
-    overflow: "hidden",
-    backgroundColor: "#e8eef5",
-    borderWidth: 1,
-    borderColor: colors.border,
-    minHeight: 240,
-  },
-  fill: { flex: 1 },
-  controls: { position: "absolute", top: 10, right: 10 },
-  controlButton: {
-    width: 36,
-    height: 36,
-    borderRadius: 18,
-    backgroundColor: "#ffffff",
-    alignItems: "center",
-    justifyContent: "center",
-    shadowColor: "#000000",
-    shadowOpacity: 0.12,
-    shadowRadius: 6,
-    shadowOffset: { width: 0, height: 2 },
-    elevation: 3,
-  },
-  notice: {
-    position: "absolute",
-    top: 10,
-    left: 10,
-    right: 56,
-    flexDirection: "row",
-    alignItems: "center",
-    gap: 6,
-    backgroundColor: "rgba(30,30,30,0.82)",
-    borderRadius: 999,
-    paddingHorizontal: 10,
-    paddingVertical: 6,
-  },
-  noticeText: {
-    flex: 1,
-    color: "#ffffff",
-    fontSize: 11,
-    fontFamily: Fonts?.sans,
-  },
-  noticeAction: {
-    color: "#ffffff",
-    fontSize: 11,
-    fontWeight: "700",
-    textDecorationLine: "underline",
-    fontFamily: Fonts?.sans,
-  },
-  // Bottom-aligned, not centred: with no pins the caller's own dot sits at the
-  // centre of the frame, and a card over it hides the one marker the map does
-  // have. Nothing else occupies the bottom in that state — a preview needs a
-  // selected quest, and a selection needs a pin.
-  emptyOverlay: {
-    position: "absolute",
-    right: 0,
-    bottom: 0,
-    left: 0,
-    alignItems: "center",
-    justifyContent: "flex-end",
-    padding: 12,
-  },
-  emptyCard: {
-    flexDirection: "row",
-    alignItems: "center",
-    gap: 8,
-    backgroundColor: "rgba(255,255,255,0.94)",
-    borderRadius: 14,
-    paddingHorizontal: 14,
-    paddingVertical: 12,
-  },
-  emptyText: {
-    flexShrink: 1,
-    fontSize: 12,
-    color: colors.textTertiary,
-    fontFamily: Fonts?.sans,
-  },
-  preview: {
-    position: "absolute",
-    left: 10,
-    right: 10,
-    bottom: 10,
-    backgroundColor: "#ffffff",
-    borderRadius: 16,
-    padding: 14,
-    gap: 6,
-    shadowColor: "#000000",
-    shadowOpacity: 0.16,
-    shadowRadius: 12,
-    shadowOffset: { width: 0, height: 4 },
-    elevation: 6,
-  },
-  previewHeader: {
-    flexDirection: "row",
-    alignItems: "center",
-    justifyContent: "space-between",
-    gap: 8,
-  },
-  previewCategory: {
-    fontSize: 11,
-    fontWeight: "600",
-    color: colors.primary,
-    fontFamily: Fonts?.sans,
-    textTransform: "uppercase",
-    letterSpacing: 0.4,
-  },
-  previewBounty: {
-    fontSize: 13,
-    fontWeight: "700",
-    color: colors.textPrimary,
-    fontFamily: Fonts?.sans,
-  },
-  previewTitle: {
-    fontSize: 15,
-    fontWeight: "600",
-    color: colors.textPrimary,
-    fontFamily: Fonts?.sans,
-  },
-  previewMeta: { flexDirection: "row", alignItems: "center", gap: 4 },
-  previewMetaText: {
-    fontSize: 12,
-    color: colors.textTertiary,
-    fontFamily: Fonts?.sans,
-  },
-  previewDot: { color: colors.textSecondary, fontSize: 12 },
-  previewActions: { flexDirection: "row", gap: 8, marginTop: 2 },
-  secondaryAction: {
-    paddingVertical: 9,
-    paddingHorizontal: 14,
-    borderRadius: 999,
-    backgroundColor: colors.surface,
-  },
-  secondaryActionText: {
-    fontSize: 13,
-    fontWeight: "600",
-    color: colors.textTertiary,
-    fontFamily: Fonts?.sans,
-  },
-  primaryAction: {
-    flex: 1,
-    alignItems: "center",
-    paddingVertical: 9,
-    borderRadius: 999,
-    backgroundColor: colors.primary,
-  },
-  primaryActionText: {
-    fontSize: 13,
-    fontWeight: "700",
-    color: "#ffffff",
-    fontFamily: Fonts?.sans,
-  },
-});

@@ -26,8 +26,8 @@ from django.db import IntegrityError
 from django.db import transaction as db_transaction
 
 from apps.users.models import User
-from apps.wallet.enums import SUPPORTED_BANKS, NameCheckedBy
-from apps.wallet.models import BankAccount
+from apps.wallet.enums import SUPPORTED_BANKS, NameCheckedBy, WithdrawalStatus
+from apps.wallet.models import BankAccount, Withdrawal
 from apps.wallet.selectors.bank_account import get_user_bank_account
 from apps.wallet.services.identity import names_match, verified_legal_name
 from config.errors import ErrorCode, ServiceError
@@ -85,6 +85,21 @@ def add(user: User, data: Mapping[str, Any]) -> BankAccount:
             403,
             {"account_holder_name": [f"must match {legal_name}"]},
             code=ErrorCode.BANK_ACCOUNT_HOLDER_MISMATCH,
+        )
+
+    # EC-21: Prevent sharing the same bank account number across different users.
+    if (
+        BankAccount.objects.filter(
+            bank_code=fields["bank_code"],
+            account_number=fields["account_number"],
+        )
+        .exclude(user=user)
+        .exists()
+    ):
+        raise ServiceError(
+            "This bank account number is already registered to another account",
+            400,
+            code=ErrorCode.BANK_ACCOUNT_IN_USE,
         )
 
     # The first destination the user saves becomes the default. There is no
@@ -170,11 +185,20 @@ def delete(user: User, account_id: Any) -> uuid.UUID:
     on delete, and a caller handed the instance would read `account.id` as `None`.
     """
     account = get_user_bank_account(user, account_id)
-    deleted_id = account.id
-    # No promotion. Removing the account the user chose removes the choice; a
-    # service that promoted the next-newest row would silently name a payout
-    # destination nobody picked. The withdrawal screen already starts from the
-    # only account when exactly one is saved, and the user can name a new
-    # default from the detail screen in one tap.
-    account.delete()
+    with db_transaction.atomic():
+        locked = BankAccount.objects.select_for_update().get(pk=account.pk)
+        # EC-20: Block deletion while a payout to this bank account is in flight.
+        in_flight = Withdrawal.objects.filter(
+            bank_account=locked,
+            status=WithdrawalStatus.PROCESSING,
+        ).exists()
+        if in_flight:
+            raise ServiceError(
+                "This bank account cannot be deleted while a withdrawal is pending or "
+                "processing",
+                400,
+                code=ErrorCode.BANK_ACCOUNT_HAS_PENDING_WITHDRAWAL,
+            )
+        deleted_id = locked.id
+        locked.delete()
     return deleted_id

@@ -85,6 +85,12 @@ class Quest(models.Model):
     paid_at = models.DateTimeField(null=True, blank=True)
     cancelled_at = models.DateTimeField(null=True, blank=True)
     cancellation_reason = models.CharField(max_length=300, blank=True)
+    # Number of times the Quest Giver used the 15-minute accidental-accept
+    # reassign grace window (capped at 1 per quest).
+    reassign_count = models.PositiveSmallIntegerField(default=0)
+    # Number of times the Quest Giver requested evidence revision (capped at 2).
+    revision_count = models.PositiveSmallIntegerField(default=0)
+    revision_note = models.CharField(max_length=300, blank=True)
 
     # Soft delete. The row is retained so financial and audit history stays
     # intact and `LEDGER_ENTRY.reference_id` does not dangle; a hard delete would

@@ -14,9 +14,14 @@ from typing import Any
 from django.db.models import Count, QuerySet
 from django.utils import timezone
 
-from apps.quests.enums import ApplicationStatus, QuestStatus
+from apps.quests.enums import (
+    LIVE_APPLICATION_STATUSES,
+    ApplicationStatus,
+    QuestStatus,
+)
 from apps.quests.geo import haversine_km
 from apps.quests.models import Quest, QuestApplication
+from apps.users.enums import AccountStatus
 from apps.users.models import User
 from config.errors import ErrorCode, ServiceError
 
@@ -58,7 +63,7 @@ def browse_quests(user: User, params: Mapping[str, Any]) -> QuestPage:
         # constraint, so joining on it cannot repeat a row.
         queryset = queryset.filter(
             applications__adventurer=user,
-            applications__status=ApplicationStatus.ACCEPTED,
+            applications__status__in=LIVE_APPLICATION_STATUSES,
         )
         if filters.statuses:
             queryset = queryset.filter(status__in=filters.statuses)
@@ -193,7 +198,9 @@ def _pending_counts(quest_ids: list[uuid.UUID]) -> dict[uuid.UUID, int]:
         return {}
     return dict(
         QuestApplication.objects.filter(
-            quest_id__in=quest_ids, status=ApplicationStatus.APPLIED
+            quest_id__in=quest_ids,
+            status=ApplicationStatus.APPLIED,
+            adventurer__account_status=AccountStatus.ACTIVE,
         )
         .values_list("quest_id")
         .annotate(total=Count("id"))

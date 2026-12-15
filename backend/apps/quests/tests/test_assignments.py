@@ -149,20 +149,23 @@ class WithdrawAssignmentTests(TestCase):
         self.assertEqual(caught.exception.status_code, 404)
         self.assertEqual(caught.exception.code, ErrorCode.QUEST_NOT_FOUND)
 
-    def test_an_undecided_applicant_cannot_withdraw_this_way(self) -> None:
-        # A pending applicant is not the accepted Adventurer; E-30 is about the
-        # assignment, and a pending application has none.
+    def test_an_undecided_applicant_can_withdraw_without_penalty(self) -> None:
+        # Pending application withdrawal is allowed without Trust Score penalty
+        # and reverts the quest to `open` when no other pending apps remain.
         quest = make_quest(self.giver)
         applicant = make_user()
         QuestApplication.objects.create(quest=quest, adventurer=applicant)
         quest.status = QuestStatus.APPLIED
         quest.save(update_fields=["status"])
 
-        with self.assertRaises(ServiceError) as caught:
-            withdraw_assignment(applicant, quest.id)
+        result = withdraw_assignment(applicant, quest.id)
 
-        self.assertEqual(caught.exception.status_code, 404)
-        self.assertEqual(caught.exception.code, ErrorCode.QUEST_NOT_FOUND)
+        self.assertIsNotNone(result.application)
+        assert result.application is not None
+        self.assertEqual(result.application.status, ApplicationStatus.WITHDRAWN_PENDING)
+        self.assertIsNone(result.gamification)
+        quest.refresh_from_db()
+        self.assertEqual(quest.status, QuestStatus.OPEN)
 
     def test_a_quest_that_already_ended_cannot_be_withdrawn(self) -> None:
         quest, _ = accepted_quest(self.giver, self.adventurer)

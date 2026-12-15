@@ -168,6 +168,44 @@ describe("selectActionRequired", () => {
     });
   });
 
+  it("surfaces a Quest Giver active execution banner when no urgent decisions are pending", () => {
+    const summary = selectActionRequired(
+      [
+        makeQuest({
+          id: "q-exec",
+          title: "Antar Dokumen Kampus",
+          status: "in_progress",
+          payment_amount: 75000,
+          expires_at: FUTURE,
+          assigned_applicant: {
+            application_id: "app-exec",
+            id: "u-bagas",
+            username: "bagas_setiawan",
+            photo_url: null,
+            level: 2,
+            trust_score: "92.00",
+            is_verified: true,
+            message: "Siap",
+            accepted_at: "2026-12-16T01:00:00Z",
+          },
+        }),
+      ],
+      [],
+      NOW,
+    );
+
+    expect(summary.totalCount).toBe(0);
+    expect(summary.activeGiverCount).toBe(1);
+    expect(summary.banner).toEqual({
+      title: "Quest Sedang Berjalan",
+      message:
+        "1 Quest sedang dikerjakan oleh @bagas_setiawan • Dana escrow Rp 75.000",
+      ctaLabel: "Pantau",
+      target: { pathname: "/quest/[id]", params: { id: "q-exec" } },
+      totalCount: 1,
+    });
+  });
+
   it("pins urgent quests to the top via sortByActionPriority", () => {
     const sorted = sortByActionPriority(
       [

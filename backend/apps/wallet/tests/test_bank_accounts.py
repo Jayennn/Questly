@@ -182,18 +182,20 @@ class AddTests(ThrottleIsolatedTestCase):
         other = make_user()
 
         mine = add_bank_account(self.user, ACCOUNT)
-        theirs = add_bank_account(other, ACCOUNT)
+        theirs = add_bank_account(other, {**ACCOUNT, "account_number": "9876543210"})
 
         self.assertTrue(mine.is_default)
         self.assertTrue(theirs.is_default)
 
-    def test_two_users_can_save_the_same_destination(self) -> None:
+    def test_two_users_cannot_share_the_same_destination(self) -> None:
         other = make_user()
 
         add_bank_account(self.user, ACCOUNT)
-        add_bank_account(other, ACCOUNT)
+        with self.assertRaises(ServiceError) as caught:
+            add_bank_account(other, ACCOUNT)
 
-        self.assertEqual(BankAccount.objects.count(), 2)
+        self.assertEqual(caught.exception.status_code, 400)
+        self.assertEqual(caught.exception.code, ErrorCode.BANK_ACCOUNT_IN_USE)
 
 
 class DefaultTests(ThrottleIsolatedTestCase):
@@ -323,6 +325,7 @@ class DeleteTests(ThrottleIsolatedTestCase):
             withdrawal, _created = withdrawal_service.request_withdrawal(
                 self.user, {"amount": 100000, "bank_account_id": str(account.id)}
             )
+        withdrawal_service.fail(withdrawal.id, code="TEST")
 
         delete_bank_account(self.user, account.id)
 

@@ -170,20 +170,47 @@ export default function BankAccountsScreen() {
                         </Box>
                       </Animated.View>
                     ) : null}
+                    {item.has_pending_withdrawal ? (
+                      <Box className="rounded-full bg-warning/15 px-2.5 py-1">
+                        <Text size="2xs" bold className="text-warning">
+                          Penarikan diproses
+                        </Text>
+                      </Box>
+                    ) : null}
                   </HStack>
                 </VStack>
               </Pressable>
               <Pressable
-                className="h-10 w-10 items-center justify-center rounded-full bg-destructive/10 active:opacity-70"
+                className={`h-10 w-10 items-center justify-center rounded-full ${
+                  item.has_pending_withdrawal
+                    ? "bg-muted opacity-50"
+                    : "bg-destructive/10 active:opacity-70"
+                }`}
                 hitSlop={6}
+                disabled={Boolean(item.has_pending_withdrawal)}
                 onPress={() => setPendingDelete(item)}
                 accessibilityRole="button"
-                accessibilityLabel={`Delete ${item.bank_short_name} account`}
+                accessibilityState={{
+                  disabled: Boolean(item.has_pending_withdrawal),
+                }}
+                accessibilityLabel={
+                  item.has_pending_withdrawal
+                    ? "Rekening tidak dapat dihapus karena ada penarikan diproses"
+                    : `Delete ${item.bank_short_name} account`
+                }
               >
                 <Ionicons
-                  name="trash-outline"
+                  name={
+                    item.has_pending_withdrawal
+                      ? "lock-closed-outline"
+                      : "trash-outline"
+                  }
                   size={19}
-                  color={colors.error}
+                  color={
+                    item.has_pending_withdrawal
+                      ? colors.textTertiary
+                      : colors.error
+                  }
                 />
               </Pressable>
             </SurfaceCard>

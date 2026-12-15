@@ -1,3 +1,4 @@
+import { colors } from "@/constants/theme";
 import { useEffect, useMemo, useRef, useState } from "react";
 import { StyleSheet, View } from "react-native";
 import { WebView, type WebViewMessageEvent } from "react-native-webview";
@@ -116,6 +117,24 @@ function buildHtml(initial: MapRegion, interactive: boolean): string {
     height: 8px;
     border-radius: 4px;
     background: currentcolor;
+  }
+  .questly-cluster {
+    display: inline-flex;
+    align-items: center;
+    justify-content: center;
+    width: 40px;
+    height: 40px;
+    border-radius: 999px;
+    background: ${colors.primary};
+    border: 3px solid ${colors.background};
+    box-shadow: 0 0 0 4px rgba(5, 109, 255, 0.22), 0 3px 8px rgba(0, 0, 0, 0.25);
+    color: ${colors.background};
+    font: 800 13px/1 system-ui, sans-serif;
+    transform: translate(-50%, -50%);
+    transition: transform 120ms ease-out;
+  }
+  .questly-cluster--selected {
+    transform: translate(-50%, -50%) scale(1.1);
   }
   .questly-you-halo {
     width: 24px;
@@ -262,15 +281,23 @@ function buildHtml(initial: MapRegion, interactive: boolean): string {
       }
 
       (state.markers || []).forEach(function(m) {
-        var classes = ["questly-pin"];
-        if (m.approximate) classes.push("questly-pin--approximate");
-        if (m.selected) classes.push("questly-pin--selected");
-        var inner = m.label
-          ? escapeHtml(m.label)
-          : '<span class="questly-pin__dot"></span>';
+        var html;
+        if (m.clusterCount && m.clusterCount > 1) {
+          var clusterCls = ["questly-cluster"];
+          if (m.selected) clusterCls.push("questly-cluster--selected");
+          html = '<div class="' + clusterCls.join(" ") + '">' + escapeHtml(String(m.clusterCount)) + "</div>";
+        } else {
+          var classes = ["questly-pin"];
+          if (m.approximate) classes.push("questly-pin--approximate");
+          if (m.selected) classes.push("questly-pin--selected");
+          var inner = m.label
+            ? escapeHtml(m.label)
+            : '<span class="questly-pin__dot"></span>';
+          html = '<div class="' + classes.join(" ") + '">' + inner + "</div>";
+        }
         var icon = L.divIcon({
           className: "questly-pin-wrapper",
-          html: '<div class="' + classes.join(" ") + '">' + inner + "</div>",
+          html: html,
           iconSize: [0, 0],
           iconAnchor: [0, 0],
         });

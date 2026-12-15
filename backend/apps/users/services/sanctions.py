@@ -178,6 +178,87 @@ def _target(admin: User, user_id: uuid.UUID) -> User:
     return user
 
 
+def _flag_active_quests_on_suspend(
+    admin: User,
+    user: User,
+    reason: str,
+) -> list[str]:
+    """EC-23: Flag active quests for admin review & notify counterparties.
+
+    Escrow is left untouched so funds do not vanish unilaterally, while an open
+    moderation report ensures admins review any in-flight work involving a
+    suspended participant.
+    """
+    from apps.moderation.models import (
+        Report,
+        ReportCategory,
+        ReportStatus,
+        ReportTargetType,
+    )
+    from apps.quests.enums import ApplicationStatus, QuestStatus
+    from apps.quests.models import Quest, QuestApplication
+
+    active_statuses = (QuestStatus.ACCEPTED, QuestStatus.IN_PROGRESS)
+    flagged_ids: list[str] = []
+
+    as_giver = list(Quest.objects.filter(quest_giver=user, status__in=active_statuses))
+    as_adventurer = list(
+        Quest.objects.filter(
+            status__in=active_statuses,
+            applications__adventurer=user,
+            applications__status=ApplicationStatus.ACCEPTED,
+        )
+        .select_related("quest_giver")
+        .distinct()
+    )
+
+    seen: set[uuid.UUID] = set()
+    for quest in [*as_giver, *as_adventurer]:
+        if quest.id in seen:
+            continue
+        seen.add(quest.id)
+        flagged_ids.append(str(quest.id))
+
+        already_flagged = Report.objects.filter(
+            target_type=ReportTargetType.QUEST,
+            target_id=quest.id,
+            status__in=(ReportStatus.OPEN, ReportStatus.FORWARDED),
+        ).exists()
+        if not already_flagged:
+            Report.objects.create(
+                reporter=admin,
+                target_type=ReportTargetType.QUEST,
+                target_id=quest.id,
+                category=ReportCategory.OTHER,
+                reason=(
+                    f"Automatic review flag: participant @{user.username} was "
+                    f"suspended while quest was active ({reason[:120]})."
+                )[:1000],
+            )
+
+        # Notify the counterparty so they know admin moderation is reviewing.
+        if quest.quest_giver.id == user.id:
+            accepted = (
+                QuestApplication.objects.select_related("adventurer")
+                .filter(quest=quest, status=ApplicationStatus.ACCEPTED)
+                .first()
+            )
+            if accepted is not None:
+                notify(
+                    recipient=accepted.adventurer,
+                    type=NotificationType.QUEST_REOPENED,
+                    payload={"quest_id": quest.id, "quest_title": quest.title},
+                )
+        else:
+            notify(
+                recipient=quest.quest_giver,
+                type=NotificationType.QUEST_REOPENED,
+                payload={"quest_id": quest.id, "quest_title": quest.title},
+            )
+
+    return flagged_ids
+
+
 def suspend(
     admin: User,
     user_id: uuid.UUID,
@@ -217,6 +298,8 @@ def suspend(
             ]
         )
 
+        flagged_quests = _flag_active_quests_on_suspend(admin, user, reason)
+
         _decision(
             admin,
             ModerationActionType.USER_SUSPENDED,
@@ -235,6 +318,7 @@ def suspend(
                 "previous_status": previous,
                 "sanction_expires_at": (expires_at.isoformat() if expires_at else None),
                 "repeated": already,
+                "flagged_active_quests": flagged_quests,
             },
         )
 

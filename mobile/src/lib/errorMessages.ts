@@ -129,10 +129,34 @@ const MESSAGES: Record<string, string> = {
 
   // Quest cancellation & assignment withdrawal (E-25 / E-30)
   QUEST_NOT_CANCELLABLE:
-    "Quest ini tidak bisa dibatalkan lagi karena sudah ada Adventurer yang diterima atau sudah berakhir.",
+    "Quest ini tidak bisa dibatalkan langsung karena sudah ada Adventurer yang diterima.",
   APPLICATION_NOT_CANCELLABLE:
     "Penugasan ini tidak bisa dibatalkan pada status quest saat ini.",
   QUEST_DEADLINE_PASSED: "Batas waktu quest sudah lewat.",
+  REAPPLY_AFTER_WITHDRAW_PROHIBITED:
+    "Kamu tidak dapat melamar kembali pada quest yang pernah kamu batalkan setelah diterima.",
+  REAPPLY_LIMIT_REACHED:
+    "Batas daftar ulang (maksimal 1 kali) untuk quest ini sudah tercapai.",
+  QUEST_REASSIGN_NOT_ALLOWED:
+    "Ganti pelamar hanya dapat dilakukan sebelum pekerjaan dimulai atau bukti diunggah.",
+  QUEST_REASSIGN_LIMIT_REACHED:
+    "Kesempatan ganti pelamar (maksimal 1 kali per quest) sudah digunakan.",
+  QUEST_REASSIGN_GRACE_EXPIRED:
+    "Masa tenggang 15 menit untuk mengganti pelamar telah berakhir.",
+  ACTIVE_QUEST_LIMIT_REACHED:
+    "Kuota quest aktif penuh (maksimal 3 quest bersamaan). Selesaikan salah satu quest aktif terlebih dahulu.",
+  REVISION_LIMIT_REACHED:
+    "Batas permintaan revisi (maksimal 2 kali per quest) sudah tercapai. Silakan setujui & rilis dana.",
+  IDENTITY_NUMBER_ALREADY_USED:
+    "NIK e-KTP ini sudah terdaftar pada akun lain dan tidak dapat digunakan kembali.",
+  BANK_ACCOUNT_IN_USE:
+    "Nomor rekening bank ini sudah terdaftar pada akun pengguna lain.",
+  BANK_ACCOUNT_HAS_PENDING_WITHDRAWAL:
+    "Rekening tidak dapat dihapus karena masih ada penarikan dana yang sedang diproses.",
+  ASSIGNEE_NOT_SUSPENDED:
+    "Pelaksana quest saat ini tidak dalam status ditangguhkan.",
+  EVIDENCE_ALREADY_SUBMITTED:
+    "Bukti pekerjaan sudah diunggah oleh pelaksana sehingga harus diputuskan oleh moderator.",
 
   // Moderation reports (E-41)
   REPORT_ALREADY_OPEN:

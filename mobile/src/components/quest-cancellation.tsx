@@ -13,38 +13,192 @@ import { VStack } from "@/components/ui/vstack";
 import { colors } from "@/constants/theme";
 import { describeError } from "@/lib/api";
 import { formatRupiah } from "@/lib/format";
-import { useCancelQuest, useWithdrawAssignment } from "@/lib/queries";
+import {
+  useCancelQuest,
+  useReassignApplicant,
+  useWithdrawAssignment,
+} from "@/lib/queries";
 import type { Quest } from "@/lib/types";
 
 const MAX_REASON_LENGTH = 300;
 
 /**
- * Inline two-step cancellation controls inside `QuestDetailSheet`:
- * - **Quest Giver (`open` / `applied`)**: Cancel quest (E-25) and refund escrow.
+ * Inline cancellation, withdrawal, and accidental-accept reassignment controls:
+ * - **Quest Giver (`open` / `applied`)**: Direct cancel (E-25) with 100% escrow refund.
+ * - **Quest Giver (`accepted` within 15-min grace, max 1x)**: Reassign applicant
+ *   without releasing escrow or penalizing Trust Score.
+ * - **Quest Giver (`accepted` / `in_progress`)**: Direct cancel is blocked; shows
+ *   escrow-protection notice pointing to dispute/moderation.
+ * - **Pending Applicant (`applied`)**: Withdraw pending application with zero
+ *   Trust Score penalty (max 1x re-apply allowed).
  * - **Accepted Adventurer (`accepted` / `in_progress`)**: Withdraw assignment
- *   (E-30), reopening the quest and recording a withdrawal against completion rate.
+ *   (E-30), reopening quest, reducing Trust Score, and blocking re-apply.
  */
 export function QuestCancellationSection({ quest }: { quest: Quest }) {
   const cancelQuest = useCancelQuest(quest.id);
   const withdrawAssignment = useWithdrawAssignment(quest.id);
+  const reassignApplicant = useReassignApplicant(quest.id);
   const [confirming, setConfirming] = useState(false);
+  const [confirmingReassign, setConfirmingReassign] = useState(false);
   const [reason, setReason] = useState("");
 
   const canCancelQuest =
     quest.my_role === "quest_giver" &&
     (quest.status === "open" || quest.status === "applied");
 
+  const isGiverLocked =
+    quest.my_role === "quest_giver" &&
+    (quest.status === "accepted" || quest.status === "in_progress");
+
+  const canReassign = isGiverLocked && Boolean(quest.can_reassign);
+
+  const canWithdrawPending =
+    quest.my_role === "applicant" &&
+    quest.my_application?.status === "applied" &&
+    (quest.status === "open" || quest.status === "applied");
+
   const canWithdrawAssignment =
     quest.my_role === "accepted_adventurer" &&
     (quest.status === "accepted" || quest.status === "in_progress");
 
-  if (!canCancelQuest && !canWithdrawAssignment) {
+  if (
+    !canCancelQuest &&
+    !isGiverLocked &&
+    !canWithdrawPending &&
+    !canWithdrawAssignment
+  ) {
     return null;
+  }
+
+  // Case 1 & Case 3: Quest Giver once an Adventurer is accepted or in progress.
+  if (isGiverLocked) {
+    return (
+      <VStack className="gap-3">
+        {canReassign ? (
+          confirmingReassign ? (
+            <VStack className="gap-2.5 rounded-2xl border border-primary/30 bg-accent p-4">
+              <HStack className="items-center justify-between">
+                <Text size="sm" bold className="text-foreground">
+                  Ganti Pelamar?
+                </Text>
+                <Pressable
+                  onPress={() => {
+                    setConfirmingReassign(false);
+                    reassignApplicant.reset();
+                  }}
+                  hitSlop={8}
+                  accessibilityRole="button"
+                  accessibilityLabel="Tutup konfirmasi ganti pelamar"
+                >
+                  <Ionicons
+                    name="close"
+                    size={18}
+                    color={colors.textTertiary}
+                  />
+                </Pressable>
+              </HStack>
+
+              <Text size="xs" className="leading-snug text-muted-foreground">
+                Quest akan dibuka kembali tanpa melepas dana escrow. Pelamar
+                yang dibatalkan tidak terkena penalti Trust Score, dan pelamar
+                lain akan kembali menunggu pilihanmu (maksimal 1× per quest).
+              </Text>
+
+              {reassignApplicant.error ? (
+                <SubmitError message={describeError(reassignApplicant.error)} />
+              ) : null}
+
+              <HStack className="gap-2">
+                <Box className="flex-1">
+                  <Button
+                    text="Kembali"
+                    variant="outline"
+                    disabled={reassignApplicant.isPending}
+                    onPress={() => {
+                      setConfirmingReassign(false);
+                      reassignApplicant.reset();
+                    }}
+                  />
+                </Box>
+                <Box className="flex-1">
+                  <Button
+                    text={
+                      reassignApplicant.isPending ? undefined : "Ya, Ganti"
+                    }
+                    disabled={reassignApplicant.isPending}
+                    onPress={() =>
+                      reassignApplicant.mutate(undefined, {
+                        onSuccess: () => setConfirmingReassign(false),
+                      })
+                    }
+                    icon={
+                      reassignApplicant.isPending ? (
+                        <ActivityIndicator color={colors.background} />
+                      ) : undefined
+                    }
+                  />
+                </Box>
+              </HStack>
+            </VStack>
+          ) : (
+            <Pressable
+              onPress={() => {
+                setConfirmingReassign(true);
+                reassignApplicant.reset();
+              }}
+              accessibilityRole="button"
+              accessibilityLabel="Ganti pelamar dalam masa tenggang"
+              className="flex-row items-center justify-center gap-1.5 rounded-2xl border border-primary/30 bg-accent py-2.5"
+            >
+              <Ionicons
+                name="swap-horizontal-outline"
+                size={16}
+                color={colors.primary}
+              />
+              <Text size="xs" bold className="text-primary">
+                Ganti Pelamar (Masa Tenggang 15 Mnt)
+              </Text>
+            </Pressable>
+          )
+        ) : null}
+
+        <HStack className="items-start gap-2.5 rounded-2xl border border-border bg-muted/50 p-3.5">
+          <Ionicons
+            name="shield-checkmark-outline"
+            size={18}
+            color={colors.primary}
+          />
+          <Text size="xs" className="flex-1 leading-relaxed text-muted-foreground">
+            Pelamar sudah diterima, sehingga pembatalan atau penghapusan quest
+            sepihak dinonaktifkan dan dana escrow tetap tertahan aman hingga
+            misi selesai.
+          </Text>
+        </HStack>
+      </VStack>
+    );
   }
 
   const isGiverAction = canCancelQuest;
   const mutation = isGiverAction ? cancelQuest : withdrawAssignment;
   const trimmed = reason.trim();
+
+  const triggerLabel = isGiverAction
+    ? "Batalkan quest"
+    : canWithdrawPending
+      ? "Batalkan lamaran"
+      : "Mundur dari penugasan";
+
+  const confirmTitle = isGiverAction
+    ? "Batalkan quest ini?"
+    : canWithdrawPending
+      ? "Batalkan lamaran kamu?"
+      : "Mundur dari quest ini?";
+
+  const confirmBody = isGiverAction
+    ? `Dana escrow sebesar ${formatRupiah(quest.payment_amount)} akan dikembalikan penuh ke saldo wallet kamu.`
+    : canWithdrawPending
+      ? "Lamaranmu akan dibatalkan tanpa penalti Trust Score. Kamu masih dapat melamar ulang maksimal 1 kali selama quest masih terbuka."
+      : "Quest akan dibuka kembali untuk Quest Giver, Trust Score kamu akan berkurang, dan kamu tidak dapat melamar kembali pada quest ini.";
 
   if (!confirming) {
     return (
@@ -54,9 +208,7 @@ export function QuestCancellationSection({ quest }: { quest: Quest }) {
           mutation.reset();
         }}
         accessibilityRole="button"
-        accessibilityLabel={
-          isGiverAction ? "Cancel quest" : "Withdraw from quest assignment"
-        }
+        accessibilityLabel={triggerLabel}
         className="flex-row items-center justify-center gap-1.5 rounded-2xl border border-destructive/30 bg-destructive/5 py-2.5"
       >
         <Ionicons
@@ -65,7 +217,7 @@ export function QuestCancellationSection({ quest }: { quest: Quest }) {
           color={colors.error}
         />
         <Text size="xs" bold className="text-destructive">
-          {isGiverAction ? "Batalkan quest" : "Batalkan lamaran / mundur"}
+          {triggerLabel}
         </Text>
       </Pressable>
     );
@@ -75,9 +227,7 @@ export function QuestCancellationSection({ quest }: { quest: Quest }) {
     <VStack className="gap-2.5 rounded-2xl border border-destructive/30 bg-destructive/5 p-4">
       <HStack className="items-center justify-between">
         <Text size="sm" bold className="text-destructive">
-          {isGiverAction
-            ? "Batalkan quest ini?"
-            : "Mundur dari quest ini?"}
+          {confirmTitle}
         </Text>
         <Pressable
           onPress={() => {
@@ -86,16 +236,14 @@ export function QuestCancellationSection({ quest }: { quest: Quest }) {
           }}
           hitSlop={8}
           accessibilityRole="button"
-          accessibilityLabel="Close cancellation confirmation"
+          accessibilityLabel="Tutup konfirmasi pembatalan"
         >
           <Ionicons name="close" size={18} color={colors.textTertiary} />
         </Pressable>
       </HStack>
 
       <Text size="xs" className="leading-snug text-muted-foreground">
-        {isGiverAction
-          ? `Dana escrow sebesar ${formatRupiah(quest.payment_amount)} akan dikembalikan penuh ke saldo wallet kamu.`
-          : "Quest akan dibuka kembali untuk Quest Giver, dan pembatalan ini akan mempengaruhi completion rate & Trust Score kamu."}
+        {confirmBody}
       </Text>
 
       <Input
@@ -138,7 +286,7 @@ export function QuestCancellationSection({ quest }: { quest: Quest }) {
             text={
               mutation.isPending
                 ? undefined
-                : isGiverAction
+                : isGiverAction || canWithdrawPending
                   ? "Ya, batalkan"
                   : "Ya, mundur"
             }

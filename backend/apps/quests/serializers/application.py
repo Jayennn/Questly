@@ -1,6 +1,7 @@
 """What one application looks like in a response."""
 
 from apps.quests.models import QuestApplication
+from apps.users.enums import AccountStatus
 
 
 def application_payload(
@@ -36,6 +37,7 @@ def application_payload(
     if include_moderation_state:
         payload["adventurer"]["account_status"] = adventurer.account_status
         payload["adventurer"]["verification_status"] = adventurer.verification_status
+        payload["is_suspended"] = adventurer.account_status == AccountStatus.SUSPENDED
 
     return payload
 

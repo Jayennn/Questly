@@ -190,13 +190,21 @@ export function QuestMap({
           }
         >
           <View
-            style={[
-              styles.pin,
-              marker.approximate && styles.pinApproximate,
-              marker.selected && styles.pinSelected,
-            ]}
+            style={
+              marker.clusterCount && marker.clusterCount > 1
+                ? [styles.cluster, marker.selected && styles.clusterSelected]
+                : [
+                    styles.pin,
+                    marker.approximate && styles.pinApproximate,
+                    marker.selected && styles.pinSelected,
+                  ]
+            }
           >
-            {marker.label ? (
+            {marker.clusterCount && marker.clusterCount > 1 ? (
+              <Text numberOfLines={1} style={styles.clusterText}>
+                {marker.clusterCount}
+              </Text>
+            ) : marker.label ? (
               <Text
                 numberOfLines={1}
                 style={[
@@ -273,6 +281,29 @@ const styles = StyleSheet.create({
     backgroundColor: "#ffffff",
   },
   pinDotApproximate: { backgroundColor: MARKER_COLOR },
+  cluster: {
+    width: 40,
+    height: 40,
+    borderRadius: 20,
+    backgroundColor: MARKER_COLOR,
+    borderWidth: 3,
+    borderColor: colors.background,
+    alignItems: "center",
+    justifyContent: "center",
+    shadowColor: colors.textPrimary,
+    shadowOpacity: 0.25,
+    shadowRadius: 6,
+    shadowOffset: { width: 0, height: 2 },
+    elevation: 4,
+  },
+  clusterSelected: {
+    transform: [{ scale: 1.1 }],
+  },
+  clusterText: {
+    color: colors.background,
+    fontSize: 13,
+    fontWeight: "800",
+  },
   youHalo: {
     width: 24,
     height: 24,

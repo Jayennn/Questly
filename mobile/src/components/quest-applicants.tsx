@@ -12,6 +12,10 @@ import { Text } from "@/components/ui/text";
 import { VStack } from "@/components/ui/vstack";
 import { colors } from "@/constants/theme";
 import { describeError } from "@/lib/api";
+import {
+  isApplicantSuspended,
+  orderApplicantsForGiver,
+} from "@/lib/executorTracker";
 import { formatRelative } from "@/lib/format";
 import { evaluateApplicantEligibility } from "@/lib/publicProfile";
 import {
@@ -41,6 +45,7 @@ export function QuestApplicantsSection({ quest }: { quest: Quest }) {
   const [selectedApplicantId, setSelectedApplicantId] = useState<string | null>(
     null,
   );
+  const [confirmApproveId, setConfirmApproveId] = useState<string | null>(null);
   const listing = useQuestApplicants(quest.id, isOwner && deciding);
   const approve = useApproveApplicant(quest.id);
   const reject = useRejectApplicant(quest.id);
@@ -49,7 +54,7 @@ export function QuestApplicantsSection({ quest }: { quest: Quest }) {
     return null;
   }
 
-  const applicants = listing.data?.results ?? [];
+  const applicants = orderApplicantsForGiver(listing.data?.results ?? []);
   const selectedApplicant =
     applicants.find((row) => row.id === selectedApplicantId) ?? null;
   const pending = listing.data?.pending_decision ?? 0;
@@ -57,7 +62,10 @@ export function QuestApplicantsSection({ quest }: { quest: Quest }) {
 
   const handleApprove = (applicantId: string) => {
     approve.mutate(applicantId, {
-      onSuccess: () => setSelectedApplicantId(null),
+      onSuccess: () => {
+        setSelectedApplicantId(null);
+        setConfirmApproveId(null);
+      },
     });
   };
 
@@ -101,9 +109,12 @@ export function QuestApplicantsSection({ quest }: { quest: Quest }) {
               applicant={applicant}
               approving={approve.isPending && approve.variables === applicant.id}
               rejecting={reject.isPending && reject.variables === applicant.id}
+              confirmingApprove={confirmApproveId === applicant.id}
               disabled={approve.isPending || reject.isPending}
               onInspect={() => setSelectedApplicantId(applicant.id)}
-              onApprove={() => handleApprove(applicant.id)}
+              onRequestApprove={() => setConfirmApproveId(applicant.id)}
+              onCancelApprove={() => setConfirmApproveId(null)}
+              onConfirmApprove={() => handleApprove(applicant.id)}
               onReject={() => handleReject(applicant.id)}
             />
           ))}
@@ -147,25 +158,38 @@ function ApplicantCard({
   applicant,
   approving,
   rejecting,
+  confirmingApprove,
   disabled,
   onInspect,
-  onApprove,
+  onRequestApprove,
+  onCancelApprove,
+  onConfirmApprove,
   onReject,
 }: {
   applicant: QuestApplicant;
   approving: boolean;
   rejecting: boolean;
+  confirmingApprove: boolean;
   disabled: boolean;
   onInspect: () => void;
-  onApprove: () => void;
+  onRequestApprove: () => void;
+  onCancelApprove: () => void;
+  onConfirmApprove: () => void;
   onReject: () => void;
 }) {
   const { adventurer } = applicant;
+  const suspended = isApplicantSuspended(applicant);
   const eligibility = evaluateApplicantEligibility(adventurer);
   const undecided = applicant.status === "applied";
 
   return (
-    <VStack className="gap-2.5 rounded-2xl border border-border bg-muted/50 p-3.5">
+    <VStack
+      className={`gap-2.5 rounded-2xl border p-3.5 ${
+        suspended
+          ? "border-warning/35 bg-warning/5"
+          : "border-border bg-muted/50"
+      }`}
+    >
       <Pressable
         onPress={onInspect}
         className="flex-row items-center gap-3 active:opacity-75"
@@ -189,6 +213,13 @@ function ApplicantCard({
                 size={13}
                 color={colors.success}
               />
+            ) : null}
+            {suspended ? (
+              <Box className="rounded-full bg-destructive/15 px-2 py-0.5">
+                <Text size="2xs" bold className="text-destructive">
+                  Ditangguhkan
+                </Text>
+              </Box>
             ) : null}
           </HStack>
           <Text size="2xs" className="text-muted-foreground">
@@ -223,7 +254,14 @@ function ApplicantCard({
         </Text>
       ) : null}
 
-      {eligibility.reason ? (
+      {suspended ? (
+        <HStack className="items-start gap-1.5">
+          <Ionicons name="warning-outline" size={14} color={colors.warning} />
+          <Text size="2xs" className="flex-1 leading-relaxed text-warning">
+            Akun sedang ditangguhkan sementara oleh moderator.
+          </Text>
+        </HStack>
+      ) : eligibility.reason ? (
         <HStack className="items-start gap-1.5">
           <Ionicons name="warning-outline" size={14} color={colors.warning} />
           <Text size="2xs" className="flex-1 leading-relaxed text-warning">
@@ -233,37 +271,78 @@ function ApplicantCard({
       ) : null}
 
       {undecided ? (
-        <HStack className="gap-2">
-          <Box className="flex-1">
-            <Button
-              text={rejecting ? undefined : "Tolak"}
-              variant="outline"
-              disabled={disabled}
-              onPress={onReject}
-              accessibilityRole="button"
-              accessibilityLabel={`Tolak ${adventurer.username}`}
-              icon={
-                rejecting ? (
-                  <ActivityIndicator color={colors.primary} />
-                ) : undefined
-              }
-            />
-          </Box>
-          <Box className="flex-1">
-            <Button
-              text={approving ? undefined : "Terima"}
-              disabled={disabled || !eligibility.eligible}
-              onPress={onApprove}
-              accessibilityRole="button"
-              accessibilityLabel={`Terima ${adventurer.username}`}
-              icon={
-                approving ? (
-                  <ActivityIndicator color={colors.background} />
-                ) : undefined
-              }
-            />
-          </Box>
-        </HStack>
+        confirmingApprove ? (
+          <VStack className="gap-2.5 rounded-xl border border-primary/30 bg-accent p-3">
+            <Text size="xs" bold className="text-foreground">
+              Konfirmasi Terima Pelamar
+            </Text>
+            <Text size="xs" className="leading-snug text-muted-foreground">
+              Terima{" "}
+              <Text size="xs" bold className="text-foreground">
+                @{adventurer.username}
+              </Text>{" "}
+              (Trust Score{" "}
+              <Text size="xs" bold className="text-primary">
+                {Math.round(Number(adventurer.trust_score))}
+              </Text>
+              ) untuk mengerjakan quest ini? Pelamar lain akan ditutup otomatis.
+            </Text>
+            <HStack className="gap-2">
+              <Box className="flex-1">
+                <Button
+                  text="Batal"
+                  variant="outline"
+                  disabled={disabled}
+                  onPress={onCancelApprove}
+                />
+              </Box>
+              <Box className="flex-1">
+                <Button
+                  text={approving ? undefined : "Ya, Terima"}
+                  disabled={disabled}
+                  onPress={onConfirmApprove}
+                  icon={
+                    approving ? (
+                      <ActivityIndicator color={colors.background} />
+                    ) : undefined
+                  }
+                />
+              </Box>
+            </HStack>
+          </VStack>
+        ) : (
+          <HStack className="gap-2">
+            <Box className="flex-1">
+              <Button
+                text={rejecting ? undefined : "Tolak"}
+                variant="outline"
+                disabled={disabled}
+                onPress={onReject}
+                accessibilityRole="button"
+                accessibilityLabel={`Tolak ${adventurer.username}`}
+                icon={
+                  rejecting ? (
+                    <ActivityIndicator color={colors.primary} />
+                  ) : undefined
+                }
+              />
+            </Box>
+            <Box className="flex-1">
+              <Button
+                text={approving ? undefined : "Terima"}
+                disabled={disabled || suspended || !eligibility.eligible}
+                onPress={onRequestApprove}
+                accessibilityRole="button"
+                accessibilityLabel={`Terima ${adventurer.username}`}
+                icon={
+                  approving ? (
+                    <ActivityIndicator color={colors.background} />
+                  ) : undefined
+                }
+              />
+            </Box>
+          </HStack>
+        )
       ) : null}
     </VStack>
   );

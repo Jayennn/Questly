@@ -13,7 +13,7 @@ from django.db import transaction
 from apps.quests.enums import ApplicationStatus
 from apps.quests.models import Quest, QuestApplication
 from apps.quests.serializers import QuestCreateSerializer
-from apps.users.enums import VerificationStatus
+from apps.users.enums import AccountStatus, VerificationStatus
 from apps.users.models import User
 from apps.wallet.services import escrow
 from config.errors import ErrorCode, ServiceError
@@ -53,5 +53,7 @@ def publish_quest(user: User, data: Mapping[str, Any]) -> Quest:
 
 def pending_application_count(quest: Quest) -> int:
     return QuestApplication.objects.filter(
-        quest=quest, status=ApplicationStatus.APPLIED
+        quest=quest,
+        status=ApplicationStatus.APPLIED,
+        adventurer__account_status=AccountStatus.ACTIVE,
     ).count()

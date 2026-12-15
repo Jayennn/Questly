@@ -12,6 +12,7 @@ from rest_framework.response import Response
 from apps.quests import selectors, services
 from apps.quests.enums import QuestStatus
 from apps.quests.serializers import application_payload
+from apps.users.permissions import IsAdmin
 from config.errors import ErrorCode, ServiceError
 from config.responses import (
     errorResponse,
@@ -198,8 +199,19 @@ def withdraw(request: Request, quest_id: uuid.UUID) -> Response:
             status_code=status.HTTP_409_CONFLICT,
         )
 
+    gamification_payload = (
+        {
+            "trust_score": str(state.trust.score),
+            "completion_rate": str(state.trust.completion_rate),
+            "level": state.level,
+            "xp": state.experience,
+        }
+        if state is not None
+        else None
+    )
+
     return successResponse(
-        message="Assignment cancelled",
+        message="Application cancelled" if state is None else "Assignment cancelled",
         data={
             "quest": {
                 "id": str(result.quest.id),
@@ -211,11 +223,89 @@ def withdraw(request: Request, quest_id: uuid.UUID) -> Response:
                 "status": application.status,
                 "decided_at": isoformat(application.decided_at),
             },
-            "gamification": {
-                "trust_score": str(state.trust.score),
-                "completion_rate": str(state.trust.completion_rate),
-                "level": state.level,
-                "xp": state.experience,
+            "gamification": gamification_payload,
+        },
+    )
+
+
+@api_view(["POST"])
+@permission_classes([IsAuthenticated])
+def reassign(request: Request, quest_id: uuid.UUID) -> Response:
+    """Undo an accidental acceptance within the 15-minute grace period (max 1x)."""
+    try:
+        result = services.reassign_applicant(request.user, quest_id)
+    except ServiceError as exc:
+        return serviceErrorResponse(exc)
+
+    return successResponse(
+        message="Applicant unassigned; quest reopened for selection",
+        data={
+            "quest": {
+                "id": str(result.quest.id),
+                "status": result.quest.status,
+                "reassign_count": result.quest.reassign_count,
             },
+            "application": {
+                "id": str(result.application.id),
+                "status": result.application.status,
+                "decided_at": isoformat(result.application.decided_at),
+            },
+            "restored_applications": result.decided_count,
+        },
+    )
+
+
+@api_view(["POST"])
+@permission_classes([IsAuthenticated])
+def release_suspended_assignee(request: Request, quest_id: uuid.UUID) -> Response:
+    """Release a suspended Adventurer and reopen the quest to `open` (Quest Giver)."""
+    try:
+        result = services.release_suspended_assignee(
+            request.user, quest_id, as_admin=False
+        )
+    except ServiceError as exc:
+        return serviceErrorResponse(exc)
+
+    return successResponse(
+        message="Suspended assignee released; quest reopened",
+        data={
+            "quest": {
+                "id": str(result.quest.id),
+                "status": result.quest.status,
+            },
+            "application": {
+                "id": str(result.application.id),
+                "status": result.application.status,
+                "decided_at": isoformat(result.application.decided_at),
+            },
+            "resolved_reports": result.decided_count,
+        },
+    )
+
+
+@api_view(["POST"])
+@permission_classes([IsAuthenticated, IsAdmin])
+def admin_release_suspended_assignee(request: Request, quest_id: uuid.UUID) -> Response:
+    """Admin quick action: release a suspended Adventurer and reopen the quest."""
+    try:
+        result = services.release_suspended_assignee(
+            request.user, quest_id, as_admin=True
+        )
+    except ServiceError as exc:
+        return serviceErrorResponse(exc)
+
+    return successResponse(
+        message="Suspended assignee released by administrator; quest reopened",
+        data={
+            "quest": {
+                "id": str(result.quest.id),
+                "status": result.quest.status,
+            },
+            "application": {
+                "id": str(result.application.id),
+                "status": result.application.status,
+                "decided_at": isoformat(result.application.decided_at),
+            },
+            "resolved_reports": result.decided_count,
         },
     )
