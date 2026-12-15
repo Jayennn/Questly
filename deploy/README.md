@@ -72,7 +72,7 @@ the two systems.
 | `api` | gunicorn on `$PORT` | — |
 | `sweep` | `manage.py sweep` | `*/5 * * * *` |
 | `reconcile` | `manage.py reconcile_top_ups`, then `reconcile_withdrawals` | `*/30 * * * *` |
-| `maintenance` | `manage.py purge_orphan_objects`, then `purge_expired_documents` | `17 3 * * *` |
+| `maintenance` | `manage.py purge_orphan_objects`, then `purge_expired_documents`, then `purge_unverified_users` | `17 3 * * *` |
 
 All four build `backend/Dockerfile`, run in the Singapore region, and read the
 same `DATABASE_URL` from the Postgres service. The API's `preDeploy` command is
@@ -140,13 +140,19 @@ any of the three schedules (timers, cron file, IaC file) drifts from them.
   is plain HTTP and requires a 2xx; without `SECURE_REDIRECT_EXEMPT` it would get
   a `301` and the deploy would fail before any traffic arrived.
 
-Email is the one production item this deployment cannot finish, and the reason is
-narrower than it looks: nothing in `apps/` sends mail today, so the console
-backend only means that `manage.py check --deploy` reports `mail.E001` and
-`DJANGO_EMAIL_BACKEND` has no transport to point at — Django 6 keeps the
-transport in `MAILERS["default"]["OPTIONS"]`, and the settings module exposes
-neither that block nor an `EMAIL_HOST`. Wiring it is part of building the first
-feature that sends a message, not part of this deployment.
+Email is wired through Gmail SMTP (`smtp.gmail.com:587`, STARTTLS, username =
+the Gmail address, password = a Google app password). Django 6.1 keeps the
+transport in `MAILERS["default"]["OPTIONS"]`, which `config/settings.py` builds
+from `EMAIL_HOST`, `EMAIL_PORT`, `EMAIL_USE_TLS`, `EMAIL_HOST_USER` and
+`EMAIL_HOST_PASSWORD`. Setting `EMAIL_HOST_USER` selects the SMTP backend; when
+it is unset the console backend is used, which is right locally and fails
+`manage.py check --deploy` with `mail.E001`. The scheduled services keep the
+console backend because they do not set `EMAIL_HOST_USER`.
+
+`DEFAULT_FROM_EMAIL` falls back to `EMAIL_HOST_USER` when unset. Gmail requires
+the From address to be the authenticated account or a verified alias, so set
+`DEFAULT_FROM_EMAIL` to `Questly <you@gmail.com>` (or an alias) and store the
+app password as a Railway variable, never in git.
 
 ## The API process
 
@@ -223,7 +229,7 @@ traceback and a bare word goes over the wire.
 |---|---|---|
 | `questly-sweep` | 5 min | `manage.py sweep` — assignment timeout, quest expiry, auto-release, sanction expiry, in that order |
 | `questly-reconcile` | 30 min | `manage.py reconcile_top_ups`, then `reconcile_withdrawals` |
-| `questly-maintenance` | daily 03:17 | `manage.py purge_orphan_objects`, then `purge_expired_documents` |
+| `questly-maintenance` | daily 03:17 | `manage.py purge_orphan_objects`, then `purge_expired_documents`, then `purge_unverified_users` |
 
 The split is not cosmetic. The sweep is internal and idempotent: every step is a
 no-op when nothing is due, so running it more often than necessary costs a few
@@ -264,8 +270,10 @@ manage.py sweep --dry-run          # all four, counts only
   reconciliation unit rather than the sweep.
 - The nightly gamification reconciliation the contract describes. `recalculate`
   is the function it would call; nothing schedules it, and it is not written.
-- `manage.py purge_orphan_objects` / `purge_expired_documents` — scheduled, but in
-  the maintenance unit rather than the sweep: they touch object storage.
+- `manage.py purge_orphan_objects` / `purge_expired_documents` /
+  `purge_unverified_users` — scheduled, but in the maintenance unit rather than
+  the sweep: the first two touch object storage, the third reclaims unverified
+  signups older than 24 hours.
 
 ## Production environment
 
@@ -286,7 +294,12 @@ the test suite is unaffected. A deployment sets them, and `manage.py check
 | `DJANGO_SECURE_HSTS_INCLUDE_SUBDOMAINS` | `true` | Only once every subdomain is HTTPS |
 | `DJANGO_SECURE_HSTS_PRELOAD` | `true` | Only once you intend to submit to the preload list |
 | `DJANGO_CONN_MAX_AGE` | `60` (or the pooler's idle timeout) | Reuse connections between requests |
-| `DJANGO_EMAIL_BACKEND` | `django.core.mail.backends.smtp.EmailBackend` | The default console backend delivers nothing; `check --deploy` reports it as `mail.E001` |
+| `EMAIL_HOST` | `smtp.gmail.com` | Gmail SMTP endpoint (defaults to `smtp.gmail.com`) |
+| `EMAIL_PORT` | `587` | STARTTLS port (465/SSL and 25/STARTTLS also work) |
+| `EMAIL_USE_TLS` | `true` | STARTTLS on port 587 |
+| `EMAIL_HOST_USER` | your Gmail address | Selects Gmail SMTP; leave unset to fall back to the console backend (`mail.E001` in a deployment) |
+| `EMAIL_HOST_PASSWORD` | a Google app password | SMTP password; kept as `preserve()` in `.railway/railway.ts` and never committed |
+| `DEFAULT_FROM_EMAIL` | `Questly <you@gmail.com>` | Sender header; falls back to `EMAIL_HOST_USER` when unset |
 | `CORS_ALLOWED_ORIGINS` | the console's origin(s) | Defaults are `localhost:8081` for the dev server |
 | `DATABASE_URL` | `postgresql://…` | One URL instead of `POSTGRES_*`, which is what a managed platform hands over. It wins when both are set; `sslmode` in its query string is passed to psycopg |
 | `RAILWAY_PUBLIC_DOMAIN` | set by Railway | Appended to `ALLOWED_HOSTS`, because the generated `*.up.railway.app` host does not exist when the deployment is configured |
@@ -310,7 +323,9 @@ DJANGO_BEHIND_TLS_PROXY=true DJANGO_SECURE_SSL_REDIRECT=true \
 DJANGO_SECURE_COOKIES=true DJANGO_SECURE_HSTS_SECONDS=31536000 \
 DJANGO_SECURE_HSTS_INCLUDE_SUBDOMAINS=true DJANGO_SECURE_HSTS_PRELOAD=true \
 DJANGO_CONN_MAX_AGE=60 \
-DJANGO_EMAIL_BACKEND=django.core.mail.backends.smtp.EmailBackend \
+EMAIL_HOST=smtp.gmail.com EMAIL_PORT=587 EMAIL_USE_TLS=true \
+EMAIL_HOST_USER=ci@example.com EMAIL_HOST_PASSWORD=ci-placeholder \
+DEFAULT_FROM_EMAIL="Questly <ci@example.com>" \
 uv run python manage.py check --deploy
 ```
 

@@ -1,8 +1,13 @@
+import { SubmitError } from "@/components/feedback";
+import {
+  AppHeader,
+  Screen,
+  SurfaceCard,
+} from "@/components/layout";
 import { LocationPickerMap } from "@/components/map/location-picker-map";
 import { Box } from "@/components/ui/box";
 import { Button } from "@/components/ui/button";
 import { HStack } from "@/components/ui/hstack";
-import { Heading } from "@/components/ui/heading";
 import { Input } from "@/components/ui/input";
 import { Pressable } from "@/components/ui/pressable";
 import { Text } from "@/components/ui/text";
@@ -17,13 +22,7 @@ import type { QuestCategory } from "@/lib/types";
 import { Ionicons } from "@expo/vector-icons";
 import { router } from "expo-router";
 import { useMemo, useState } from "react";
-import {
-  ActivityIndicator,
-  KeyboardAvoidingView,
-  Platform,
-  ScrollView,
-} from "react-native";
-import { SafeAreaView } from "react-native-safe-area-context";
+import { ActivityIndicator } from "react-native";
 
 /**
  * Publish a quest, with the location chosen on a map.
@@ -146,85 +145,79 @@ export default function PublishScreen() {
   };
 
   return (
-    <SafeAreaView className="flex-1 bg-background" edges={["top", "bottom"]}>
-      <KeyboardAvoidingView
-        className="flex-1"
-        behavior={Platform.OS === "ios" ? "padding" : "height"}
-      >
-        <HStack className="items-center gap-2.5 px-5 py-3">
-          <Pressable
-            className="h-8 w-8 items-center justify-center"
-            onPress={() => (router.canGoBack() ? router.back() : router.replace("/explore"))}
-            hitSlop={8}
-            accessibilityRole="button"
-            accessibilityLabel="Close"
-          >
-            <Ionicons name="close" size={22} color={colors.textPrimary} />
-          </Pressable>
-          <Heading size="md" className="text-foreground">
-            Publish a quest
-          </Heading>
-        </HStack>
+    <Screen
+      edges={["top", "bottom"]}
+      keyboardAvoiding
+      header={
+        <AppHeader
+          align="left"
+          title="Publish a quest"
+          onBack={() =>
+            router.canGoBack() ? router.back() : router.replace("/explore")
+          }
+          backIcon="close"
+          backLabel="Close"
+        />
+      }
+      scrollViewProps={{ keyboardDismissMode: "on-drag" }}
+    >
+          <SurfaceCard>
+            <Input
+              label="Title"
+              value={title}
+              onChangeText={setTitle}
+              placeholder="What do you need done?"
+              maxLength={MAX_TITLE}
+              error={problems.title ?? fieldError("title")}
+            />
 
-        <ScrollView
-          contentContainerClassName="gap-4 px-5 pb-8"
-          keyboardShouldPersistTaps="handled"
-          keyboardDismissMode="on-drag"
-          showsVerticalScrollIndicator={false}
-        >
-          <Input
-            label="Title"
-            value={title}
-            onChangeText={setTitle}
-            placeholder="What do you need done?"
-            maxLength={MAX_TITLE}
-            error={problems.title ?? fieldError("title")}
-          />
+            <Input
+              label="Description"
+              value={description}
+              onChangeText={setDescription}
+              placeholder="Details an Adventurer needs: what, where, and any constraints."
+              multiline
+              maxLength={MAX_DESCRIPTION}
+              error={problems.description ?? fieldError("description")}
+              // The description is a text area, not a one-line pill: the adapter's
+              // pill container is overridden for this single field.
+              inputContainerStyle={{ height: 96, borderRadius: 16 }}
+              style={{ textAlignVertical: "top" }}
+            />
 
-          <Input
-            label="Description"
-            value={description}
-            onChangeText={setDescription}
-            placeholder="Details an Adventurer needs: what, where, and any constraints."
-            multiline
-            maxLength={MAX_DESCRIPTION}
-            error={problems.description ?? fieldError("description")}
-            // The description is a text area, not a one-line pill: the adapter's
-            // pill container is overridden for this single field.
-            inputContainerStyle={{ height: 96, borderRadius: 12 }}
-            style={{ textAlignVertical: "top" }}
-          />
-
-          <VStack className="gap-1.5">
-            <Text className="text-sm font-semibold text-foreground">Category</Text>
-            <HStack className="flex-wrap gap-2">
-              {CATEGORIES.map((code) => (
-                <Pressable
-                  key={code}
-                  onPress={() => setCategory(code)}
-                  className={`rounded-full border px-3 py-2 ${
-                    category === code
-                      ? "border-primary bg-primary"
-                      : "border-border bg-secondary"
-                  }`}
-                >
-                  <Text
-                    size="xs"
-                    bold
-                    className={
+            <VStack className="gap-2">
+              <Text className="text-sm font-semibold text-foreground">Category</Text>
+              <HStack className="flex-wrap gap-2">
+                {CATEGORIES.map((code) => (
+                  <Pressable
+                    key={code}
+                    onPress={() => setCategory(code)}
+                    className={`rounded-full border px-3 py-2 ${
                       category === code
-                        ? "text-primary-foreground"
-                        : "text-tertiary-foreground"
-                    }
+                        ? "border-primary bg-primary"
+                        : "border-border bg-secondary"
+                    }`}
+                    accessibilityRole="button"
+                    accessibilityState={{ selected: category === code }}
                   >
-                    {CATEGORY_LABELS[code]}
-                  </Text>
-                </Pressable>
-              ))}
-            </HStack>
-          </VStack>
+                    <Text
+                      size="xs"
+                      bold
+                      className={
+                        category === code
+                          ? "text-primary-foreground"
+                          : "text-tertiary-foreground"
+                      }
+                    >
+                      {CATEGORY_LABELS[code]}
+                    </Text>
+                  </Pressable>
+                ))}
+              </HStack>
+            </VStack>
+          </SurfaceCard>
 
-          <VStack className="gap-1.5">
+          <SurfaceCard>
             <Text className="text-sm font-semibold text-foreground">Quest location</Text>
             <LocationPickerMap
               value={point}
@@ -240,76 +233,79 @@ export default function PublishScreen() {
                 {locationError}
               </Text>
             ) : null}
-          </VStack>
+          </SurfaceCard>
 
-          <HStack className="gap-3">
-            <Box className="flex-1">
-              <Input
-                label="Payout (IDR)"
-                value={payment}
-                onChangeText={(text) => setPayment(text.replace(/\D/g, "").slice(0, 7))}
-                placeholder="50000"
-                keyboardType="numeric"
-                error={problems.payment ?? fieldError("payment_amount")}
-              />
-            </Box>
+          <SurfaceCard>
+            <HStack className="gap-3">
+              <Box className="flex-1">
+                <Input
+                  label="Payout (IDR)"
+                  value={payment}
+                  onChangeText={(text) => setPayment(text.replace(/\D/g, "").slice(0, 7))}
+                  placeholder="50000"
+                  keyboardType="numeric"
+                  error={problems.payment ?? fieldError("payment_amount")}
+                />
+              </Box>
 
-            <Box className="flex-1">
-              <Input
-                label="Minimum level"
-                value={minimumLevel}
-                onChangeText={(text) =>
-                  setMinimumLevel(text.replace(/\D/g, "").slice(0, 2))
-                }
-                placeholder="1"
-                keyboardType="numeric"
-                error={problems.minimumLevel ?? fieldError("minimum_level")}
-              />
-            </Box>
-          </HStack>
+              <Box className="flex-1">
+                <Input
+                  label="Minimum level"
+                  value={minimumLevel}
+                  onChangeText={(text) =>
+                    setMinimumLevel(text.replace(/\D/g, "").slice(0, 2))
+                  }
+                  placeholder="1"
+                  keyboardType="numeric"
+                  error={problems.minimumLevel ?? fieldError("minimum_level")}
+                />
+              </Box>
+            </HStack>
 
-          <HStack className="gap-3">
-            <Box className="flex-1">
-              <Input
-                label="Starts in (hours)"
-                value={startInHours}
-                onChangeText={(text) =>
-                  setStartInHours(text.replace(/\D/g, "").slice(0, 3))
-                }
-                keyboardType="numeric"
-                error={problems.startInHours ?? fieldError("start_by")}
-              />
-            </Box>
+            <HStack className="gap-3">
+              <Box className="flex-1">
+                <Input
+                  label="Starts in (hours)"
+                  value={startInHours}
+                  onChangeText={(text) =>
+                    setStartInHours(text.replace(/\D/g, "").slice(0, 3))
+                  }
+                  keyboardType="numeric"
+                  error={problems.startInHours ?? fieldError("start_by")}
+                />
+              </Box>
 
-            <Box className="flex-1">
-              <Input
-                label="Runs for (hours)"
-                value={windowHours}
-                onChangeText={(text) =>
-                  setWindowHours(text.replace(/\D/g, "").slice(0, 3))
-                }
-                keyboardType="numeric"
-                error={problems.windowHours ?? fieldError("expires_at")}
-              />
-            </Box>
-          </HStack>
+              <Box className="flex-1">
+                <Input
+                  label="Runs for (hours)"
+                  value={windowHours}
+                  onChangeText={(text) =>
+                    setWindowHours(text.replace(/\D/g, "").slice(0, 3))
+                  }
+                  keyboardType="numeric"
+                  error={problems.windowHours ?? fieldError("expires_at")}
+                />
+              </Box>
+            </HStack>
+          </SurfaceCard>
 
-          {publish.error ? (
-            <Text size="xs" className="leading-snug text-destructive">
-              {describeError(publish.error)}
+          <SurfaceCard variant="accent" className="flex-row items-start gap-3">
+            <Ionicons name="shield-checkmark-outline" size={20} color={colors.primary} />
+            <Text size="xs" className="flex-1 leading-relaxed text-accent-foreground">
+              Publishing holds{" "}
+              {paymentAmount > 0 ? formatRupiah(paymentAmount) : "the payout"} from
+              your available balance in escrow until the quest is paid out or
+              expires.
             </Text>
-          ) : null}
+          </SurfaceCard>
+
+          {publish.error ? <SubmitError message={describeError(publish.error)} /> : null}
 
           {!valid ? (
             <Text size="xs" className="text-center leading-snug text-tertiary-foreground">
               Complete the highlighted fields before publishing.
             </Text>
           ) : null}
-
-          <Text size="xs" className="leading-snug text-tertiary-foreground">
-            Publishing holds {paymentAmount > 0 ? formatRupiah(paymentAmount) : "the payout"} from
-            your available balance until the quest is paid out or expires.
-          </Text>
 
           {/* The adapter's primary variant has no disabled paint of its own, so
               the invalid state drops to the muted variant instead. */}
@@ -325,8 +321,6 @@ export default function PublishScreen() {
             disabled={!valid || publish.isPending}
             accessibilityRole="button"
           />
-        </ScrollView>
-      </KeyboardAvoidingView>
-    </SafeAreaView>
+    </Screen>
   );
 }

@@ -1,0 +1,41 @@
+info:
+  name: Resend OTP
+  type: http
+  seq: 7
+
+http:
+  method: POST
+  url: "{{baseUrl}}/api/v1/auth/resend-otp/"
+  body:
+    type: json
+    data: |-
+      {
+        "email": "nobody-{{$timestamp}}@example.com"
+      }
+
+runtime:
+  scripts:
+    - type: tests
+      code: |-
+        test("returns 200 for an unknown address", function () {
+          expect(res.getStatus()).to.equal(200);
+        });
+        test("the response is generic", function () {
+          expect(res.getBody().success).to.equal(true);
+          expect(res.getBody().data).to.equal(null);
+        });
+
+settings:
+  encodeUrl: true
+  timeout: 0
+  followRedirects: true
+  maxRedirects: 5
+  forwardAuthorizationHeader: false
+
+docs: |-
+  Request a fresh six-digit code (`POST /api/v1/auth/resend-otp/`). Public.
+
+  The response is deliberately the same for unknown and already-verified
+  addresses, so the endpoint cannot be used to enumerate accounts. A known,
+  unverified address answers 200 and emails a new code unless the 60-second
+  cooldown is still running, in which case it answers 429 `OTP_COOLDOWN`.

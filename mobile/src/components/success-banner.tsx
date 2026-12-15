@@ -1,10 +1,18 @@
 import { Ionicons } from "@expo/vector-icons";
 import { useEffect, useRef } from "react";
 
+import Animated from "react-native-reanimated";
+
+import {
+  enterFade,
+  exitFade,
+  layoutTransition,
+} from "@/components/motion/animations";
 import { HStack } from "@/components/ui/hstack";
 import { Pressable } from "@/components/ui/pressable";
 import { Text } from "@/components/ui/text";
 import { colors } from "@/constants/theme";
+import { useMotionConfig } from "@/lib/motion";
 
 /**
  * The "it saved" line, for every screen that writes something.
@@ -24,6 +32,7 @@ export function SuccessBanner({
   onDismiss: () => void;
   timeoutMs?: number;
 }) {
+  const { reduced } = useMotionConfig();
   // The latest handler in a ref, so an inline `onDismiss` does not restart the
   // timer on every render of the screen behind it — a query refetch every
   // second would otherwise keep a three-second banner on screen forever.
@@ -39,22 +48,28 @@ export function SuccessBanner({
   }, [timeoutMs]);
 
   return (
-    <HStack
-      className="mt-2 items-center gap-2 rounded-lg bg-success/15 px-3 py-2.5"
-      accessibilityRole="alert"
+    <Animated.View
+      layout={layoutTransition(reduced)}
+      entering={enterFade(reduced)}
+      exiting={exitFade(reduced)}
     >
-      <Ionicons name="checkmark-circle" size={16} color={colors.success} />
-      <Text size="xs" className="flex-1 font-medium text-success">
-        {message}
-      </Text>
-      <Pressable
-        onPress={onDismiss}
-        hitSlop={8}
-        accessibilityRole="button"
-        accessibilityLabel="Dismiss message"
+      <HStack
+        className="mt-2 items-center gap-2 rounded-2xl border border-success/25 bg-success/15 px-4 py-3"
+        accessibilityRole="alert"
       >
-        <Ionicons name="close" size={14} color={colors.success} />
-      </Pressable>
-    </HStack>
+        <Ionicons name="checkmark-circle" size={18} color={colors.success} />
+        <Text size="sm" className="flex-1 font-medium leading-snug text-success">
+          {message}
+        </Text>
+        <Pressable
+          onPress={onDismiss}
+          hitSlop={8}
+          accessibilityRole="button"
+          accessibilityLabel="Dismiss message"
+        >
+          <Ionicons name="close" size={14} color={colors.success} />
+        </Pressable>
+      </HStack>
+    </Animated.View>
   );
 }

@@ -1,15 +1,25 @@
+import {
+  SectionHeader,
+  Screen,
+  StatusBlock,
+  SurfaceCard,
+  TabHeader,
+} from "@/components/layout";
+import {
+  enterFade,
+  exitFade,
+  layoutTransition,
+} from "@/components/motion/animations";
 import { NotificationBell } from "@/components/notification-bell";
 import { QuestCard } from "@/components/quest-card";
 import { RunningMissionCard } from "@/components/running-mission-card";
 import { WalletBalance } from "@/components/wallet-balance";
 import { Box } from "@/components/ui/box";
-import { HStack } from "@/components/ui/hstack";
-import { Heading } from "@/components/ui/heading";
-import { Pressable } from "@/components/ui/pressable";
+import { StyledImage } from "@/components/ui/interop";
+import { RollingNumber } from "@/components/ui/rolling-number";
 import { Text } from "@/components/ui/text";
 import { VStack } from "@/components/ui/vstack";
 import { colors } from "@/constants/theme";
-import { describeError } from "@/lib/api";
 import { isRunningQuest } from "@/lib/completion";
 import {
   CATEGORY_LABELS,
@@ -20,12 +30,12 @@ import {
   formatSchedule,
 } from "@/lib/format";
 import { currentPosition } from "@/lib/location";
+import { useMotionConfig } from "@/lib/motion";
 import { useGuild, useMe, useQuestHistory, useWallet } from "@/lib/queries";
-import { Ionicons } from "@expo/vector-icons";
 import { router } from "expo-router";
 import { useEffect, useState } from "react";
-import { ActivityIndicator, ScrollView } from "react-native";
-import { SafeAreaView } from "react-native-safe-area-context";
+import { ActivityIndicator } from "react-native";
+import Animated from "react-native-reanimated";
 
 /**
  * Home: who you are, what you are running, and what is nearby.
@@ -39,6 +49,7 @@ export default function HomeScreen() {
   const me = useMe();
   const working = useQuestHistory("assigned");
   const wallet = useWallet();
+  const { reduced } = useMotionConfig();
   const { data: user } = me;
   const { data: walletData } = wallet;
 
@@ -84,66 +95,76 @@ export default function HomeScreen() {
   const nearby = guild.data?.results ?? [];
 
   return (
-    <SafeAreaView className="flex-1 bg-background" edges={["top"]}>
-      <ScrollView
-        className="flex-1 bg-background"
-        contentContainerClassName="gap-5 px-5 pt-2 pb-8"
-        showsVerticalScrollIndicator={false}
-      >
-        <HStack className="items-center justify-between py-1">
-          <HStack space="md" className="flex-1 items-center">
-            <Box className="h-13 w-13">
+    <Screen edges={["top"]}>
+      <TabHeader
+        inset={false}
+        leading={
+          <Box className="h-13 w-13">
+            {/*
+              The photo when there is one, the initial otherwise — the same
+              rule the Profile tab follows. The initial alone would mean an
+              account that uploaded a picture still looks anonymous on the
+              screen it opens into.
+            */}
+            {user?.photo_url ? (
+              <StyledImage
+                source={{ uri: user.photo_url }}
+                className="h-13 w-13 rounded-full border-2 border-primary bg-secondary"
+                contentFit="cover"
+                transition={150}
+                accessibilityLabel="Your profile photo"
+              />
+            ) : (
               <Box className="h-13 w-13 items-center justify-center rounded-full border-2 border-primary bg-primary">
                 <Text className="text-xl font-bold text-primary-foreground">
                   {(user?.username ?? "?").slice(0, 1).toUpperCase()}
                 </Text>
               </Box>
-              {user ? (
-                <Box className="absolute -right-0.5 -bottom-1 items-center justify-center rounded-full border border-primary-variant bg-primary px-1.5 py-px">
-                  <Text className="text-[9px] font-bold text-primary-foreground">
-                    Lv.{user.level}
-                  </Text>
-                </Box>
-              ) : null}
-            </Box>
+            )}
+            {user ? (
+              <Box className="absolute -right-0.5 -bottom-1 items-center justify-center rounded-full border border-primary-variant bg-primary px-1.5 py-px">
+                <RollingNumber
+                  value={user.level}
+                  format={(level) => `Lv.${level}`}
+                  size="2xs"
+                  bold
+                  className="text-[9px] text-primary-foreground"
+                  accessibilityLabel={`Level ${user.level}`}
+                />
+              </Box>
+            ) : null}
+          </Box>
+        }
+        title={
+          user?.username ??
+          (me.isPending ? "Loading…" : "Account unavailable")
+        }
+        subtitle={
+          user ? VERIFICATION_LABELS[user.verification_status] : undefined
+        }
+        right={<NotificationBell />}
+      />
 
-            <VStack space="xs" className="flex-1">
-              <Text size="sm" bold className="text-foreground" numberOfLines={1}>
-                {user?.username ?? (me.isPending ? "Loading…" : "Account unavailable")}
-              </Text>
-              {user ? (
-                <Text size="2xs" bold className="text-primary">
-                  {VERIFICATION_LABELS[user.verification_status]}
-                </Text>
-              ) : null}
-            </VStack>
-          </HStack>
-
-          <NotificationBell />
-        </HStack>
-
-        {me.error || wallet.error || working.error ? (
-          <HStack className="items-center gap-2 rounded-2xl bg-destructive/10 p-3">
-            <Ionicons name="cloud-offline-outline" size={18} color={colors.error} />
-            <Text size="xs" className="flex-1 leading-snug text-destructive">
-              Some of this screen could not load:{" "}
-              {describeError(me.error ?? wallet.error ?? working.error)}
-            </Text>
-            <Pressable
-              onPress={() => {
-                void me.refetch();
-                void wallet.refetch();
-                void working.refetch();
-              }}
-              hitSlop={6}
-              accessibilityRole="button"
-            >
-              <Text size="xs" bold className="text-destructive">
-                Retry
-              </Text>
-            </Pressable>
-          </HStack>
-        ) : null}
+      {me.error || wallet.error || working.error ? (
+        <Animated.View
+          layout={layoutTransition(reduced)}
+          entering={enterFade(reduced)}
+          exiting={exitFade(reduced)}
+        >
+          <StatusBlock
+            variant="error"
+            inline
+            title="Some of this screen could not load"
+            error={me.error ?? wallet.error ?? working.error}
+            retryLabel="Retry"
+            onRetry={() => {
+              void me.refetch();
+              void wallet.refetch();
+              void working.refetch();
+            }}
+          />
+        </Animated.View>
+      ) : null}
 
         <WalletBalance
           balance={
@@ -153,21 +174,19 @@ export default function HomeScreen() {
                 ? "Loading…"
                 : "—"
           }
+          balanceValue={
+            walletData ? Number(walletData.available_balance) : null
+          }
           onTopUp={() => router.push("/top-up")}
           onWithdraw={() => router.push("/withdraw")}
         />
 
-        <VStack space="md">
-          <HStack className="items-center justify-between">
-            <Heading size="md" className="text-foreground">
-              Running Mission
-            </Heading>
-            <Pressable onPress={() => router.push("/history")}>
-              <Text size="sm" bold className="text-primary">
-                History
-              </Text>
-            </Pressable>
-          </HStack>
+        <VStack className="gap-3">
+          <SectionHeader
+            title="Running Mission"
+            actionLabel="History"
+            onAction={() => router.push("/history")}
+          />
 
           {running ? (
             <RunningMissionCard
@@ -188,24 +207,28 @@ export default function HomeScreen() {
           )}
         </VStack>
 
-        <VStack space="md">
-          <HStack className="items-center justify-between">
-            <Heading size="md" className="text-foreground">
-              Quest Nearby
-            </Heading>
-            <Pressable onPress={() => router.push("/explore")}>
-              <Text size="sm" bold className="text-primary">
-                See all
-              </Text>
-            </Pressable>
-          </HStack>
+        <VStack className="gap-3">
+          <SectionHeader
+            title="Quest Nearby"
+            actionLabel="See all"
+            onAction={() => router.push("/explore")}
+          />
 
           {guild.isPending ? (
-            <ActivityIndicator color={colors.primary} className="my-3" />
+            <EmptyCard>
+              <ActivityIndicator color={colors.primary} />
+            </EmptyCard>
           ) : null}
 
           {guild.error ? (
-            <EmptyCard text={describeError(guild.error)} />
+            <StatusBlock
+              variant="error"
+              inline
+              title="Could not load nearby quests"
+              error={guild.error}
+              retryLabel="Retry"
+              onRetry={() => void guild.refetch()}
+            />
           ) : null}
 
           {!guild.isPending && !guild.error && nearby.length === 0 ? (
@@ -218,9 +241,10 @@ export default function HomeScreen() {
             />
           ) : null}
 
-          {nearby.map((quest) => (
+          {nearby.map((quest, index) => (
             <QuestCard
               key={quest.id}
+              index={index}
               onPress={() => router.push(`/quest/${quest.id}`)}
               quest={{
                 id: quest.id,
@@ -251,8 +275,7 @@ export default function HomeScreen() {
             />
           ))}
         </VStack>
-      </ScrollView>
-    </SafeAreaView>
+    </Screen>
   );
 }
 
@@ -269,12 +292,12 @@ function EmptyCard({
   children?: React.ReactNode;
 }) {
   return (
-    <Box className="min-h-18 justify-center rounded-2xl border border-border bg-muted/60 p-5">
+    <SurfaceCard variant="muted" className="min-h-18 justify-center">
       {children ?? (
         <Text size="xs" className="text-center text-tertiary-foreground">
           {text}
         </Text>
       )}
-    </Box>
+    </SurfaceCard>
   );
 }

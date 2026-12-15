@@ -1,13 +1,22 @@
 import { Ionicons } from "@expo/vector-icons";
 import { router } from "expo-router";
-import { ActivityIndicator, RefreshControl, ScrollView } from "react-native";
-import { SafeAreaView } from "react-native-safe-area-context";
+import { RefreshControl } from "react-native";
 
+import {
+  Screen,
+  SectionHeader,
+  StatusBlock,
+  SurfaceCard,
+  TabHeader,
+} from "@/components/layout";
+import { useHeroSource } from "@/components/motion/hero-transition";
+import { Stagger } from "@/components/motion/stagger";
 import { Box } from "@/components/ui/box";
-import { StyledImage } from "@/components/ui/interop";
-import { Button } from "@/components/ui/button";
+import { Heading } from "@/components/ui/heading";
 import { HStack } from "@/components/ui/hstack";
+import { StyledImage, StyledLinearGradient } from "@/components/ui/interop";
 import { Pressable } from "@/components/ui/pressable";
+import { RollingNumber } from "@/components/ui/rolling-number";
 import { Text } from "@/components/ui/text";
 import { VStack } from "@/components/ui/vstack";
 import { colors } from "@/constants/theme";
@@ -34,6 +43,7 @@ export default function ProfileScreen() {
   const { signOut } = useSession();
   const me = useMe();
   const standing = useGamification();
+  const { ref: avatarRef, openHero: openAvatarHero } = useHeroSource();
 
   const user = me.data;
   // `0.00` is the API's answer for an account nobody has rated; it is not a
@@ -51,91 +61,154 @@ export default function ProfileScreen() {
   };
 
   return (
-    <SafeAreaView className="flex-1 bg-background" edges={["top"]}>
-      <ScrollView
-        contentContainerClassName="gap-6 px-5 pt-2 pb-8"
-        showsVerticalScrollIndicator={false}
-        refreshControl={
-          <RefreshControl
-            refreshing={isRefreshing}
-            onRefresh={refresh}
-            tintColor={colors.primary}
-          />
-        }
-      >
-        <Text size="2xl" bold className="tracking-tight text-foreground">
-          Profile
-        </Text>
+    <Screen
+      edges={["top"]}
+      refreshControl={
+        <RefreshControl
+          refreshing={isRefreshing}
+          onRefresh={refresh}
+          tintColor={colors.primary}
+        />
+      }
+    >
+      <TabHeader inset={false} title="Profile" />
 
-        {isPending ? <ActivityIndicator color={colors.primary} /> : null}
+      {isPending ? <StatusBlock variant="loading" /> : null}
 
-        {error ? (
-          <VStack space="sm" className="rounded-2xl bg-destructive/10 p-4">
-            <Text size="sm" className="text-destructive">
-              {describeError(error)}
-            </Text>
-            <Button text="Try again" variant="outline" onPress={refresh} />
-          </VStack>
-        ) : null}
+      {error ? (
+        <StatusBlock
+          variant="error"
+          inline
+          title="Your profile could not be loaded"
+          body={describeError(error)}
+          retryLabel="Try again"
+          onRetry={refresh}
+        />
+      ) : null}
 
-        {!isPending && !error && !user ? (
-          <VStack space="sm" className="rounded-2xl bg-destructive/10 p-4">
-            <Text size="sm" className="text-destructive">
-              Your profile could not be loaded.
-            </Text>
-            <Button text="Try again" variant="outline" onPress={refresh} />
-          </VStack>
-        ) : null}
+      {!isPending && !error && !user ? (
+        <StatusBlock
+          variant="error"
+          inline
+          title="Your profile could not be loaded"
+          body="Your profile could not be loaded."
+          retryLabel="Try again"
+          onRetry={refresh}
+        />
+      ) : null}
 
         {user ? (
           <>
-            <VStack space="lg" className="items-center">
-              <Box className="h-30 w-30">
-                {user.photo_url ? (
-                  <StyledImage
-                    source={{ uri: user.photo_url }}
-                    className="h-30 w-30 rounded-full border-[3px] border-primary bg-secondary"
-                    contentFit="cover"
-                    transition={150}
-                    accessibilityLabel="Your profile photo"
-                  />
-                ) : (
-                  <Box className="h-30 w-30 items-center justify-center rounded-full border-[3px] border-primary bg-accent">
-                    <Text size="4xl" bold className="text-primary">
-                      {user.username.slice(0, 1).toUpperCase()}
-                    </Text>
+            <Stagger index={0}>
+              <StyledLinearGradient
+                colors={[colors.primaryVariant, colors.primary, colors.primaryDark]}
+                locations={[0, 0.55, 1]}
+                start={{ x: 0, y: 0 }}
+                end={{ x: 1, y: 1 }}
+                className="items-center gap-4 rounded-2xl p-5"
+              >
+                <Pressable
+                  onPress={() =>
+                    openAvatarHero(
+                      {
+                        kind: "avatar",
+                        photoUrl: user.photo_url,
+                        initial: user.username.slice(0, 1).toUpperCase(),
+                      },
+                      () => router.push("/my-profile"),
+                    )
+                  }
+                  accessibilityRole="button"
+                  accessibilityLabel="Edit your profile"
+                  hitSlop={4}
+                >
+                  <Box
+                    ref={avatarRef}
+                    collapsable={false}
+                    className="h-24 w-24"
+                  >
+                    {user.photo_url ? (
+                      <StyledImage
+                        source={{ uri: user.photo_url }}
+                        className="h-24 w-24 rounded-full border-[3px] border-background bg-secondary"
+                        contentFit="cover"
+                        transition={150}
+                        accessibilityLabel="Your profile photo"
+                      />
+                    ) : (
+                      <Box className="h-24 w-24 items-center justify-center rounded-full border-[3px] border-background bg-background/20">
+                        <Text size="4xl" bold className="text-primary-foreground">
+                          {user.username.slice(0, 1).toUpperCase()}
+                        </Text>
+                      </Box>
+                    )}
+                    <Box className="absolute -bottom-1.5 items-center justify-center self-center rounded-full border border-primary-variant bg-background px-2.5 py-0.5">
+                      <RollingNumber
+                        value={standing.data?.level ?? user.level}
+                        format={(level) => `Lv.${level}`}
+                        size="2xs"
+                        bold
+                        className="text-[10px] text-primary"
+                        accessibilityLabel={`Level ${
+                          standing.data?.level ?? user.level
+                        }`}
+                      />
+                    </Box>
                   </Box>
-                )}
-                <Box className="absolute -bottom-2.5 h-5 w-11 items-center justify-center self-center rounded-full border border-primary-variant bg-primary">
-                  <Text className="text-[9px] font-bold text-primary-foreground">
-                    Lv.{standing.data?.level ?? user.level}
-                  </Text>
-                </Box>
-              </Box>
+                </Pressable>
 
               <VStack space="xs" className="items-center">
-                <Text
+                <Heading
                   size="2xl"
                   bold
-                  className="text-center tracking-tight text-foreground"
+                  className="text-center tracking-tight text-primary-foreground"
                   numberOfLines={1}
                 >
                   {user.username}
-                </Text>
-                <Text size="sm" className="text-center text-muted-foreground" numberOfLines={1}>
+                </Heading>
+                <Text
+                  size="xs"
+                  className="text-center text-primary-foreground/85"
+                  numberOfLines={1}
+                >
                   {user.email}
                 </Text>
+              </VStack>
+
+              <HStack className="flex-wrap items-center justify-center gap-2">
                 {/*
                   The Trust Score is the platform's own verdict on an account,
                   which is what the design's role line is doing — naming who
                   somebody is to other users. It is a decimal string, so it is
                   printed as one rather than parsed into a float.
                 */}
-                <HStack space="sm" className="items-center">
-                  <Ionicons name="star-outline" size={14} color={colors.primary} />
-                  <Text size="xs" className="text-primary">
-                    Trust {user.trust_score}
-                  </Text>
+                <HStack className="items-center gap-1.5 rounded-full border border-background/35 bg-background/20 px-3 py-1.5">
+                  <Ionicons
+                    name="shield-checkmark-outline"
+                    size={14}
+                    color={colors.background}
+                  />
+                  <RollingNumber
+                    value={Number(user.trust_score)}
+                    format={(score) => `Trust ${score.toFixed(2)}`}
+                    placeholder={`Trust ${user.trust_score}`}
+                    size="xs"
+                    className="text-primary-foreground"
+                    accessibilityLabel={`Trust score ${user.trust_score}`}
+                  />
+                </HStack>
+                <HStack className="items-center gap-1.5 rounded-full border border-background/35 bg-background/20 px-3 py-1.5">
+                  <Ionicons name="flash-outline" size={14} color={colors.background} />
+                  <RollingNumber
+                    value={standing.data?.xp}
+                    format={(xp) => `${xp.toLocaleString("id-ID")} XP`}
+                    placeholder="— XP"
+                    size="xs"
+                    className="text-primary-foreground"
+                    accessibilityLabel={
+                      standing.data ? `${standing.data.xp} XP` : "XP unavailable"
+                    }
+                  />
                 </HStack>
                 {/*
                   The average of the ratings received (E-38), from the same
@@ -144,15 +217,16 @@ export default function ProfileScreen() {
                   and "Rating 0.00" would read as a score somebody gave.
                 */}
                 {ratingAverage !== null ? (
-                  <HStack space="sm" className="items-center">
-                    <Ionicons name="star" size={14} color={colors.warning} />
-                    <Text size="xs" className="text-primary">
-                      Rating {ratingAverage} dari {RATING_SCORES.length}
+                  <HStack className="items-center gap-1.5 rounded-full border border-background/35 bg-background/20 px-3 py-1.5">
+                    <Ionicons name="star" size={14} color={colors.background} />
+                    <Text size="xs" className="text-primary-foreground">
+                      Rating {ratingAverage} / {RATING_SCORES.length}
                     </Text>
                   </HStack>
                 ) : null}
-              </VStack>
-            </VStack>
+              </HStack>
+              </StyledLinearGradient>
+            </Stagger>
 
             {/*
               Hidden while the read is in flight or has failed. Rendering the
@@ -162,25 +236,24 @@ export default function ProfileScreen() {
               apart from a genuine one.
             */}
             {standing.isPending || standing.error ? null : (
-              <VStack space="md">
-                <Text size="md" className="tracking-tight text-foreground">
-                  Achievements
-                </Text>
+              <Stagger index={1}>
+                <SurfaceCard>
+                <SectionHeader title="Achievements" />
 
                 {standing.data && standing.data.badges.length > 0 ? (
-                  <HStack space="md" className="flex-wrap">
+                  <HStack space="sm" className="flex-wrap">
                     {standing.data.badges.map((badge) => (
                       <HStack
                         key={badge}
                         space="sm"
-                        className="items-center rounded-full bg-primary px-3 py-2.5"
+                        className="items-center rounded-full bg-accent px-3 py-2"
                       >
                         <Ionicons
                           name="checkmark-circle-outline"
                           size={14}
-                          color="#ffffff"
+                          color={colors.primary}
                         />
-                        <Text size="2xs" className="text-primary-foreground">
+                        <Text size="2xs" bold className="text-accent-foreground">
                           {badge}
                         </Text>
                       </HStack>
@@ -197,47 +270,56 @@ export default function ProfileScreen() {
                     No achievements yet. Complete your first quest to earn one.
                   </Text>
                 )}
-              </VStack>
+                </SurfaceCard>
+              </Stagger>
             )}
 
-            <VStack space="md">
-              <Text size="md" className="tracking-tight text-foreground">
-                Account navigation
-              </Text>
+            <Stagger index={2}>
+              <VStack className="gap-3">
+              <SectionHeader title="Account navigation" />
 
               {/*
                 A real destination now, so the chevron is back: the row promises
                 the screen it opens.
               */}
-              <NavRow
-                icon="person-outline"
-                title="My Profile"
-                subtitle="Edit account information"
-                onPress={() => router.push("/my-profile")}
-              />
-              <NavRow
-                icon="id-card-outline"
-                title="Identity Verification"
-                subtitle={VERIFICATION_LABELS[user.verification_status]}
-                onPress={() => router.push("/verification")}
-              />
-              <NavRow
-                icon="receipt-outline"
-                title="Transaction History"
-                subtitle="Your transaction details"
-                onPress={() => router.push("/statement")}
-              />
-              <NavRow
-                icon="business-outline"
-                title="Withdrawal Bank Account"
-                subtitle="Your withdrawal bank account details"
-                onPress={() => router.push("/bank-accounts")}
-              />
-            </VStack>
+              <SurfaceCard padded={false} className="px-4">
+                <NavRow
+                  icon="person-outline"
+                  title="My Profile"
+                  subtitle="Edit account information"
+                  onPress={() => router.push("/my-profile")}
+                />
+                <Box className="h-px bg-border" />
+                <NavRow
+                  icon="id-card-outline"
+                  title="Identity Verification"
+                  subtitle={VERIFICATION_LABELS[user.verification_status]}
+                  onPress={() => router.push("/verification")}
+                />
+                <Box className="h-px bg-border" />
+                <NavRow
+                  icon="receipt-outline"
+                  title="Transaction History"
+                  subtitle="Your transaction details"
+                  onPress={() => router.push("/statement")}
+                />
+                <Box className="h-px bg-border" />
+                <NavRow
+                  icon="business-outline"
+                  title="Withdrawal Bank Account"
+                  subtitle="Your withdrawal bank account details"
+                  onPress={() => router.push("/bank-accounts")}
+                />
+                </SurfaceCard>
+              </VStack>
+            </Stagger>
 
-            <VStack space="sm">
+            <Stagger index={3}>
+              <SurfaceCard>
               <Fact label="Account" value={ACCOUNT_LABELS[user.account_status]} />
+              <Box className="h-px bg-border" />
               <Fact label="Phone" value={user.phone_number} />
+              <Box className="h-px bg-border" />
               {/*
                 An em dash, not a zero: a count the screen never received is
                 unknown, and "0 quests completed" is a claim about the account
@@ -249,18 +331,22 @@ export default function ProfileScreen() {
                   standing.data ? String(standing.data.completed_quests) : "—"
                 }
               />
-              <Fact label="Member since" value={formatDate(user.created_at)} />
-            </VStack>
+              <Box className="h-px bg-border" />
+                <Fact label="Member since" value={formatDate(user.created_at)} />
+              </SurfaceCard>
+            </Stagger>
 
             {user.verification_status !== "verified" ? (
-              <Text size="sm" className="leading-relaxed text-tertiary-foreground">
-                Publishing and applying require a verified account. Verification
-                is performed by an administrator.
-              </Text>
+              <Stagger index={4}>
+                <Text size="sm" className="leading-relaxed text-tertiary-foreground">
+                  Publishing and applying require a verified account. Verification
+                  is performed by an administrator.
+                </Text>
+              </Stagger>
             ) : null}
 
             <Pressable
-              className="flex-row items-center justify-center gap-2 py-3"
+              className="flex-row items-center justify-center gap-2 rounded-full border border-border bg-card py-3.5"
               onPress={() => void signOut()}
               accessibilityRole="button"
               accessibilityLabel="Sign out"
@@ -272,8 +358,7 @@ export default function ProfileScreen() {
             </Pressable>
           </>
         ) : null}
-      </ScrollView>
-    </SafeAreaView>
+    </Screen>
   );
 }
 
@@ -291,10 +376,10 @@ function NavRow({
 }) {
   const body = (
     <>
-      <Box className="h-10 w-10 items-center justify-center rounded-xl bg-accent">
-        <Ionicons name={icon} size={25} color={colors.primary} />
+      <Box className="h-10 w-10 items-center justify-center rounded-full bg-accent">
+        <Ionicons name={icon} size={20} color={colors.primary} />
       </Box>
-      <VStack space="xs" className="flex-1 px-2">
+      <VStack space="xs" className="flex-1 px-1">
         <Text size="sm" bold className="tracking-tight text-foreground">
           {title}
         </Text>
@@ -303,22 +388,18 @@ function NavRow({
         </Text>
       </VStack>
       {onPress ? (
-        <Ionicons name="chevron-forward" size={16} color={colors.primary} />
+        <Ionicons name="chevron-forward" size={16} color={colors.textTertiary} />
       ) : null}
     </>
   );
 
   if (!onPress) {
-    return (
-      <HStack className="items-center gap-3 border-b border-input py-2.5">
-        {body}
-      </HStack>
-    );
+    return <HStack className="items-center gap-3 py-3.5">{body}</HStack>;
   }
 
   return (
     <Pressable
-      className="flex-row items-center gap-3 border-b border-input py-2.5"
+      className="flex-row items-center gap-3 py-3.5"
       onPress={onPress}
       accessibilityRole="button"
       accessibilityLabel={title}

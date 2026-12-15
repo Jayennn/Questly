@@ -132,6 +132,14 @@ class ErrorCode(StrEnum):
     REFRESH_TOKEN_REVOKED = "REFRESH_TOKEN_REVOKED"
     REFRESH_TOKEN_WRONG_USER = "REFRESH_TOKEN_WRONG_USER"
 
+    # Email verification. Registration issues no session until the address is
+    # proven with a six-digit code; login for an unverified account is refused
+    # with EMAIL_NOT_VERIFIED and triggers a fresh code when the cooldown allows.
+    EMAIL_NOT_VERIFIED = "EMAIL_NOT_VERIFIED"
+    OTP_INVALID = "OTP_INVALID"
+    OTP_EXPIRED = "OTP_EXPIRED"
+    OTP_COOLDOWN = "OTP_COOLDOWN"
+
     # Accounts. A sanction is a separate axis from identity: an account can be
     # suspended and verified at once, and the two refusals mean different things.
     USER_NOT_FOUND = "USER_NOT_FOUND"

@@ -30,6 +30,11 @@ export const queryKeys = {
   // because the two lists page independently and must not share a cache entry.
   questHistory: (scope: string) => ["quests", "history", scope] as const,
   quest: (id: string) => ["quests", "detail", id] as const,
+  // The owner-facing applicant list (E-27). Its own key rather than a field on
+  // the quest: the quest carries only a count, and approving or rejecting one
+  // applicant invalidates the list without re-reading the quest's map and
+  // evidence.
+  questApplicants: (id: string) => ["quests", "applicants", id] as const,
   // Its own key rather than a field on the quest: the listing carries metadata
   // and a fresh signed URL per read, and re-reading the quest to refresh a photo
   // would re-fetch the quest too.

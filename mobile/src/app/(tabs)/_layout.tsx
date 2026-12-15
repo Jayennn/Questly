@@ -25,17 +25,21 @@ export default function TabsLayout() {
         tabBarShowLabel: false,
         tabBarStyle: {
           backgroundColor: colors.background,
+          // A hairline and nothing else. The bar used to carry `elevation: 4`
+          // plus a shadow, which read as a floating slab under a flat white
+          // screen; every other surface in the app separates itself with a
+          // `border-border` line, so the bar does too.
           borderTopColor: colors.border,
           borderTopWidth: 1,
           height: Platform.OS === "ios" ? 88 : 72,
           paddingTop: 10,
           paddingBottom: Platform.OS === "ios" ? 28 : 12,
-          elevation: 4,
-          shadowColor: colors.textPrimary,
-          shadowOffset: { width: 0, height: -2 },
-          shadowOpacity: 0.05,
-          shadowRadius: 4,
+          elevation: 0,
+          shadowOpacity: 0,
         },
+        // The keyboard already covers the bar on a form screen; leaving it up
+        // puts a row of dead taps under the thumb.
+        tabBarHideOnKeyboard: true,
       }}
     >
       <Tabs.Screen

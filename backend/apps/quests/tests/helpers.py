@@ -51,6 +51,7 @@ def make_user(*, verified: bool = True) -> User:
         email=f"user{index}@questly.app",
         phone_number=f"+62812345{index:05d}",
         password=make_password(PASSWORD),
+        is_email_verified=True,
         verification_status=(
             VerificationStatus.VERIFIED if verified else VerificationStatus.UNVERIFIED
         ),

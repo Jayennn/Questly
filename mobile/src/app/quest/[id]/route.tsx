@@ -1,17 +1,12 @@
+import { Screen, StatusBlock } from "@/components/layout";
+import { QuestRouteView } from "@/components/map/quest-route-view";
 import { Box } from "@/components/ui/box";
 import { Button } from "@/components/ui/button";
-import { Text } from "@/components/ui/text";
 import { VStack } from "@/components/ui/vstack";
-import { QuestRouteView } from "@/components/map/quest-route-view";
-import { colors } from "@/constants/theme";
-import { describeError } from "@/lib/api";
 import { buildExternalMapsUrl, questMapTarget } from "@/lib/map";
 import { useQuest } from "@/lib/queries";
 import { useCurrentLocation } from "@/lib/use-location";
-import { Ionicons } from "@expo/vector-icons";
 import { router, useLocalSearchParams } from "expo-router";
-import { ActivityIndicator } from "react-native";
-import { SafeAreaView } from "react-native-safe-area-context";
 
 /**
  * The full-screen map and route for one quest, inside Questly.
@@ -41,31 +36,37 @@ export default function QuestRouteScreen() {
 
   if (isPending) {
     return (
-      <SafeAreaView
-        className="flex-1 items-center justify-center bg-background p-6"
-        edges={["top", "bottom"]}
-      >
-        <ActivityIndicator color={colors.primary} />
-      </SafeAreaView>
+      <Screen edges={["top", "bottom"]} scroll={false}>
+        <StatusBlock variant="loading" label="Loading quest…" />
+      </Screen>
     );
   }
 
   if (error || !quest) {
     return (
-      <SafeAreaView
-        className="flex-1 items-center justify-center bg-background p-6"
-        edges={["top", "bottom"]}
-      >
-        <VStack space="md" className="items-center">
-          <Ionicons name="alert-circle-outline" size={28} color={colors.error} />
-          <Text size="sm" className="text-center text-tertiary-foreground">
-            {error ? describeError(error) : "This quest could not be loaded."}
-          </Text>
-          <Box className="mt-1.5 w-full max-w-60">
+      <Screen edges={["top", "bottom"]} scroll={false}>
+        <VStack className="flex-1 items-center justify-center gap-4 px-5">
+          {error ? (
+            <StatusBlock
+              variant="error"
+              inline
+              error={error}
+              title="Could not load this quest"
+            />
+          ) : (
+            <StatusBlock
+              variant="empty"
+              inline
+              icon="help-circle-outline"
+              title="Quest not found"
+              body="This quest could not be loaded."
+            />
+          )}
+          <Box className="w-full max-w-60">
             <Button text="Go back" onPress={close} />
           </Box>
         </VStack>
-      </SafeAreaView>
+      </Screen>
     );
   }
 

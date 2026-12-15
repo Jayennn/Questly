@@ -36,6 +36,9 @@ def seed_accounts(
     for account in accounts:
         fields: dict[str, Any] = dict(account)
         fields["password"] = make_password(fields["password"])
+        # Seeded demo accounts skip the OTP step; they are already in use and
+        # no mailbox receives their code.
+        fields.setdefault("is_email_verified", True)
         email = fields.pop("email")
         legal_name = fields.pop("legal_name", "")
 

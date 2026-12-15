@@ -42,6 +42,7 @@ erDiagram
         string social_media "one handle or URL, max 100"
         string account_status "active | suspended | banned | deactivated"
         string verification_status
+        boolean is_email_verified
         uuid sanctioned_by_id FK
         datetime sanctioned_at
         datetime sanction_expires_at "nullable for a ban"
@@ -313,6 +314,7 @@ erDiagram
         string email UK
         string account_status
         string verification_status
+        boolean is_email_verified
     }
 
     USER_VERIFICATION {

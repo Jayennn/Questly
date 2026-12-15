@@ -55,6 +55,7 @@ def make_user(*, role: str = Role.USER) -> User:
         email=f"reconcile{index}@questly.app",
         phone_number=f"+62812346{index:05d}",
         password=make_password(PASSWORD),
+        is_email_verified=True,
         role=role,
         verification_status=VerificationStatus.VERIFIED,
     )

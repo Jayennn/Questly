@@ -15,6 +15,11 @@ import type { ApiError } from "./api";
 const MESSAGES: Record<string, string> = {
   // Sessions
   INVALID_CREDENTIALS: "Email atau kata sandi salah.",
+  EMAIL_NOT_VERIFIED:
+    "Email kamu belum diverifikasi. Masukkan kode OTP yang sudah dikirim.",
+  OTP_INVALID: "Kode OTP salah. Periksa lagi kodenya.",
+  OTP_EXPIRED: "Kode OTP sudah kedaluwarsa. Minta kode baru.",
+  OTP_COOLDOWN: "Tunggu sebentar sebelum meminta kode baru.",
   AUTHENTICATION_REQUIRED: "Sesi kamu sudah berakhir. Silakan masuk lagi.",
   REFRESH_TOKEN_REQUIRED: "Sesi kamu sudah berakhir. Silakan masuk lagi.",
   REFRESH_TOKEN_INVALID: "Sesi kamu sudah berakhir. Silakan masuk lagi.",
@@ -66,6 +71,17 @@ const MESSAGES: Record<string, string> = {
     "Misi ini sudah tidak menunggu konfirmasi. Muat ulang untuk melihat status terbarunya.",
   QUEST_LEVEL_REQUIREMENT_NOT_MET: "Level kamu belum cukup untuk misi ini.",
   QUEST_NOT_AWAITING_START: "Misi ini belum bisa dimulai.",
+  // Applicant decisions (E-27/E-28/E-29). The quest giver's approve/reject
+  // actions can hit all of these; each says what actually happened.
+  APPLICANT_LIST_FORBIDDEN: "Kamu bukan pemilik misi ini.",
+  QUEST_NOT_AWAITING_DECISION:
+    "Misi ini sudah tidak menunggu keputusan. Muat ulang untuk melihat status terbarunya.",
+  APPLICATION_NOT_FOUND: "Lamaran itu tidak ditemukan.",
+  APPLICATION_NOT_DECIDABLE: "Lamaran ini sudah diputuskan sebelumnya.",
+  APPLICANT_ACCOUNT_INACTIVE:
+    "Akun pelamar ini sedang ditangguhkan atau diblokir. Pilih pelamar lain.",
+  APPLICANT_NOT_VERIFIED:
+    "Pelamar ini sudah tidak terverifikasi. Pilih pelamar lain.",
   START_WINDOW_CLOSED:
     "Batas waktu untuk memulai misi ini sudah lewat. Misi akan dibuka kembali untuk pelaksana lain.",
   EVIDENCE_INVALID: "Berkas bukti tidak valid.",

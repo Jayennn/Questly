@@ -1,3 +1,4 @@
+import { SubmitError } from "@/components/feedback";
 import { Button } from "@/components/ui/button";
 import { HStack } from "@/components/ui/hstack";
 import { Pressable } from "@/components/ui/pressable";
@@ -10,7 +11,6 @@ import { ActivityIndicator } from "react-native";
 import {
   chipClass,
   chipLabelClass,
-  errorClass,
   footerClass,
   footerHintClass,
   secondaryClass,
@@ -152,11 +152,7 @@ export function WizardFooter({
             </>
           )}
 
-          {cameraError ? (
-            <Text size="sm" className={errorClass}>
-              {cameraError}
-            </Text>
-          ) : null}
+          {cameraError ? <SubmitError message={cameraError} /> : null}
         </>
       ) : (
         <>
@@ -172,16 +168,12 @@ export function WizardFooter({
             accessibilityLabel="Kirim untuk ditinjau"
             icon={
               submitting ? (
-                <ActivityIndicator color="white" />
+                <ActivityIndicator color={colors.background} />
               ) : undefined
             }
           />
 
-          {submitError ? (
-            <Text size="sm" className={errorClass}>
-              {submitError}
-            </Text>
-          ) : null}
+          {submitError ? <SubmitError message={submitError} /> : null}
         </>
       )}
     </VStack>

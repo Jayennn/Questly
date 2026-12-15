@@ -2,6 +2,7 @@ import { Ionicons } from "@expo/vector-icons";
 import { ActivityIndicator } from "react-native";
 import { useState } from "react";
 
+import { SubmitError } from "@/components/feedback";
 import { StyledImage } from "@/components/ui/interop";
 import { Box } from "@/components/ui/box";
 import { Button } from "@/components/ui/button";
@@ -126,7 +127,7 @@ export function QuestEvidenceSection({ quest }: { quest: Quest }) {
                 */}
                 <StyledImage
                   source={{ uri: photo.url }}
-                  className="h-24 w-24 rounded-lg bg-muted"
+                  className="h-24 w-24 rounded-xl bg-muted"
                   contentFit="cover"
                   accessibilityLabel={`Completion photo, ${formatFileSize(
                     photo.byte_size,
@@ -173,11 +174,7 @@ export function QuestEvidenceSection({ quest }: { quest: Quest }) {
         </VStack>
       ) : null}
 
-      {add.error ? (
-        <Text size="xs" className="text-destructive">
-          {describeError(add.error)}
-        </Text>
-      ) : null}
+      {add.error ? <SubmitError message={describeError(add.error)} /> : null}
 
       {/*
         Completion is gated on the listing, not on a local flag: the server
@@ -207,11 +204,7 @@ export function QuestEvidenceSection({ quest }: { quest: Quest }) {
         />
       ) : null}
 
-      {complete.error ? (
-        <Text size="xs" className="text-destructive">
-          {describeError(complete.error)}
-        </Text>
-      ) : null}
+      {complete.error ? <SubmitError message={describeError(complete.error)} /> : null}
 
       {/*
         E-36. The success panel outlives the action: once the quest is `paid`,
@@ -219,7 +212,7 @@ export function QuestEvidenceSection({ quest }: { quest: Quest }) {
         payout cost them rather than watch the section go blank.
       */}
       {confirm.data ? (
-        <VStack className="gap-1 rounded-lg border border-success px-3 py-2.5">
+        <VStack className="gap-1 rounded-2xl border border-success/25 bg-success/15 p-4">
           <HStack className="items-center gap-1.5">
             <Ionicons name="checkmark-circle" size={14} color={colors.success} />
             <Text size="sm" bold className="text-success">
@@ -236,7 +229,7 @@ export function QuestEvidenceSection({ quest }: { quest: Quest }) {
         </VStack>
       ) : canConfirm ? (
         confirming ? (
-          <VStack className="gap-2 rounded-lg border border-border bg-muted p-3">
+          <VStack className="gap-2 rounded-2xl border border-border bg-muted p-4">
             <Text size="sm" bold className="text-foreground" numberOfLines={2}>
               Release {formatRupiah(quest.payment_amount)}?
             </Text>
@@ -282,9 +275,7 @@ export function QuestEvidenceSection({ quest }: { quest: Quest }) {
       ) : null}
 
       {confirm.error ? (
-        <Text size="xs" className="text-destructive">
-          {describeError(confirm.error)}
-        </Text>
+        <SubmitError message={describeError(confirm.error)} />
       ) : null}
     </VStack>
   );

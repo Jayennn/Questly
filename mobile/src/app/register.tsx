@@ -1,19 +1,22 @@
-import { Button } from "@/components/ui/button";
+import { SubmitError } from "@/components/feedback";
+import { Screen, SurfaceCard } from "@/components/layout";
+import { Box } from "@/components/ui/box";
+import { Button, type ButtonStatus } from "@/components/ui/button";
 import { Heading } from "@/components/ui/heading";
+import { HStack } from "@/components/ui/hstack";
 import { Input } from "@/components/ui/input";
+import { StyledImage, StyledLinearGradient } from "@/components/ui/interop";
 import { Pressable } from "@/components/ui/pressable";
 import { Text } from "@/components/ui/text";
 import { VStack } from "@/components/ui/vstack";
+import { colors, MaxContentWidth } from "@/constants/theme";
 import { ApiError, describeError } from "@/lib/api";
-import {
-  AccountCreatedButNotSignedIn,
-  useSession,
-} from "@/lib/session-provider";
+import { useSession } from "@/lib/session-provider";
+import { Ionicons } from "@expo/vector-icons";
 import { router } from "expo-router";
 import { useRef, useState } from "react";
 import { Controller, useForm } from "react-hook-form";
-import { Keyboard, KeyboardAvoidingView, Platform, ScrollView } from "react-native";
-import { SafeAreaView } from "react-native-safe-area-context";
+import { View } from "react-native";
 
 interface RegisterFormInputs {
   username: string;
@@ -110,6 +113,8 @@ const FIELD_MESSAGES: Record<keyof RegisterFormInputs, string> = {
 export default function Register() {
   const { signUp } = useSession();
   const [submitError, setSubmitError] = useState<string | null>(null);
+  const [showPassword, setShowPassword] = useState(false);
+  const [buttonStatus, setButtonStatus] = useState<ButtonStatus>("idle");
   /**
    * `isSubmitting` disables the button, but only after a re-render — a double
    * tap inside that window fires the mutation twice. The second call would
@@ -138,26 +143,22 @@ export default function Register() {
     }
     submitting.current = true;
     setSubmitError(null);
+    setButtonStatus("loading");
     try {
-      await signUp({
+      const result = await signUp({
         username: data.username.trim(),
         email: data.email.trim(),
         phoneNumber: toE164(data.phone),
         password: data.password,
       });
-      // The root layout's auth gate redirects once the session flips to
-      // signedIn, so there is no navigation here — two places deciding where to
-      // go is how a user ends up bounced back to this screen.
+      // Registration issues no session until the emailed code is confirmed.
+      setButtonStatus("success");
+      router.push({
+        pathname: "/verify-otp",
+        params: { email: result.email },
+      });
     } catch (error) {
-      // The account was created but the sign-in that follows it failed. Retrying
-      // this form would only answer "that email is taken", so point at the login
-      // screen — the password they just chose is the one that works.
-      if (error instanceof AccountCreatedButNotSignedIn) {
-        setSubmitError(
-          "Akun kamu sudah dibuat, tapi masuk otomatis gagal. Masuk dengan email dan kata sandi tadi.",
-        );
-        return;
-      }
+      setButtonStatus("idle");
       if (error instanceof ApiError && error.code === "VALIDATION_ERROR") {
         let named = false;
         for (const [field, key] of Object.entries(FORM_FIELDS)) {
@@ -177,26 +178,59 @@ export default function Register() {
   };
 
   return (
-    <SafeAreaView className="flex-1 bg-background">
-      <KeyboardAvoidingView
-        behavior={Platform.OS === "ios" ? "padding" : "height"}
-        className="flex-1"
-      >
-        <Pressable className="flex-1" onPress={Keyboard.dismiss}>
-          <ScrollView
-            contentContainerClassName="grow justify-center px-6 pt-12 pb-6"
-            keyboardShouldPersistTaps="handled"
-            showsVerticalScrollIndicator={false}
+    <Screen
+      edges={["top", "bottom"]}
+      keyboardAvoiding
+      dismissKeyboardOnTap
+      header={
+        <StyledLinearGradient
+          colors={[colors.primary, colors.primaryVariant]}
+          start={{ x: 0, y: 0 }}
+          end={{ x: 1, y: 1 }}
+          className="rounded-b-3xl px-5 pt-2 pb-6"
+        >
+          <HStack
+            className="w-full items-center justify-between self-center"
+            style={{ maxWidth: MaxContentWidth }}
           >
-            <Heading
-              size="3xl"
-              bold
-              className="mb-7 text-center tracking-tight text-foreground"
+            <Pressable
+              className="h-10 w-10 items-center justify-center rounded-full border border-background/35 bg-background/20"
+              onPress={() =>
+                router.canGoBack() ? router.back() : router.replace("/welcome")
+              }
+              hitSlop={8}
+              accessibilityRole="button"
+              accessibilityLabel="Back to welcome"
             >
-              Create Account
-            </Heading>
+              <Ionicons name="arrow-back" size={20} color={colors.background} />
+            </Pressable>
 
-            <VStack space="sm" className="w-full">
+            <Box className="rounded-2xl bg-background p-1.5">
+              <StyledImage
+                source={require("@/assets/images/questly.png")}
+                className="h-8 w-8"
+                contentFit="contain"
+                accessibilityLabel="Questly"
+              />
+            </Box>
+          </HStack>
+        </StyledLinearGradient>
+      }
+    >
+            <View
+              className="w-full grow self-center gap-5"
+              style={{ maxWidth: MaxContentWidth }}
+            >
+              <VStack className="gap-1">
+                <Heading size="3xl" bold className="tracking-tight text-foreground">
+                  Create Account
+                </Heading>
+                <Text size="sm" className="leading-snug text-muted-foreground">
+                  Join the campus Guild in a minute.
+                </Text>
+              </VStack>
+
+              <SurfaceCard>
               <Controller
                 control={control}
                 name="username"
@@ -226,6 +260,13 @@ export default function Register() {
                     value={value}
                     error={errors.username?.message}
                     helperText="Shown on your quests and applications"
+                    leftAccessory={
+                      <Ionicons
+                        name="person-outline"
+                        size={18}
+                        color={colors.textSecondary}
+                      />
+                    }
                   />
                 )}
               />
@@ -258,6 +299,13 @@ export default function Register() {
                     onChangeText={onChange}
                     value={value}
                     error={errors.email?.message}
+                    leftAccessory={
+                      <Ionicons
+                        name="mail-outline"
+                        size={18}
+                        color={colors.textSecondary}
+                      />
+                    }
                   />
                 )}
               />
@@ -286,6 +334,13 @@ export default function Register() {
                     value={value}
                     error={errors.phone?.message}
                     helperText="Saved as +62…; used to contact you about a quest"
+                    leftAccessory={
+                      <Ionicons
+                        name="call-outline"
+                        size={18}
+                        color={colors.textSecondary}
+                      />
+                    }
                   />
                 )}
               />
@@ -312,7 +367,7 @@ export default function Register() {
                   <Input
                     label="Password"
                     placeholder="••••••••"
-                    secureTextEntry
+                    secureTextEntry={!showPassword}
                     autoCapitalize="none"
                     autoComplete="new-password"
                     onBlur={onBlur}
@@ -320,48 +375,60 @@ export default function Register() {
                     value={value}
                     error={errors.password?.message}
                     helperText="At least 8 characters, with a letter and a digit"
+                    leftAccessory={
+                      <Ionicons
+                        name="lock-closed-outline"
+                        size={18}
+                        color={colors.textSecondary}
+                      />
+                    }
+                    rightAccessory={
+                      <Pressable
+                        onPress={() => setShowPassword((current) => !current)}
+                        hitSlop={8}
+                        accessibilityRole="button"
+                        accessibilityLabel={
+                          showPassword ? "Hide password" : "Show password"
+                        }
+                      >
+                        <Ionicons
+                          name={showPassword ? "eye-off-outline" : "eye-outline"}
+                          size={18}
+                          color={colors.textSecondary}
+                        />
+                      </Pressable>
+                    }
                   />
                 )}
               />
 
-              {submitError ? (
-                <Text
-                  size="sm"
-                  className="text-center text-destructive"
-                  accessibilityRole="alert"
-                >
-                  {submitError}
-                </Text>
-              ) : null}
+                {submitError ? <SubmitError message={submitError} /> : null}
 
-              <VStack space="md" className="mt-3">
                 <Button
-                  text={isSubmitting ? "Creating account…" : "Create Account"}
-                  disabled={isSubmitting}
+                  text="Create Account"
+                  status={buttonStatus}
+                  disabled={isSubmitting || buttonStatus !== "idle"}
                   onPress={() => handleSubmit(onSubmit)()}
                 />
+              </SurfaceCard>
 
-                <Pressable
-                  className="items-center py-1"
-                  onPress={() => router.replace("/login")}
-                  accessibilityRole="button"
-                  accessibilityLabel="Log in instead"
+              <Pressable
+                className="mt-auto items-center pt-8 pb-1"
+                onPress={() => router.replace("/login")}
+                accessibilityRole="button"
+                accessibilityLabel="Log in instead"
+              >
+                <Text
+                  size="xs"
+                  className="text-center leading-snug text-tertiary-foreground"
                 >
-                  <Text
-                    size="xs"
-                    className="mt-1 text-center leading-snug text-tertiary-foreground"
-                  >
-                    Already have an account?{" "}
-                    <Text size="xs" className="font-semibold text-primary">
-                      Log in
-                    </Text>
+                  Already have an account?{" "}
+                  <Text size="xs" className="font-semibold text-primary">
+                    Log in
                   </Text>
-                </Pressable>
-              </VStack>
-            </VStack>
-          </ScrollView>
-        </Pressable>
-      </KeyboardAvoidingView>
-    </SafeAreaView>
+                </Text>
+              </Pressable>
+            </View>
+    </Screen>
   );
 }

@@ -15,19 +15,23 @@
   --font-sans:
     system-ui, -apple-system, BlinkMacSystemFont, "Segoe UI", Roboto,
     "Helvetica Neue", Arial, sans-serif;
+
+  /* The display face, loaded by `useFonts` in `app/_layout.tsx` from
+     `assets/fonts/SplineSans-Bold.ttf` (Spline Sans, OFL). One family name, no
+     stack: a native font family is a single lookup key, and this face exists at
+     one weight (700), so `font-heading` + `font-bold` resolve to the same face
+     on every platform. `--font-display` above is the web-only stack for the same
+     typeface and is not used by a className. */
+  --font-heading: SplineSans;
 }
 
-/* ─── Theme: design tokens (light / dark) ─────────────────────────
-   1. :root              — light defaults (all platforms)
-   2. @media dark :root  — dark defaults; nativewind maps this to
-                           Appearance.getColorScheme() on native, and a browser
-                           evaluates it against the OS preference.
-
-   There is deliberately no `:root.dark` / `:root.light` pair: the native
-   compiler refuses class-qualified `:root` selectors outright ("Class-qualified
-   :root selectors are unsupported on native"), and the app follows the system
-   scheme — `GluestackUIProvider mode="system"` — so the class toggle those
-   selectors exist for is never used.
+/* ─── Theme: design tokens (light only) ───────────────────────────
+   The app is pinned to light: `GluestackUIProvider mode="light"` in
+   `app/_layout.tsx` and `userInterfaceStyle: "light"` in `app.json`. There is
+   intentionally no dark token block here. A `@media (prefers-color-scheme:
+   dark)` override would still match a dark OS/browser even when the provider
+   adds the `light` class and sets `color-scheme: light`, which is exactly how
+   the app ended up rendering dark on a dark system.
 
    These are the app's own colours, ported from `constants/theme.ts`: primary
    #056DFF, surface #F2F2F7, border #EDEDED, text #1E1E1E / #5F6368 / #73767E,
@@ -62,36 +66,19 @@
     --accent-foreground: 4 94 222;
   }
 
-  @media (prefers-color-scheme: dark) {
-    :root {
-      --primary: 5 109 255;
-      --primary-foreground: 255 255 255;
-      --primary-variant: 56 132 255;
-      --primary-dark: 4 94 222;
-      --card: 33 34 37;
-      --card-foreground: 255 255 255;
-      --secondary: 33 34 37;
-      --secondary-foreground: 255 255 255;
-      --background: 0 0 0;
-      --popover: 33 34 37;
-      --popover-foreground: 255 255 255;
-      --muted: 33 34 37;
-      --muted-foreground: 176 180 186;
-      --tertiary-foreground: 140 144 152;
-      --destructive: 255 69 58;
-      --success: 48 209 88;
-      --success-foreground: 0 0 0;
-      --warning: 255 214 10;
-      --warning-foreground: 0 0 0;
-      --foreground: 255 255 255;
-      --border: 46 49 53;
-      --input: 46 49 53;
-      --ring: 56 132 255;
-      --accent: 21 26 40;
-      --accent-foreground: 140 179 255;
-    }
+  /* Layout tokens. `constants/theme.ts` mirrors these numbers in `radius`,
+     `Spacing` and `LAYOUT` so a component can read either the class preset or
+     the numeric value without guessing. The `--layout-*` names avoid colliding
+     with the Tailwind variables `@theme inline` generates from them. */
+  :root {
+    --layout-gutter: 20px;
+    --layout-section-gap: 20px;
+    --layout-card-padding: 16px;
+    --layout-header-height: 56px;
+    --layout-radius-card: 16px;
+    --layout-radius-sheet: 24px;
+    --layout-radius-pill: 999px;
   }
-
 }
 
 @theme inline {
@@ -120,6 +107,14 @@
   --color-ring: rgb(var(--ring));
   --color-accent: rgb(var(--accent));
   --color-accent-foreground: rgb(var(--accent-foreground));
+
+  --spacing-gutter: var(--layout-gutter);
+  --spacing-section: var(--layout-section-gap);
+  --spacing-card: var(--layout-card-padding);
+  --spacing-header: var(--layout-header-height);
+  --radius-card: var(--layout-radius-card);
+  --radius-sheet: var(--layout-radius-sheet);
+  --radius-pill: var(--layout-radius-pill);
 }
 
 /* Web font variables. `Fonts` in `constants/theme.ts` reads these, so this

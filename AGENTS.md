@@ -120,7 +120,8 @@ DJANGO_BEHIND_TLS_PROXY=true DJANGO_SECURE_SSL_REDIRECT=true \
 DJANGO_SECURE_COOKIES=true DJANGO_SECURE_HSTS_SECONDS=31536000 \
 DJANGO_SECURE_HSTS_INCLUDE_SUBDOMAINS=true DJANGO_SECURE_HSTS_PRELOAD=true \
 DJANGO_CONN_MAX_AGE=60 \
-DJANGO_EMAIL_BACKEND=django.core.mail.backends.smtp.EmailBackend \
+EMAIL_HOST=smtp.gmail.com EMAIL_HOST_USER=ci@example.com \
+EMAIL_HOST_PASSWORD=ci-placeholder DEFAULT_FROM_EMAIL="Questly <ci@example.com>" \
 uv run python manage.py check --deploy
 
 # backend/ — tests (PostgreSQL; one process at a time)

@@ -4,7 +4,10 @@ const baseStyle = isWeb
   : '';
 
 export const headingStyle = tva({
-  base: `text-foreground font-bold font-heading tracking-sm my-0 ${baseStyle}`,
+  // `font-heading` after the web base: that base ends in `font-sans`, and a
+  // later class of equal specificity wins, which silently kept every heading on
+  // the system stack in the browser.
+  base: `text-foreground font-bold tracking-sm my-0 ${baseStyle} font-heading`,
   variants: {
     isTruncated: {
       true: 'truncate',

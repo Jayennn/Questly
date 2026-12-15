@@ -23,9 +23,12 @@ runtime:
           const ids = res.getBody().data.results.map((row) => row.id);
           expect(ids).to.include(bru.getVar("bankAccountId"));
         });
-        test("no full account number is returned", function () {
-          // A picker needs to know which account is which, not its number.
-          expect(JSON.stringify(res.getBody())).to.not.include("1234567890");
+        test("the owner gets the full number beside the masked one", function () {
+          const row = res.getBody().data.results.find(
+            (entry) => entry.id === bru.getVar("bankAccountId"),
+          );
+          expect(row.account_number).to.match(/^\*+\d{4}$/);
+          expect(row.account_number_full).to.equal("1234567890");
         });
         test("each row says how the name was checked", function () {
           const row = res.getBody().data.results.find(
@@ -41,9 +44,10 @@ docs: |-
   Unpaginated on purpose: a person saves a handful, and a picker that pages is
   worse than a list that is slightly long.
 
-  Each row carries the masked number, the bank, the holder name and
-  `name_checked_by`. There is no `is_default` — the user selects the account for
-  each withdrawal, and nothing here designates one.
+  Each row carries the masked `account_number`, the owner-scoped
+  `account_number_full`, the bank, the holder name and `name_checked_by`. There
+  is no `is_default` — the user selects the account for each withdrawal, and
+  nothing here designates one.
 
   Expected: 200 with `results`, newest first.
   Errors: 401.

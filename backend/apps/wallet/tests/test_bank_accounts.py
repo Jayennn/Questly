@@ -372,9 +372,9 @@ class EndpointTests(ThrottleIsolatedTestCase):
         self.assertEqual(data["bank_short_name"], "Bank BCA")
         self.assertEqual(data["bank_full_name"], "PT Bank Central Asia Tbk")
         self.assertEqual(data["account_number"], "******7890")
+        self.assertEqual(data["account_number_full"], "1234567890")
         self.assertEqual(data["name_checked_by"], "identity")
         self.assertTrue(data["is_default"])
-        self.assertNotIn("1234567890", response.content.decode())
 
     def test_a_mismatched_name_answers_403(self) -> None:
         response = self.post({**ACCOUNT, "account_holder_name": "Someone Else"})
@@ -405,6 +405,7 @@ class EndpointTests(ThrottleIsolatedTestCase):
         results = json.loads(response.content)["data"]["results"]
         self.assertEqual(len(results), 1)
         self.assertEqual(results[0]["account_number"], "******7890")
+        self.assertEqual(results[0]["account_number_full"], "1234567890")
 
     def test_deleting_returns_the_id(self) -> None:
         created = json.loads(self.post(ACCOUNT).content)["data"]

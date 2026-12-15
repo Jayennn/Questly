@@ -51,12 +51,23 @@ for _name in [key for key in os.environ if key.startswith("DJANGO_THROTTLE_")]:
 from config.settings import *  # noqa: E402, F403
 from config.settings import REST_FRAMEWORK  # noqa: E402
 
+# The suite never talks to a real mail server. `config.settings` reads the
+# developer's `.env`, which may point at Gmail SMTP; a test that sends mail
+# should assert against `django.core.mail.outbox`, not deliver it.
+MAILERS = {
+    "default": {
+        "BACKEND": "django.core.mail.backends.locmem.EmailBackend",
+    },
+}
+
 # The product values, copied from `config.settings` and never read from `.env`.
 TEST_THROTTLE_RATES: dict[str, str] = {
     "top-up": "30/hour",
     "webhook": "240/min",
     "login": "20/min",
     "register": "20/hour",
+    "otp-verify": "20/min",
+    "otp-resend": "10/hour",
     "verification": "3/day",
     "withdrawal": "10/hour",
     "withdrawal-reconcile": "60/hour",

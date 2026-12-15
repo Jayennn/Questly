@@ -35,30 +35,20 @@ runtime:
         bru.setVar("email", "doc." + tail + "@example.com");
         bru.setVar("phone", "+6281" + tail);
         bru.setVar("password", "Password123!");
-    - type: after-response
-      code: |-
-        const body = res.getBody();
-        if (body && body.success && body.data && body.data.id) {
-          bru.setVar("userId", body.data.id);
-        }
     - type: tests
       code: |-
         test("returns 201", function () {
           expect(res.getStatus()).to.equal(201);
         });
-        test("the account starts active, unverified, level 1", function () {
-          const user = res.getBody().data;
-          expect(user.account_status).to.equal("active");
-          expect(user.verification_status).to.equal("unverified");
-          expect(user.level).to.equal(1);
-          expect(user.experience).to.equal(0);
+        test("answers with the address to verify and no session", function () {
+          const data = res.getBody().data;
+          expect(data.email).to.equal(bru.getVar("email"));
+          expect(data.verification_required).to.equal(true);
+          expect(data).to.not.have.property("tokens");
+          expect(data).to.not.have.property("access");
         });
         test("the password is never echoed back", function () {
           expect(res.getBody().data).to.not.have.property("password");
-        });
-        test("the new id was captured for the requests that need it", function () {
-          expect(bru.getVar("userId")).to.be.a("string");
-          expect(bru.getVar("userId").length).to.be.above(20);
         });
 
 settings:
@@ -79,14 +69,20 @@ docs: |-
   | `password` | at least 8 characters, hashed before storage |
 
   Generates `email`, `phone`, and `password` per run because both identifiers are
-  unique; run this before anything authenticated, since `auth/Login` signs in
-  with the generated password — which also proves registration stored the hash
-  correctly.
+  unique.
 
-  REGISTRATION DOES NOT ISSUE TOKENS. Unlike the design contract, the response
-  carries only the created user, so a client must call `auth/Login` next. That is
-  a deliberate difference in this build, recorded in README.md.
+  REGISTRATION DOES NOT ISSUE TOKENS. The account is created with
+  `is_email_verified = false`, a six-digit OTP is emailed, and the response is
+  `{email, verification_required: true}`. The client continues at
+  `auth/Verify OTP`.
 
-  Expected: 201 with the user object under `data`.
+  Expected: 201 with `{email, verification_required: true}` under `data`.
   Errors: 400 `VALIDATION_ERROR` with per-field `errors` (a duplicate email
   arrives as a 400 on `email`, not as a 409).
+
+  Duplicates are judged against **verified** accounts only. Re-registering on
+  an unverified email revives that signup (username, phone and password are
+  replaced; a fresh OTP is sent unless the 60-second resend cooldown is still
+  running) and answers the same 201 shape. A username or phone held by a stale
+  unverified row is cleared so a corrected registration succeeds. An email,
+  username or phone held by a verified account is still refused with 400.

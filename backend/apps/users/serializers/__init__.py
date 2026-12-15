@@ -5,7 +5,12 @@ endpoints read and write. Both are re-exported here so a caller can import from
 `apps.users.serializers` without knowing the grouping.
 """
 
-from .auth import LoginSerializer, RegisterSerializer
+from .auth import (
+    LoginSerializer,
+    RegisterSerializer,
+    ResendOTPSerializer,
+    VerifyOTPSerializer,
+)
 from .profile import (
     AdminAccountSerializer,
     ProfileSerializer,
@@ -29,11 +34,13 @@ __all__ = [
     "ProfileUpdateSerializer",
     "PublicProfileSerializer",
     "RegisterSerializer",
+    "ResendOTPSerializer",
     "VerificationDecisionSerializer",
     "VerificationRejectSerializer",
     "VerificationReviewSerializer",
     "VerificationSubmissionSerializer",
     "VerificationSubmitSerializer",
+    "VerifyOTPSerializer",
     "queue_payload",
     "reviewer_payload",
 ]

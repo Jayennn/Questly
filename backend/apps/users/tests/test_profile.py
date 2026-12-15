@@ -21,12 +21,14 @@ class ProfileTests(ApiTestMixin):
             email="hero@questly.app",
             phone_number="+6280000000001",
             password=make_password(PASSWORD),
+            is_email_verified=True,
         )
         self.other = User.objects.create(
             username="rival",
             email="rival@questly.app",
             phone_number="+6280000000002",
             password=make_password(PASSWORD),
+            is_email_verified=True,
         )
         self.use(self.login())
 

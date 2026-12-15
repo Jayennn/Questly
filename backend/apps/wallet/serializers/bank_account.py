@@ -36,6 +36,11 @@ def bank_account_payload(account: BankAccount) -> dict[str, Any]:
     of very different strength, and a client that hides it is implying the
     stronger one. Today it is always `identity`: a comparison against the legal
     name on a reviewed KTP, not an inquiry to the bank.
+
+    `account_number` stays masked. `account_number_full` carries the owner's
+    full number for the withdrawal screen's destination confirmation; every
+    response carrying it is owner-scoped, and withdrawal history keeps only the
+    masked copy.
     """
     return {
         "id": str(account.id),
@@ -43,6 +48,7 @@ def bank_account_payload(account: BankAccount) -> dict[str, Any]:
         "bank_short_name": BANK_META[account.bank_code][0],
         "bank_full_name": BANK_META[account.bank_code][1],
         "account_number": mask_account_number(account.account_number),
+        "account_number_full": account.account_number,
         "account_holder_name": account.account_holder_name,
         "name_checked_by": account.name_checked_by,
         "is_default": account.is_default,

@@ -6,7 +6,7 @@ import { ToastProvider } from '@gluestack-ui/core/toast/creator';
 export type ModeType = 'light' | 'dark' | 'system';
 
 export function GluestackUIProvider({
-  mode = 'system',
+  mode = 'light',
   ...props
 }: {
   mode?: ModeType;

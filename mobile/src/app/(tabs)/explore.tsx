@@ -1,12 +1,18 @@
+import {
+  Screen,
+  StatusBlock,
+  TabHeader,
+} from "@/components/layout";
+import { layoutTransition } from "@/components/motion/animations";
+import { QuestDiscoveryMap } from "@/components/map/quest-discovery-map";
 import { NotificationBell } from "@/components/notification-bell";
 import { QuestCard } from "@/components/quest-card";
-import { QuestDiscoveryMap } from "@/components/map/quest-discovery-map";
 import { Box } from "@/components/ui/box";
 import { HStack } from "@/components/ui/hstack";
 import { Pressable } from "@/components/ui/pressable";
+import { SegmentedControl } from "@/components/ui/segmented-control";
 import { Text } from "@/components/ui/text";
-import { colors } from "@/constants/theme";
-import { describeError } from "@/lib/api";
+import { colors, LAYOUT } from "@/constants/theme";
 import {
   CATEGORY_LABELS,
   formatRelative,
@@ -14,20 +20,15 @@ import {
   formatSchedule,
 } from "@/lib/format";
 import { CAMPUS_POSITION } from "@/lib/location";
+import { useMotionConfig } from "@/lib/motion";
 import { useGuild } from "@/lib/queries";
 import type { Quest, QuestCategory } from "@/lib/types";
 import { useCurrentLocation } from "@/lib/use-location";
 import { Ionicons } from "@expo/vector-icons";
 import { router } from "expo-router";
 import { useMemo, useState } from "react";
-import {
-  ActivityIndicator,
-  FlatList,
-  ScrollView,
-  TextInput,
-  View,
-} from "react-native";
-import { SafeAreaView } from "react-native-safe-area-context";
+import { ScrollView, TextInput } from "react-native";
+import Animated from "react-native-reanimated";
 
 /** The Guild's radius. A product constant: the API refuses any other value. */
 const GUILD_RADIUS_KM = 2;
@@ -69,6 +70,7 @@ export default function ExploreScreen() {
   const [category, setCategory] = useState<QuestCategory | null>(null);
   const [search, setSearch] = useState("");
   const [selectedId, setSelectedId] = useState<string | null>(null);
+  const { reduced } = useMotionConfig();
 
   const { location, status, locating, notice, locate, dismissNotice } =
     useCurrentLocation();
@@ -96,79 +98,49 @@ export default function ExploreScreen() {
   const openQuest = (quest: Quest) => router.push(`/quest/${quest.id}`);
 
   return (
-    <SafeAreaView className="flex-1 bg-background" edges={["top"]}>
-      <HStack space="md" className="items-center px-5 pt-2 pb-3">
-        <Box className="flex-1">
-          <Text size="2xl" bold className="tracking-tight text-foreground">
-            Guild
-          </Text>
-          <Text size="xs" className="text-tertiary-foreground">
-            Open quests within {GUILD_RADIUS_KM} km
-            {onCampus ? " of campus" : ""}
-          </Text>
-        </Box>
-
-        <HStack space="sm" className="shrink-0 items-center">
-          <NotificationBell />
-          <Pressable
-            className="flex-row items-center gap-1 rounded-full bg-primary px-3 py-2"
-            onPress={() => router.push("/publish")}
-            accessibilityRole="button"
-            accessibilityLabel="Publish a quest"
-          >
-            <Ionicons name="add" size={18} color={colors.background} />
-            <Text size="xs" bold className="text-primary-foreground">
-              Publish
-            </Text>
-          </Pressable>
-        </HStack>
-      </HStack>
-
-      <HStack space="md" className="items-center px-5">
-        <HStack className="flex-row gap-0.5 rounded-full bg-secondary p-[3px]">
-          {(["list", "map"] as const).map((value) => (
+    <Screen edges={["top"]} scroll={false}>
+      <TabHeader
+        title="Guild"
+        subtitle={`Open quests within ${GUILD_RADIUS_KM} km${
+          onCampus ? " of campus" : ""
+        }`}
+        right={
+          <>
+            <NotificationBell />
             <Pressable
-              key={value}
-              onPress={() => setMode(value)}
-              className={
-                mode === value
-                  ? "flex-row items-center gap-1 rounded-full bg-primary px-3 py-1.5"
-                  : "flex-row items-center gap-1 rounded-full px-3 py-1.5"
-              }
+              className="flex-row items-center gap-1 rounded-full bg-primary px-3 py-2"
+              onPress={() => router.push("/publish")}
               accessibilityRole="button"
-              accessibilityState={{ selected: mode === value }}
+              accessibilityLabel="Publish a quest"
             >
-              <Ionicons
-                name={value === "list" ? "list" : "map"}
-                size={14}
-                color={mode === value ? colors.background : colors.textTertiary}
-              />
-              <Text
-                size="xs"
-                bold
-                className={
-                  mode === value
-                    ? "text-primary-foreground"
-                    : "text-tertiary-foreground"
-                }
-              >
-                {value === "list" ? "List" : "Map"}
+              <Ionicons name="add" size={18} color={colors.background} />
+              <Text size="xs" bold className="text-primary-foreground">
+                Publish
               </Text>
             </Pressable>
-          ))}
-        </HStack>
+          </>
+        }
+      />
 
-        <HStack
-          space="sm"
-          className="flex-1 items-center rounded-full bg-secondary px-3 py-2"
-        >
+      <HStack className="items-center gap-3 px-5">
+        <SegmentedControl
+          value={mode}
+          onChange={setMode}
+          accessibilityLabel="Quest view"
+          options={[
+            { value: "list", label: "List", icon: "list" },
+            { value: "map", label: "Map", icon: "map" },
+          ]}
+        />
+
+        <HStack className="flex-1 items-center gap-2 rounded-full bg-secondary px-3 py-2">
           <Ionicons name="search" size={15} color={colors.textSecondary} />
           <TextInput
             className="flex-1 p-0 text-[13px] text-foreground"
             value={search}
             onChangeText={setSearch}
             placeholder="Search on this page"
-            placeholderTextColor="rgba(30,30,30,0.35)"
+            placeholderTextColor={colors.textTertiary}
             returnKeyType="search"
             accessibilityLabel="Search quests on this page"
           />
@@ -190,28 +162,11 @@ export default function ExploreScreen() {
         contentContainerClassName="gap-2 px-5 py-3"
         className="grow-0"
       >
-        <Pressable
-          onPress={() => setCategory(null)}
-          className={
-            category === null
-              ? "rounded-full border border-primary bg-accent px-3 py-1.5"
-              : "rounded-full border border-border bg-background px-3 py-1.5"
-          }
-        >
-          <Text
-            size="xs"
-            bold
-            className={category === null ? "text-primary" : "text-tertiary-foreground"}
-          >
-            All
-          </Text>
-        </Pressable>
-        {CATEGORIES.map((code) => (
+        <Animated.View layout={layoutTransition(reduced)}>
           <Pressable
-            key={code}
-            onPress={() => setCategory(category === code ? null : code)}
+            onPress={() => setCategory(null)}
             className={
-              category === code
+              category === null
                 ? "rounded-full border border-primary bg-accent px-3 py-1.5"
                 : "rounded-full border border-border bg-background px-3 py-1.5"
             }
@@ -219,11 +174,37 @@ export default function ExploreScreen() {
             <Text
               size="xs"
               bold
-              className={category === code ? "text-primary" : "text-tertiary-foreground"}
+              className={
+                category === null ? "text-primary" : "text-tertiary-foreground"
+              }
             >
-              {CATEGORY_LABELS[code]}
+              All
             </Text>
           </Pressable>
+        </Animated.View>
+        {CATEGORIES.map((code) => (
+          <Animated.View key={code} layout={layoutTransition(reduced)}>
+            <Pressable
+              onPress={() => setCategory(category === code ? null : code)}
+              className={
+                category === code
+                  ? "rounded-full border border-primary bg-accent px-3 py-1.5"
+                  : "rounded-full border border-border bg-background px-3 py-1.5"
+              }
+            >
+              <Text
+                size="xs"
+                bold
+                className={
+                  category === code
+                    ? "text-primary"
+                    : "text-tertiary-foreground"
+                }
+              >
+                {CATEGORY_LABELS[code]}
+              </Text>
+            </Pressable>
+          </Animated.View>
         ))}
       </ScrollView>
 
@@ -233,10 +214,7 @@ export default function ExploreScreen() {
         campus and the only evidence was the subtitle's "of campus".
       */}
       {mode === "list" && notice ? (
-        <HStack
-          space="sm"
-          className="mx-5 mb-1 items-center rounded-xl bg-foreground px-3 py-2"
-        >
+        <HStack className="mx-5 mb-1 items-center gap-2 rounded-2xl bg-foreground px-4 py-3">
           <Ionicons name="information-circle" size={14} color={colors.background} />
           <Text size="2xs" className="flex-1 text-background">
             {notice}
@@ -264,38 +242,20 @@ export default function ExploreScreen() {
       ) : null}
 
       {guild.isPending ? (
-        <Box className="min-h-40 flex-1 items-center justify-center gap-2.5 p-6">
-          <ActivityIndicator color={colors.primary} />
-          <Text size="sm" className="text-center text-tertiary-foreground">
-            Finding quests near you…
-          </Text>
-        </Box>
+        <StatusBlock variant="loading" label="Finding quests near you…" />
       ) : null}
 
       {guild.error ? (
-        <Box className="min-h-40 flex-1 items-center justify-center gap-2.5 p-6">
-          <Ionicons
-            name="cloud-offline-outline"
-            size={28}
-            color={colors.textSecondary}
-          />
-          <Text size="sm" className="text-center text-tertiary-foreground">
-            {describeError(guild.error)}
-          </Text>
-          <Pressable
-            className="rounded-full bg-primary px-4 py-2"
-            onPress={() => void guild.refetch()}
-            accessibilityRole="button"
-          >
-            <Text size="xs" bold className="text-primary-foreground">
-              Try again
-            </Text>
-          </Pressable>
-        </Box>
+        <StatusBlock
+          variant="error"
+          title="Could not load the Guild"
+          error={guild.error}
+          onRetry={() => void guild.refetch()}
+        />
       ) : null}
 
       {!guild.isPending && !guild.error && mode === "map" ? (
-        <Box className="flex-1 gap-2.5 px-5 pt-3 pb-5">
+        <Box className="flex-1 gap-3 px-5 pt-2 pb-8">
           <QuestDiscoveryMap
             quests={visible}
             userLocation={location}
@@ -334,11 +294,14 @@ export default function ExploreScreen() {
       ) : null}
 
       {!guild.isPending && !guild.error && mode === "list" ? (
-        <FlatList
+        <Animated.FlatList
           className="flex-1"
           data={visible}
           keyExtractor={(quest) => quest.id}
-          contentContainerClassName="gap-3 p-5"
+          itemLayoutAnimation={layoutTransition(reduced)}
+          contentContainerClassName={
+            visible.length === 0 ? LAYOUT.listContentEmpty : LAYOUT.listContent
+          }
           showsVerticalScrollIndicator={false}
           onRefresh={() => void guild.refetch()}
           refreshing={guild.isFetching && !guild.isPending}
@@ -349,37 +312,34 @@ export default function ExploreScreen() {
             array — React then throws "Failed to set an indexed property".
           */
           ListEmptyComponent={
-            <View className="min-h-40 flex-1 items-center justify-center gap-2.5 p-6">
-              <Ionicons
-                name="search-outline"
-                size={28}
-                color={colors.textTertiary}
+            search || category ? (
+              <StatusBlock
+                variant="empty"
+                icon="search-outline"
+                title="No matching quests"
+                body="No quests match these filters on this page."
+                actionLabel="Clear filters"
+                onAction={() => {
+                  setCategory(null);
+                  setSearch("");
+                }}
               />
-              <Text size="sm" className="text-center text-tertiary-foreground">
-                {search || category
-                  ? "No quests match these filters on this page."
-                  : onCampus
+            ) : (
+              <StatusBlock
+                variant="empty"
+                icon="compass-outline"
+                title="No open quests nearby"
+                body={
+                  onCampus
                     ? `No open quests within ${GUILD_RADIUS_KM} km of campus.`
-                    : `No open quests within ${GUILD_RADIUS_KM} km of you.`}
-              </Text>
-              {search || category ? (
-                <Pressable
-                  className="rounded-full bg-primary px-4 py-2"
-                  onPress={() => {
-                    setCategory(null);
-                    setSearch("");
-                  }}
-                  accessibilityRole="button"
-                >
-                  <Text size="xs" bold className="text-primary-foreground">
-                    Clear filters
-                  </Text>
-                </Pressable>
-              ) : null}
-            </View>
+                    : `No open quests within ${GUILD_RADIUS_KM} km of you.`
+                }
+              />
+            )
           }
-          renderItem={({ item }) => (
+          renderItem={({ item, index }: { item: Quest; index: number }) => (
             <QuestCard
+              index={index}
               onPress={() => openQuest(item)}
               quest={{
                 id: item.id,
@@ -408,6 +368,6 @@ export default function ExploreScreen() {
           )}
         />
       ) : null}
-    </SafeAreaView>
+    </Screen>
   );
 }

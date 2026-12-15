@@ -1,4 +1,5 @@
 from django.contrib.auth.hashers import check_password, make_password
+from django.core import mail
 from django.http import HttpResponse
 from rest_framework.test import APIClient
 
@@ -17,6 +18,7 @@ class AuthTests(ApiTestMixin):
             email="hero@questly.app",
             phone_number="+6280000000001",
             password=make_password(PASSWORD),
+            is_email_verified=True,
         )
 
     def test_login_returns_token_pair(self) -> None:
@@ -113,6 +115,7 @@ class AuthTests(ApiTestMixin):
             email="rival@questly.app",
             phone_number="+6280000000002",
             password=make_password(PASSWORD),
+            is_email_verified=True,
         )
         foreign = self.login("rival@questly.app")
         tokens = self.login()
@@ -171,6 +174,7 @@ class RegisterTests(ApiTestMixin):
             email="hero@questly.app",
             phone_number="+6280000000001",
             password=make_password(PASSWORD),
+            is_email_verified=True,
         )
 
     def register(self, **overrides: str) -> HttpResponse:
@@ -289,6 +293,19 @@ class RegisterTests(ApiTestMixin):
         self.assertEqual(response.status_code, 201)
         user = User.objects.get(email="newcomer@questly.app")
         self.assertTrue(check_password(password, user.password))
+
+        # The account is created unverified, so login needs the OTP confirmed
+        # first; the code is in the message the registration sent.
+        code = next(
+            token
+            for token in str(mail.outbox[0].body).split()
+            if len(token.strip(".")) == 6 and token.strip(".").isdigit()
+        ).strip(".")
+        verified = self.post(
+            "/api/v1/auth/verify-otp/",
+            {"email": user.email, "code": code},
+        )
+        self.assertEqual(verified.status_code, 200)
 
         login = self.post(
             "/api/v1/auth/login/",

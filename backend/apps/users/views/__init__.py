@@ -24,7 +24,14 @@ from .admin_verification import (
     verification_detail,
     verification_queue,
 )
-from .auth import login, logout, refresh, register
+from .auth import (
+    login,
+    logout,
+    refresh,
+    register,
+    resend_otp,
+    verify_otp,
+)
 from .listing import index
 from .profile import avatar, me, public_profile
 from .verification import my_verification
@@ -45,7 +52,9 @@ __all__ = [
     "refresh",
     "register",
     "reject_verification",
+    "resend_otp",
     "suspend_user",
     "verification_detail",
     "verification_queue",
+    "verify_otp",
 ]

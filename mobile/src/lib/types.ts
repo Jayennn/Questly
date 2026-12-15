@@ -50,6 +50,12 @@ export interface LoginResponse {
   tokens: TokenPair;
 }
 
+/** `POST /auth/register/` answers with the address to verify, not a session. */
+export interface RegisterResponse {
+  email: string;
+  verification_required: boolean;
+}
+
 export type QuestStatus =
   | "open"
   | "applied"
@@ -169,6 +175,43 @@ export type EvidenceModeration = "approved" | "flagged" | "removed";
 export interface QuestEvidenceList {
   count: number;
   results: QuestEvidence[];
+}
+
+/**
+ * One application as the Quest Giver sees it (E-27).
+ *
+ * `account_status` and `verification_status` are moderation state, present only
+ * on the owner-facing list: a candidate may have been sanctioned after applying,
+ * and the Quest Giver has to see that before deciding. The server still refuses
+ * to approve a suspended or unverified applicant (E-28); this is what lets the
+ * screen say why instead of offering a button that fails.
+ */
+export interface QuestApplicant {
+  id: string;
+  quest_id: string;
+  adventurer: {
+    id: string;
+    username: string;
+    level: number;
+    trust_score: string;
+    account_status: AccountStatus;
+    verification_status: VerificationStatus;
+  };
+  status: "applied" | "accepted" | "rejected" | "withdrawn";
+  message: string;
+  applied_at: string;
+  decided_at: string | null;
+}
+
+/**
+ * `GET quests/{id}/applicants/` — E-27.
+ *
+ * `pending_decision` counts applications still in `applied`, so the sheet can
+ * show how many people are waiting without recounting the list itself.
+ */
+export interface QuestApplicantList {
+  results: QuestApplicant[];
+  pending_decision: number;
 }
 
 /**
@@ -360,8 +403,9 @@ export interface Wallet {
 /**
  * A destination saved once, then chosen per withdrawal.
  *
- * `account_number` is masked by the server, never here: a full number in the
- * client is one that ends up in a screenshot.
+ * `account_number` is the masked display value. `account_number_full` is the
+ * owner-scoped full number the withdrawal screen shows as the destination; both
+ * come from the server, never masked client-side.
  */
 export interface BankAccount {
   id: string;
@@ -370,7 +414,10 @@ export interface BankAccount {
   bank_short_name: string;
   /** Legal name, e.g. `PT Bank Negara Indonesia (Persero) Tbk`. */
   bank_full_name: string;
+  /** Masked, e.g. `******7890`. */
   account_number: string;
+  /** Full number, owner-scoped, for the withdrawal confirmation. */
+  account_number_full: string;
   account_holder_name: string;
   /**
    * What made the platform believe this account belongs to its owner.

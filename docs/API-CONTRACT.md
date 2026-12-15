@@ -1,8 +1,8 @@
 # Questly — API Contract
 
 **File:** `docs/API-CONTRACT.md`
-**Version:** 1.17
-**Date:** 21 October 2026 (**aligned with the built system 14 December 2026**)
+**Version:** 1.20
+**Date:** 15 December 2026 (**aligned with the built system 15 December 2026**)
 **Status:** Revised after lecturer decisions, then reconciled with the implementation. Supersedes version 1.11 and earlier versions, archived at `docs/archive/QUESTLY-API-CONTRACT-2026-001-v1.0.md`
 **Document Owner:** Gian Alharitz Ueldy Secondri (NIM 11241033)
 **Protocol:** HTTP/JSON (REST), Django REST Framework
@@ -575,56 +575,62 @@ Two boundaries deserve precision (R-19):
 
 Email and phone are account identifiers and are treated as sensitive: neither is exposed to another user (E-13), and the duplicate checks below do not reveal which field matched beyond the code itself. The email is stored lowercased — see the enforcement table below for why that matters to E-02.
 
-**Response `201 Created`**
+**Response `201 Created`** (as built, v1.19 — email OTP verification)
 
 ```json
 {
   "success": true,
   "message": "User registered successfully",
   "data": {
-    "id": "9f2c7a10-3d51-4d8e-9a51-6a0c1f2b7d13",
-    "username": "Rani Puspita",
     "email": "adventurer@example.com",
-    "phone_number": "+6281234567890",
-    "full_name": null,
-    "photo_url": null,
-    "bio": "",
-    "social_media": "",
-    "role": "user",
-    "account_status": "active",
-    "verification_status": "unverified",
-    "level": 1,
-    "experience": 0,
-    "trust_score": "0.00",
-    "created_at": "2026-10-20T07:15:00Z",
-    "updated_at": "2026-10-20T07:15:00Z"
+    "verification_required": true
   }
 }
 ```
+
+The account is created with `is_email_verified = false`. A six-digit numeric
+code is generated, stored hashed in the shared cache with a 10-minute TTL, and
+emailed through the configured mailer (Gmail SMTP when `EMAIL_HOST_USER` is set,
+console backend locally). No JWT is issued until
+the code is confirmed by E-70. `USER.is_email_verified` defaults to `false` for
+new rows; accounts that predate this rule were marked verified by the migration
+so existing logins keep working.
 
 `account_status` and `verification_status` are reported separately from version 1.1 onward (Spec §4.5).
 
 **Three shapes differ from the pre-build design, and the build is authoritative
 (v1.17).** Each is deliberate, not an omission:
 
-- **No tokens.** E-01 issues none; the client calls E-02. That keeps exactly one
-  code path responsible for starting a session, so a registration cannot leave a
-  half-created session behind. The pre-build example's `access_token` /
-  `refresh_token` pair is not returned.
+- **No tokens.** E-01 issues none; the client confirms the emailed code at E-70
+  and receives a session there. That keeps exactly one code path responsible for
+  starting a session, so a registration cannot leave a half-created session
+  behind. The pre-build example's `access_token` / `refresh_token` pair is not
+  returned.
 - **No wallet object.** The wallet and its ledger account are still created
-  (side effect 2 below), but the response carries the profile only — the balance
-  is E-14's answer, and duplicating it here would be a second source for a number
-  that starts at zero.
+  lazily on first use (side effect 2 below), and the response carries only the
+  address and the verification flag — the balance is E-14's answer, and
+  duplicating it here would be a second source for a number that starts at zero.
 - **`xp` is `experience`, and money is a string.** The gamification column is
   `experience` (E-11's shape), and every `Decimal` is serialised as a string, so
   `trust_score` is `"0.00"`, not `0.00`.
+
+**Unverified signup recovery (v1.20).** A duplicate is judged against
+**verified** accounts only. An unverified row on the submitted `email` is the
+same person finishing a signup whose code never arrived: E-01 updates that
+row's `username`, `phone_number` and `password`, issues a fresh code (inside
+the 60-second resend cooldown it skips sending — the code already in the inbox
+is still valid) and answers the same `201` shape. When the submitted
+`username` or `phone_number` is held by a *different* unverified row, that
+stale row is deleted first and registration proceeds. An email, username or
+phone held by a **verified** account is still refused with `400
+VALIDATION_ERROR` on that field, before anything is deleted.
 
 **Validation and errors**
 
 | Status | Code | Condition |
 |---|---|---|
 | `400` | `VALIDATION_ERROR` | Any field fails its rules; `details` lists every failure, keyed by field |
-| `429` | `RATE_LIMITED` | Registration throttling |
+| `429` | `RATE_LIMITED` | Registration throttling (`register` scope) |
 
 A duplicate email or phone number is a `400`, not a `409`: the model fields are unique, so the serializer's uniqueness validator rejects them like any other field error and names the field in `details` (`{"email": [...]}` or `{"phone_number": [...]}`). Version 1.14 and earlier listed `EMAIL_ALREADY_REGISTERED` / `PHONE_ALREADY_REGISTERED` here; neither code has ever been raised by this endpoint, and the phone one lost its only other writer when `phone_number` became read-only (§6).
 
@@ -665,9 +671,12 @@ sign-up (`§6`), so it could never be corrected.
    - There is no `USER_GAMIFICATION` table. Level, experience and Trust Score are
      columns on `USER`, and XP history is `XP_TRANSACTION`. `ERD.md` still draws
      `USER_GAMIFICATION`; this is the delta, and the columns are the authority.
-3. **No `Session` row and no tokens:** the client calls E-02, which is the only
-   issuer of a session.
-4. **No `USER_VERIFICATION` row exists yet;** `verification_status` is
+3. **No `Session` row and no tokens:** the client calls E-70 with the emailed
+   code, which is the only path that issues a session for a new account.
+4. **One verification code:** generated with 6 digits, stored hashed in the
+   shared cache for 10 minutes, and emailed to the registered address. A
+   60-second resend cooldown starts at the same time.
+5. **No `USER_VERIFICATION` row exists yet;** `verification_status` is
    `unverified`, so `full_name` reads `null` until an identity submission is
    approved.
 
@@ -730,6 +739,7 @@ The variant is selected by the account's role, never by a request field. A clien
 |---|---|---|
 | `400` | `VALIDATION_ERROR` | Missing or malformed field |
 | `401` | `INVALID_CREDENTIALS` | Email unknown **or** password wrong — deliberately the same code for both (SD-002), so accounts cannot be enumerated |
+| `403` | `EMAIL_NOT_VERIFIED` | Credentials match but `is_email_verified = false`. A fresh code is emailed unless the 60-second cooldown is active; the client continues at E-70 |
 | `403` | `ACCOUNT_BANNED` | `account_status = banned` (SD-002 "blocked or suspended"; a ban blocks login entirely) |
 | `429` | `RATE_LIMITED` | Throttling |
 
@@ -740,6 +750,7 @@ The variant is selected by the account's role, never by a request field. A clien
 1. New `Session` row; failure counter reset for the identifier.
 2. Successful login is not written to `AUDIT_LOG` (which records Admin actions and transactions per FR-042); it goes to the authentication log.
 3. Five consecutive `INVALID_CREDENTIALS` for one identifier within 15 minutes produce `429` for that identifier even with the correct password. This is the credential-stuffing defence that lets user story 8 stay a simple form without becoming a guessing oracle.
+4. When credentials match an unverified account, the response is `403 EMAIL_NOT_VERIFIED` and a fresh code is issued if the resend cooldown is clear.
 
 ### 4.3 E-03 — Refresh tokens
 
@@ -791,6 +802,86 @@ The endpoint is also the only place where a token is accepted from JSON, and it 
 1. The `Session` row identified by `sid` is deleted (or, with `all_devices`, all sessions of the account).
 2. Every access and refresh token bound to that `sid` becomes unusable immediately, because `sid` is checked against the session table on every request.
 3. No audit entry (logout is not an Admin action and moves no money).
+
+---
+
+### 4.5 E-70 — Verify email OTP
+
+`POST /api/v1/auth/verify-otp/` — public — email verification
+
+**Request body**
+
+| Field | Type | Required | Rules |
+|---|---|---|---|
+| `email` | string | Yes | The registered address; matched case-insensitively |
+| `code` | string | Yes | Six-digit numeric OTP emailed at registration or by E-71 |
+
+**Response `200 OK`** — same shape as E-02's user variant
+
+```json
+{
+  "success": true,
+  "message": "Email verified successfully",
+  "data": {
+    "user": { "id": "…", "email": "…" },
+    "tokens": { "access": "…", "refresh": "…" }
+  }
+}
+```
+
+A valid code sets `USER.is_email_verified = true`, deletes the code, and issues
+an access/refresh pair.
+
+**Errors**
+
+| Status | Code | Condition |
+|---|---|---|
+| `400` | `VALIDATION_ERROR` | Missing or malformed `email` / `code` field |
+| `400` | `OTP_INVALID` | Wrong code, malformed code, unknown address, or the code was burned by 5 wrong guesses |
+| `400` | `OTP_EXPIRED` | No code on file, or the 10-minute TTL has elapsed |
+| `429` | `RATE_LIMITED` | `otp-verify` throttling |
+
+**Side effects**
+
+1. The code record is deleted from the cache (single-use).
+2. `USER.is_email_verified = true`.
+3. The 60-second resend cooldown is cleared.
+4. Access and refresh JWTs are returned; no session row is created beyond the
+   existing token model.
+
+### 4.6 E-71 — Resend email OTP
+
+`POST /api/v1/auth/resend-otp/` — public
+
+**Request body**
+
+| Field | Type | Required | Rules |
+|---|---|---|---|
+| `email` | string | Yes | Valid email address |
+
+**Response `200 OK`**
+
+```json
+{
+  "success": true,
+  "message": "If the account needs verification, a new code has been sent."
+}
+```
+
+The response is deliberately identical for unknown addresses and already-verified
+accounts, so the endpoint cannot be used to enumerate accounts.
+
+**Errors**
+
+| Status | Code | Condition |
+|---|---|---|
+| `400` | `VALIDATION_ERROR` | Missing or malformed `email` |
+| `429` | `OTP_COOLDOWN` | A code was issued for this address less than 60 seconds ago |
+| `429` | `RATE_LIMITED` | `otp-resend` throttling |
+
+**Side effects** — for an unverified account, a fresh six-digit code replaces the
+previous one in the cache (10-minute TTL), is emailed, and restarts the
+60-second cooldown.
 
 ---
 
@@ -3461,6 +3552,10 @@ Codes are stable. A code is never reused for a different meaning, and a client m
 | `REFRESH_REPLAY_DETECTED` | 401 | An already-rotated refresh token was presented; the session is revoked |
 | `SESSION_TERMINATED` | 401 | Account is banned, so the session was force-closed |
 | `INVALID_CREDENTIALS` | 401 | Unknown email or wrong password, deliberately indistinguishable |
+| `EMAIL_NOT_VERIFIED` | 403 | Credentials match but `USER.is_email_verified` is false; a fresh OTP is sent when the cooldown allows |
+| `OTP_INVALID` | 400 | Wrong or malformed OTP, unknown address, or the code was burned by 5 wrong guesses |
+| `OTP_EXPIRED` | 400 | No OTP on file or the 10-minute TTL elapsed |
+| `OTP_COOLDOWN` | 429 | Resend requested less than 60 seconds after the previous code |
 | `FORBIDDEN_ROLE` | 403 | Authenticated but not an Admin on an Admin endpoint, an Admin token on a user endpoint, or a token presented at a path outside its role |
 | `FORBIDDEN_RESOURCE` | 403 | Authenticated but not the owner or counterparty of a Guild-visible resource (§3.6.3) |
 | `ACCOUNT_BANNED` | 403 | `account_status = banned`; login and every write are refused |
@@ -4058,6 +4153,9 @@ and a client reading the server agree.
 | `GET /api/v1/wallet/banks/` | `GET` | any authenticated account |
 
 A saved account carries `bank_code`, `account_number` and `account_holder_name`.
+`account_number` stays masked; `account_number_full` carries the owner's full
+number for the withdrawal screen's destination confirmation. Every response
+carrying it is owner-scoped, and withdrawal history keeps only the masked copy.
 **The holder name is checked against the verified legal name at save time**, and a
 mismatch answers `403 BANK_ACCOUNT_HOLDER_MISMATCH`. A duplicate
 `(user, bank_code, account_number)` answers `409 BANK_ACCOUNT_ALREADY_SAVED`.
@@ -4133,6 +4231,9 @@ every field an operator needs.
 
 | Version | Date | Author | Changes |
 |---|---|---|---|
+| 1.20 | 15 December 2026 | Gian Alharitz Ueldy Secondri | **Unverified duplicate registration recovery.** E-01 judges identifier duplicates against verified accounts only: re-registering on an unverified email updates that row's username, phone and password and resends the OTP (respecting the 60-second cooldown), and a username or phone held by a stale unverified row is cleared so a corrected registration succeeds. Verified email/username/phone remain refused with `VALIDATION_ERROR`. `purge_unverified_users` runs in the maintenance job to delete unverified accounts older than 24 hours. No route or response shape changed. |
+| 1.19 | 15 December 2026 | Gian Alharitz Ueldy Secondri | **Email OTP verification.** E-01 now creates an unverified account, sends a six-digit code, and returns `{email, verification_required: true}` with no tokens. New E-70 (`POST /api/v1/auth/verify-otp/`) confirms the code, sets `USER.is_email_verified`, and issues JWTs; new E-71 (`POST /api/v1/auth/resend-otp/`) resends with a 60-second cooldown and a generic response. E-02 refuses an unverified login with `403 EMAIL_NOT_VERIFIED` and sends a fresh code when allowed. New codes: `EMAIL_NOT_VERIFIED`, `OTP_INVALID`, `OTP_EXPIRED`, `OTP_COOLDOWN`. |
+| 1.18 | 15 December 2026 | Gian Alharitz Ueldy Secondri | §25.6.1 adds `account_number_full` to the owner-scoped saved-destination payload for the withdrawal screen's destination confirmation. `account_number` remains masked everywhere, and withdrawal history keeps the masked copy. No route changed. |
 | 1.0 | 20 October 2026 | Gian Alharitz Ueldy Secondri | First complete API contract: 24 sections, 61 endpoints (E-01 to E-61), 42 FR traced, cross-cutting transport, authentication, authorization, error, pagination, idempotency, upload, moderation, state-machine, and rate-limit contracts |
 | 1.1 | 20 October 2026 | Gian Alharitz Ueldy Secondri | Revised against specification 2.2 and the review of 20 October 2026. Money rewritten as a double-entry ledger with complete posting tables and derived balances; withdrawal state machine, payout callback, and reconciliation added; webhook rewritten around a provider boundary with event identity and late-settlement handling; idempotency persisted as an operation record; verification and sanction state separated; multiple applications, `applied` cancellation, deadline enforcement, reassignment isolation, precise-location authorization, KTP retention policy, idempotent Admin deletion, report resolution, reproducible gamification, a single account gate, per-class moderation, sequence-based polling, and corrected schemas, enums, ordering, and pagination. Endpoints E-62 to E-67 added; endpoints E-01 to E-61 retained unchanged in number. Sections 25 to 27 added. Previous version archived at `docs/archive/QUESTLY-API-CONTRACT-2026-001-v1.0.md` |
 | 1.2 | 20 October 2026 | Gian Alharitz Ueldy Secondri | Corrected the contradictions found by the second review (N-01 to N-13) without changing the architecture. `application_status` split into `rejected`, `withdrawn`, `expired`, `cancelled_by_giver`, and `cancelled_by_admin`, with a matching `quest_cancelled` notification. Quest detail restricted to participants once a quest leaves `open`. `conversation_id` added to the chat history read, and the reassignment read path made usable. Location history readable by both participants while `completed` and never writable. Verification approval no longer refuses a sanctioned account. Admin single-user balance totals permitted and bounded. `report_id` optional on message deletion. Bounded pagination and retired-code claims made accurate. Endpoint count corrected to six added. Specification §5.5 item 3 and §8.4 item 5 synced; ERD nullability and enum case corrected |

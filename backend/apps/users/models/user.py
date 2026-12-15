@@ -8,6 +8,12 @@ from apps.users.enums import AccountStatus, Role, VerificationStatus
 
 # Create your models here.
 class User(models.Model):
+    # How long an unverified signup keeps its identifiers. The recovery path in
+    # `services.auth.register_user` clears stale claims on demand; this bound is
+    # what the sweep (`purge_unverified_users`) enforces when the owner never
+    # comes back. Verified accounts are never purged, whatever their age.
+    UNVERIFIED_SIGNUP_MAX_AGE_HOURS = 24
+
     objects = models.Manager()
 
     id = models.UUIDField(
@@ -37,6 +43,12 @@ class User(models.Model):
         choices=VerificationStatus.choices,
         default=VerificationStatus.UNVERIFIED,
     )
+
+    # Whether the account has proven control of its email address with the
+    # six-digit OTP sent at registration. Separate from `verification_status`,
+    # which is identity (KTP) review: an account can be email-verified and
+    # identity-unverified, and it cannot sign in until the email is confirmed.
+    is_email_verified = models.BooleanField(default=False)
 
     # Sanction bookkeeping. Three facts, each with one reader:
     #

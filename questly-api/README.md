@@ -27,10 +27,12 @@ All 123 requests and 393 tests pass against a clean database.
 | `system/Health Check` | `GET /api/v1/health/` | none | 200 `{"status": "ok"}` |
 | `system/Request ID Correlation` | `GET /api/v1/health/` | none, `X-Request-ID` sent | 200 with the id echoed |
 | `system/Readiness Check` | `GET /api/v1/health/ready/` | none | 200 database + cache, or `503` naming the failing one |
-| `auth/Register` | `POST /api/v1/auth/register/` | none | 201 user |
+| `auth/Register` | `POST /api/v1/auth/register/` | none | 201 `{email, verification_required: true}` |
 | `auth/Register (duplicate username)` | `POST /api/v1/auth/register/` | none | 400 `VALIDATION_ERROR`, `details.username` |
 | `auth/Register (invalid fields)` | `POST /api/v1/auth/register/` | none | 400 naming `phone_number` (local `0812…`) and `password` (no digit) |
-| `auth/Login` | `POST /api/v1/auth/login/` | none | 200 user + token pair |
+| `auth/Login` | `POST /api/v1/auth/login/` | none | 200 user + token pair; 403 `EMAIL_NOT_VERIFIED` for an unverified account |
+| `auth/Verify OTP` | `POST /api/v1/auth/verify-otp/` | none | 200 user + token pair (valid code), 400 `OTP_INVALID` / `OTP_EXPIRED` |
+| `auth/Resend OTP` | `POST /api/v1/auth/resend-otp/` | none | 200 generic response, or 429 `OTP_COOLDOWN` |
 | `auth/Refresh Access Token` | `POST /api/v1/auth/refresh/` | refresh token in body | 200 access token |
 | `users/Read My Profile` | `GET /api/v1/users/me/` | bearer | 200 own profile |
 | `users/Update My Profile` | `PATCH /api/v1/users/me/` | bearer | 200 own profile |
@@ -834,7 +836,7 @@ actually does, so the differences are listed rather than hidden:
 
 | Area | Design contract | This build |
 |---|---|---|
-| Register response | 201 with user, wallet, and both tokens | 201 with the user only; call login next |
+| Register response | 201 with user, wallet, and both tokens | 201 with `{email, verification_required: true}`; confirm the emailed OTP at `verify-otp` to receive tokens |
 | Display name | `full_name` | `username` |
 | Refresh | Rotates the pair; replay revokes the session | Returns `access` only; the refresh token is not rotated |
 | Logout | `204`, no body, optional `all_devices` | `200`, requires the refresh token in the body |
@@ -860,7 +862,7 @@ actually does, so the differences are listed rather than hidden:
 | Evidence moderation | `approved`/`pending`/`rejected` with a `202` and a 5-minute retry | `approved`/`flagged`/`removed`, **synchronous, no `pending`, no retry**; `flagged` is still stored and shown |
 | Evidence removal | Not defined | `POST /api/v1/quests/{id}/evidence/{evidence_id}/remove/` — Admin, `reason` 10–300 chars, object deleted |
 | KTP retention | Spec v2.11 §5.7: retained forever, no purge | **5 years** from the decision (`KTP_RETENTION_YEARS`), `retention_until` returned to clients, `manage.py purge_expired_documents` deletes the image; the row survives as `purged` |
-| Withdrawal destination | Inline `bank_code`/`account_number`/`account_holder_name` | `bank_account_id` of a saved account, name-checked against the verified legal name at save time. `GET`/`POST /wallet/bank-accounts/`, `DELETE …/{id}/` |
+| Withdrawal destination | Inline `bank_code`/`account_number`/`account_holder_name` | `bank_account_id` of a saved account, name-checked against the verified legal name at save time. `GET`/`POST /wallet/bank-accounts/`, `DELETE …/{id}/`; saved-account payloads keep `account_number` masked and add owner-scoped `account_number_full` for the withdrawal confirmation |
 | Bank directory | Not defined | `GET /wallet/banks/` serves the closed set `POST` accepts |
 | Default destination | Not defined (deliberately) | `is_default` per account, one per user; the first save is the default and the withdrawal pre-selects it. `PATCH …/{id}/default/` moves or clears it; the payout still names `bank_account_id` |
 | Settlement without a gateway | Not defined | `POST /wallet/top-ups/{id}/simulate/`, `POST /wallet/withdrawals/{id}/simulate/` — **dev/staging only**, gated by `SIMULATION_ENABLED` |

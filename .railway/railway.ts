@@ -140,6 +140,19 @@ export default defineRailway(() => {
       // `*.up.railway.app` domain is appended by the settings module from
       // `RAILWAY_PUBLIC_DOMAIN`, and a custom domain goes in this variable.
       DJANGO_ALLOWED_HOSTS: "healthcheck.railway.app",
+
+      // Transactional email over Gmail SMTP. Only the API sends mail; the
+      // scheduled commands keep the console backend because EMAIL_HOST_USER is
+      // unset there. Set EMAIL_HOST_USER to the Gmail address, EMAIL_HOST_PASSWORD
+      // to a Google app password, and DEFAULT_FROM_EMAIL to the sender; all are
+      // `preserve()`d so a later `apply` never prunes the values set with
+      // `railway variable set`.
+      EMAIL_HOST: "smtp.gmail.com",
+      EMAIL_PORT: "587",
+      EMAIL_USE_TLS: "true",
+      EMAIL_HOST_USER: preserve(),
+      EMAIL_HOST_PASSWORD: preserve(),
+      DEFAULT_FROM_EMAIL: preserve(),
     },
   });
 
@@ -179,7 +192,8 @@ export default defineRailway(() => {
     build: build(),
     start:
       "sh -c 'python manage.py purge_orphan_objects && " +
-      "python manage.py purge_expired_documents'",
+      "python manage.py purge_expired_documents && " +
+      "python manage.py purge_unverified_users'",
     replicas: { [REGION]: 1 },
     deploy: {
       // 03:17 UTC — the same time the systemd timer and the cron file use.

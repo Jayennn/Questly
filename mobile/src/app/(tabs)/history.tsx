@@ -1,21 +1,20 @@
-import { Ionicons } from "@expo/vector-icons";
 import { router } from "expo-router";
 import { useState } from "react";
-import {
-  ActivityIndicator,
-  FlatList,
-  RefreshControl,
-  View,
-} from "react-native";
-import { SafeAreaView } from "react-native-safe-area-context";
+import { ActivityIndicator, FlatList, RefreshControl } from "react-native";
 
+import {
+  Screen,
+  StatusBlock,
+  SurfaceCard,
+  TabHeader,
+} from "@/components/layout";
 import { Box } from "@/components/ui/box";
-import { Button } from "@/components/ui/button";
 import { HStack } from "@/components/ui/hstack";
 import { Pressable } from "@/components/ui/pressable";
+import { SegmentedControl } from "@/components/ui/segmented-control";
 import { Text } from "@/components/ui/text";
 import { VStack } from "@/components/ui/vstack";
-import { colors } from "@/constants/theme";
+import { colors, LAYOUT } from "@/constants/theme";
 import { describeError } from "@/lib/api";
 import {
   CATEGORY_LABELS,
@@ -60,86 +59,57 @@ export default function HistoryScreen() {
   const copy = SCOPE_COPY[scope];
 
   return (
-    <SafeAreaView className="flex-1 bg-background" edges={["top"]}>
+    <Screen edges={["top"]} scroll={false}>
+      {/*
+        The header sits above the list rather than in its `ListHeaderComponent`:
+        the list is remounted per scope (`key={scope}`) to reset its scroll
+        position, and a header inside it would remount too — killing the
+        segmented thumb's spring slide on every switch.
+      */}
+      <VStack className="gap-3 px-5 pt-2 pb-3">
+        <TabHeader
+          inset={false}
+          title="Mission History"
+          subtitle={
+            total > 0 ? (total === 1 ? "1 quest" : `${total} quests`) : undefined
+          }
+        />
+        <SegmentedControl
+          value={scope}
+          onChange={setScope}
+          accessibilityLabel="History scope"
+          options={SCOPES}
+        />
+      </VStack>
       <FlatList
+        className="flex-1"
         // Remounted per scope so the list does not open the other side at the
         // scroll position the first one was left at.
         key={scope}
         data={quests}
         keyExtractor={(quest) => quest.id}
         contentContainerClassName={
-          quests.length === 0 ? "grow px-5 pt-2 pb-8" : "px-5 pt-2 pb-8"
+          quests.length === 0 ? LAYOUT.listContentEmpty : LAYOUT.listContent
         }
         showsVerticalScrollIndicator={false}
-        ListHeaderComponent={
-          <VStack space="xs" className="pb-4">
-            <Text size="2xl" bold className="tracking-tight text-foreground">
-              Mission History
-            </Text>
-            {total > 0 ? (
-              <Text size="xs" className="text-muted-foreground">
-                {total === 1 ? "1 quest" : `${total} quests`}
-              </Text>
-            ) : null}
-            <HStack className="mt-3 flex-row gap-1.5 rounded-full bg-secondary p-[3px]">
-              {SCOPES.map((entry) => (
-                <Pressable
-                  key={entry.value}
-                  onPress={() => setScope(entry.value)}
-                  className={
-                    scope === entry.value
-                      ? "flex-1 items-center rounded-full bg-background py-1.5 shadow-sm"
-                      : "flex-1 items-center rounded-full py-1.5"
-                  }
-                  accessibilityRole="tab"
-                  accessibilityState={{ selected: scope === entry.value }}
-                >
-                  <Text
-                    size="sm"
-                    className={
-                      scope === entry.value
-                        ? "text-foreground"
-                        : "text-tertiary-foreground"
-                    }
-                  >
-                    {entry.label}
-                  </Text>
-                </Pressable>
-              ))}
-            </HStack>
-          </VStack>
-        }
         renderItem={({ item }) => <QuestRow quest={item} scope={scope} />}
         ListEmptyComponent={
           isPending ? (
-            <ActivityIndicator color={colors.primary} className="mt-8" />
+            <StatusBlock variant="loading" />
           ) : error ? (
-            <View className="gap-3 rounded-2xl bg-destructive/10 p-4">
-              <Text size="sm" className="text-destructive">
-                {describeError(error)}
-              </Text>
-              <Button
-                text="Try again"
-                variant="outline"
-                onPress={() => void refetch()}
-              />
-            </View>
+            <StatusBlock
+              variant="error"
+              error={error}
+              title="Could not load your history"
+              onRetry={() => void refetch()}
+            />
           ) : (
-            // `View` rather than `Box`: VirtualizedList clones the empty
-            // component with a style array, and on web `Box` is a raw `div`.
-            <View className="flex-1 items-center justify-center gap-2">
-              <Ionicons
-                name="albums-outline"
-                size={28}
-                color={colors.textTertiary}
-              />
-              <Text size="sm" className="text-foreground">
-                {copy.emptyTitle}
-              </Text>
-              <Text size="sm" className="text-center leading-relaxed text-tertiary-foreground">
-                {copy.emptyBody}
-              </Text>
-            </View>
+            <StatusBlock
+              variant="empty"
+              icon="albums-outline"
+              title={copy.emptyTitle}
+              body={copy.emptyBody}
+            />
           )
         }
         ListFooterComponent={
@@ -177,7 +147,7 @@ export default function HistoryScreen() {
           />
         }
       />
-    </SafeAreaView>
+    </Screen>
   );
 }
 
@@ -217,38 +187,39 @@ function QuestRow({ quest, scope }: { quest: Quest; scope: QuestHistoryScope }) 
 
   return (
     <Pressable
-      className="gap-1.5 border-b border-input py-3.5"
       onPress={() => router.push(`/quest/${quest.id}`)}
       accessibilityRole="button"
       accessibilityLabel={`${quest.title}, ${STATUS_LABELS[quest.status]}`}
     >
-      <HStack className="items-center justify-between gap-3">
-        <Box className={`shrink-0 rounded-full px-2.5 py-1 ${tone.pill}`}>
-          <Text size="2xs" bold className={tone.text}>
-            {STATUS_LABELS[quest.status]}
+      <SurfaceCard>
+        <HStack className="items-center justify-between gap-3">
+          <Box className={`shrink-0 rounded-full px-2.5 py-1 ${tone.pill}`}>
+            <Text size="2xs" bold className={tone.text}>
+              {STATUS_LABELS[quest.status]}
+            </Text>
+          </Box>
+          <Text size="sm" bold className="shrink-0 text-foreground">
+            {formatRupiah(quest.payment_amount)}
           </Text>
-        </Box>
-        <Text size="sm" bold className="shrink-0 text-foreground">
-          {formatRupiah(quest.payment_amount)}
+        </HStack>
+
+        <Text size="md" className="text-foreground" numberOfLines={2}>
+          {quest.title}
         </Text>
-      </HStack>
 
-      <Text size="md" className="text-foreground" numberOfLines={2}>
-        {quest.title}
-      </Text>
-
-      {/*
-        The date is the quest's, not the caller's: `created_at` is when it was
-        posted, which on the "Worked on" side is somebody else's date. Naming the
-        Quest Giver there is what makes the row readable as work taken on rather
-        than work published.
-      */}
-      <Text size="xs" className="text-muted-foreground" numberOfLines={2}>
-        {CATEGORY_LABELS[quest.category]} ·{" "}
-        {scope === "assigned"
-          ? `by @${quest.quest_giver.username} · ${formatDate(quest.created_at)}`
-          : `Published ${formatDate(quest.created_at)}`}
-      </Text>
+        {/*
+          The date is the quest's, not the caller's: `created_at` is when it was
+          posted, which on the "Worked on" side is somebody else's date. Naming the
+          Quest Giver there is what makes the row readable as work taken on rather
+          than work published.
+        */}
+        <Text size="xs" className="text-muted-foreground" numberOfLines={2}>
+          {CATEGORY_LABELS[quest.category]} ·{" "}
+          {scope === "assigned"
+            ? `by @${quest.quest_giver.username} · ${formatDate(quest.created_at)}`
+            : `Published ${formatDate(quest.created_at)}`}
+        </Text>
+      </SurfaceCard>
     </Pressable>
   );
 }

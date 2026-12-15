@@ -1,3 +1,5 @@
+import { SubmitError } from "@/components/feedback";
+import { SurfaceCard } from "@/components/layout";
 import { Button } from "@/components/ui/button";
 import { HStack } from "@/components/ui/hstack";
 import { Heading } from "@/components/ui/heading";
@@ -9,23 +11,18 @@ import { describeError } from "@/lib/api";
 import { formatRupiah } from "@/lib/format";
 import type { Withdrawal } from "@/lib/types";
 import { Ionicons } from "@expo/vector-icons";
-import { ActivityIndicator, ScrollView } from "react-native";
+import { ActivityIndicator } from "react-native";
 
 import {
-  backButtonClass,
-  contentContainerClass,
   devButtonClass,
   devTextClass,
-  errorClass,
   failureCodeClass,
-  headerClass,
   sandboxActionsClass,
   sandboxClass,
   sandboxNoteClass,
   sandboxTextClass,
   statusBodyClass,
   statusSectionClass,
-  summaryClass,
   SummaryRow,
 } from "./styles";
 
@@ -56,31 +53,12 @@ export function WithdrawalStatusView({
   const settled = withdrawal.status !== "processing";
 
   return (
-    <ScrollView
-      className="flex-1"
-      contentContainerClassName={contentContainerClass}
-      showsVerticalScrollIndicator={false}
-    >
-      <HStack className={headerClass}>
-        <Pressable
-          className={backButtonClass}
-          onPress={onReset}
-          hitSlop={8}
-          accessibilityRole="button"
-          accessibilityLabel="Go back"
-        >
-          <Ionicons name="arrow-back" size={20} color={colors.textPrimary} />
-        </Pressable>
-        <Heading size="md" className="text-foreground">
-          Penarikan
-        </Heading>
-      </HStack>
-
+    <VStack className="gap-5">
       <VStack className={statusSectionClass}>
         {withdrawal.status === "processing" ? (
           <>
             <ActivityIndicator size="large" color={colors.primary} />
-            <Heading size="md" className="text-foreground">
+            <Heading size="md" bold className="tracking-tight text-foreground">
               Sedang diproses
             </Heading>
             <Text size="sm" className={statusBodyClass}>
@@ -91,7 +69,7 @@ export function WithdrawalStatusView({
         ) : withdrawal.status === "succeeded" ? (
           <>
             <Ionicons name="checkmark-circle" size={44} color={colors.success} />
-            <Heading size="md" className="text-foreground">
+            <Heading size="md" bold className="tracking-tight text-foreground">
               Dana terkirim
             </Heading>
             <Text size="sm" className={statusBodyClass}>
@@ -101,7 +79,7 @@ export function WithdrawalStatusView({
         ) : withdrawal.status === "reversed" ? (
           <>
             <Ionicons name="return-down-back" size={44} color={colors.warning} />
-            <Heading size="md" className="text-foreground">
+            <Heading size="md" bold className="tracking-tight text-foreground">
               Dana dikembalikan
             </Heading>
             <Text size="sm" className={statusBodyClass}>
@@ -112,7 +90,7 @@ export function WithdrawalStatusView({
         ) : (
           <>
             <Ionicons name="close-circle" size={44} color={colors.error} />
-            <Heading size="md" className="text-foreground">
+            <Heading size="md" bold className="tracking-tight text-foreground">
               Penarikan gagal
             </Heading>
             <Text size="sm" className={statusBodyClass}>
@@ -129,7 +107,7 @@ export function WithdrawalStatusView({
         ) : null}
       </VStack>
 
-      <VStack className={summaryClass}>
+      <SurfaceCard padded={false} className="px-4 py-1">
         <SummaryRow label="Bank" value={withdrawal.bank_code} />
         <SummaryRow label="Rekening" value={withdrawal.account_number} />
         <SummaryRow label="Atas nama" value={withdrawal.account_holder_name} />
@@ -140,7 +118,7 @@ export function WithdrawalStatusView({
           value={formatRupiah(Number(withdrawal.total_debited))}
           total
         />
-      </VStack>
+      </SurfaceCard>
 
       {/*
         The sandbox has no domestic payout channel, so a payout asked for there
@@ -188,16 +166,12 @@ export function WithdrawalStatusView({
         </VStack>
       ) : null}
 
-      {simulateError ? (
-        <Text size="sm" className={errorClass}>
-          {describeError(simulateError)}
-        </Text>
-      ) : null}
+      {simulateError ? <SubmitError message={describeError(simulateError)} /> : null}
 
       <Button
         text={settled ? "Kembali ke beranda" : "Kembali"}
         onPress={settled ? onHome : onReset}
       />
-    </ScrollView>
+    </VStack>
   );
 }

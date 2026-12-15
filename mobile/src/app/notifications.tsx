@@ -1,9 +1,17 @@
+import { SubmitError } from "@/components/feedback";
+import {
+  AppHeader,
+  Screen,
+  StatusBlock,
+  SurfaceCard,
+} from "@/components/layout";
 import { Box } from "@/components/ui/box";
 import { HStack } from "@/components/ui/hstack";
 import { Pressable } from "@/components/ui/pressable";
+import { SegmentedControl } from "@/components/ui/segmented-control";
 import { Text } from "@/components/ui/text";
 import { VStack } from "@/components/ui/vstack";
-import { colors } from "@/constants/theme";
+import { colors, LAYOUT } from "@/constants/theme";
 import { describeError } from "@/lib/api";
 import {
   NOTIFICATION_PRESENTATION,
@@ -23,13 +31,7 @@ import type { NotificationItem } from "@/lib/types";
 import { Ionicons } from "@expo/vector-icons";
 import { router } from "expo-router";
 import { useState } from "react";
-import {
-  ActivityIndicator,
-  FlatList,
-  RefreshControl,
-  View,
-} from "react-native";
-import { SafeAreaView } from "react-native-safe-area-context";
+import { ActivityIndicator, FlatList, RefreshControl } from "react-native";
 
 type Filter = "all" | "unread";
 
@@ -92,99 +94,77 @@ export default function NotificationsScreen() {
   };
 
   return (
-    <SafeAreaView className="flex-1 bg-background" edges={["top", "bottom"]}>
-      <HStack className="items-center gap-2 px-4 py-2.5">
-        <Pressable
-          className="h-8 w-8 items-center justify-center"
-          onPress={close}
-          hitSlop={8}
-          accessibilityRole="button"
-          accessibilityLabel="Close notifications"
-        >
-          <Ionicons name="chevron-back" size={20} color={colors.textPrimary} />
-        </Pressable>
-        <Text size="lg" bold className="flex-1 text-foreground" numberOfLines={1}>
-          Notifications
-        </Text>
-        <Pressable
-          className="px-1 py-1.5"
-          onPress={() => markAll.mutate()}
-          disabled={unreadCount === 0 || markAll.isPending}
-          accessibilityRole="button"
-          accessibilityState={{ disabled: unreadCount === 0 }}
-        >
-          <Text
-            size="xs"
-            bold
-            className={
-              unreadCount === 0 || markAll.isPending
-                ? "text-tertiary-foreground"
-                : "text-primary"
+    <Screen
+      edges={["top", "bottom"]}
+      scroll={false}
+      header={
+        <Box>
+          <AppHeader
+            align="left"
+            title="Notifications"
+            onBack={close}
+            backLabel="Close notifications"
+            right={
+              <Pressable
+                className={
+                  unreadCount === 0 || markAll.isPending
+                    ? "rounded-full px-3 py-1.5"
+                    : "rounded-full bg-accent px-3 py-1.5"
+                }
+                onPress={() => markAll.mutate()}
+                disabled={unreadCount === 0 || markAll.isPending}
+                accessibilityRole="button"
+                accessibilityState={{ disabled: unreadCount === 0 }}
+              >
+                <Text
+                  size="xs"
+                  bold
+                  className={
+                    unreadCount === 0 || markAll.isPending
+                      ? "text-tertiary-foreground"
+                      : "text-primary"
+                  }
+                  numberOfLines={1}
+                >
+                  Mark all read
+                </Text>
+              </Pressable>
             }
-            numberOfLines={1}
-          >
-            Mark all read
-          </Text>
-        </Pressable>
-      </HStack>
+          />
 
-      {markAll.error ? (
-        <Text size="xs" className="mx-4 mb-2 leading-snug text-destructive">
-          {describeError(markAll.error)}
-        </Text>
-      ) : null}
+          {markAll.error ? (
+            <Box className="px-5 pb-2">
+              <SubmitError message={describeError(markAll.error)} />
+            </Box>
+          ) : null}
 
-      <HStack className="mx-4 mb-2 gap-0.5 self-start rounded-full bg-secondary p-[3px]">
-        {(["all", "unread"] as const).map((value) => (
-          <Pressable
-            key={value}
-            onPress={() => setFilter(value)}
-            className={
-              filter === value
-                ? "rounded-full bg-primary px-3.5 py-1.5"
-                : "rounded-full px-3.5 py-1.5"
-            }
-            accessibilityRole="button"
-            accessibilityState={{ selected: filter === value }}
-          >
-            <Text
-              size="xs"
-              bold
-              className={
-                filter === value
-                  ? "text-primary-foreground"
-                  : "text-tertiary-foreground"
-              }
-            >
-              {value === "all"
-                ? "All"
-                : `Unread${unreadCount ? ` (${unreadCount > 99 ? "99+" : unreadCount})` : ""}`}
-            </Text>
-          </Pressable>
-        ))}
-      </HStack>
-
+          <SegmentedControl
+            value={filter}
+            onChange={setFilter}
+            accessibilityLabel="Notification filter"
+            className="mx-5 mb-3 self-start"
+            options={[
+              { value: "all", label: "All" },
+              {
+                value: "unread",
+                label: `Unread${unreadCount ? ` (${unreadCount > 99 ? "99+" : unreadCount})` : ""}`,
+              },
+            ]}
+          />
+        </Box>
+      }
+    >
       {list.isPending ? (
-        <VStack className="min-h-48 flex-1 items-center justify-center gap-2.5 p-8">
-          <ActivityIndicator color={colors.primary} />
-        </VStack>
+        <StatusBlock variant="loading" label="Loading notifications…" />
       ) : null}
 
       {list.error ? (
-        <VStack className="min-h-48 flex-1 items-center justify-center gap-2.5 p-8">
-          <Ionicons name="alert-circle-outline" size={28} color={colors.error} />
-          <Text size="sm" className="text-center text-tertiary-foreground">
-            {describeError(list.error)}
-          </Text>
-          <Pressable
-            className="mt-1 rounded-full bg-secondary px-4 py-2.5"
-            onPress={() => void list.refetch()}
-          >
-            <Text size="sm" bold className="text-primary">
-              Try again
-            </Text>
-          </Pressable>
-        </VStack>
+        <StatusBlock
+          variant="error"
+          title="Could not load notifications"
+          error={list.error}
+          onRetry={() => void list.refetch()}
+        />
       ) : null}
 
       {!list.isPending && !list.error ? (
@@ -192,7 +172,11 @@ export default function NotificationsScreen() {
           className="flex-1"
           data={notifications}
           keyExtractor={(item) => item.id}
-          contentContainerClassName="gap-2 px-4 pb-6"
+          contentContainerClassName={
+            notifications.length === 0
+              ? LAYOUT.listContentEmpty
+              : LAYOUT.listContent
+          }
           showsVerticalScrollIndicator={false}
           refreshControl={
             <RefreshControl
@@ -216,35 +200,35 @@ export default function NotificationsScreen() {
             ) : undefined
           }
           /*
-            A `View`, not a `VStack`: VirtualizedList clones the empty component
-            with `style={[inversionStyle, previous]}`, and on web the gluestack
-            layout primitives render a raw `div`, which cannot take an RN style
-            array.
+            `EmptyState`'s root is a plain `View`, which is what
+            VirtualizedList's cloned empty slot requires on web.
           */
           ListEmptyComponent={
-            <View className="min-h-48 flex-1 items-center justify-center gap-2.5 p-8">
-              <Ionicons
-                name={
-                  filter === "unread"
-                    ? "checkmark-done-outline"
-                    : "notifications-off-outline"
-                }
-                size={28}
-                color={colors.textSecondary}
-              />
-              <Text size="sm" className="text-center text-tertiary-foreground">
-                {filter === "unread"
-                  ? "Nothing unread. You are all caught up."
-                  : "No notifications yet."}
-              </Text>
-            </View>
+            <StatusBlock
+              variant="empty"
+              icon={
+                filter === "unread"
+                  ? "checkmark-done-outline"
+                  : "notifications-off-outline"
+              }
+              title={
+                filter === "unread"
+                  ? "You are all caught up"
+                  : "No notifications yet"
+              }
+              body={
+                filter === "unread"
+                  ? "Nothing unread right now."
+                  : "Updates about your quests will appear here."
+              }
+            />
           }
           renderItem={({ item }) => (
             <NotificationRow notification={item} onPress={() => open(item)} />
           )}
         />
       ) : null}
-    </SafeAreaView>
+    </Screen>
   );
 }
 
@@ -265,50 +249,50 @@ function NotificationRow({
   return (
     <Pressable
       onPress={onPress}
-      className={
-        unread
-          ? "flex-row items-center gap-3 rounded-2xl border border-primary/20 bg-accent p-3"
-          : "flex-row items-center gap-3 rounded-2xl border border-border bg-background p-3"
-      }
       accessibilityRole="button"
       accessibilityLabel={`${presentation?.label ?? notification.type}. ${
         unread ? "Unread." : ""
       }`}
     >
-      <Box
-        className={`h-9 w-9 items-center justify-center rounded-full ${toneBackground}`}
+      <SurfaceCard
+        variant={unread ? "accent" : "default"}
+        className="flex-row items-center gap-3"
       >
-        <Ionicons
-          // The presentation map carries the glyph as a plain string (the bell
-          // reads the same map), so it is narrowed to Ionicons' glyph union.
-          name={
-            (presentation?.icon ??
-              "notifications-outline") as keyof typeof Ionicons.glyphMap
-          }
-          size={18}
-          color={tone}
-        />
-      </Box>
-
-      <VStack className="flex-1 gap-1">
-        <HStack className="items-center gap-2">
-          <Text size="sm" bold className="flex-1 text-foreground" numberOfLines={1}>
-            {presentation?.label ?? notification.type}
-          </Text>
-          <Text size="2xs" className="shrink-0 text-muted-foreground" numberOfLines={1}>
-            {formatNotificationAge(notification.created_at)}
-          </Text>
-        </HStack>
-        <Text
-          size="xs"
-          className="leading-snug text-tertiary-foreground"
-          numberOfLines={2}
+        <Box
+          className={`h-9 w-9 items-center justify-center rounded-full ${toneBackground}`}
         >
-          {notificationSummary(notification)}
-        </Text>
-      </VStack>
+          <Ionicons
+            // The presentation map carries the glyph as a plain string (the bell
+            // reads the same map), so it is narrowed to Ionicons' glyph union.
+            name={
+              (presentation?.icon ??
+                "notifications-outline") as keyof typeof Ionicons.glyphMap
+            }
+            size={18}
+            color={tone}
+          />
+        </Box>
 
-      {unread ? <Box className="h-2 w-2 rounded-full bg-primary" /> : null}
+        <VStack className="flex-1 gap-1">
+          <HStack className="items-center gap-2">
+            <Text size="sm" bold className="flex-1 text-foreground" numberOfLines={1}>
+              {presentation?.label ?? notification.type}
+            </Text>
+            <Text size="2xs" className="shrink-0 text-muted-foreground" numberOfLines={1}>
+              {formatNotificationAge(notification.created_at)}
+            </Text>
+          </HStack>
+          <Text
+            size="xs"
+            className="leading-snug text-tertiary-foreground"
+            numberOfLines={2}
+          >
+            {notificationSummary(notification)}
+          </Text>
+        </VStack>
+
+        {unread ? <Box className="h-2 w-2 rounded-full bg-primary" /> : null}
+      </SurfaceCard>
     </Pressable>
   );
 }

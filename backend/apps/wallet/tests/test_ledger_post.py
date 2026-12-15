@@ -50,6 +50,7 @@ def make_user(index: int) -> User:
         email=f"ledger{index}@questly.app",
         phone_number=f"+62812350{index:05d}",
         password=make_password("Password123!"),
+        is_email_verified=True,
         verification_status=VerificationStatus.VERIFIED,
     )
     VerificationSubmission.objects.create(

@@ -1,3 +1,4 @@
+import { SubmitError } from "@/components/feedback";
 import { Button } from "@/components/ui/button";
 import { HStack } from "@/components/ui/hstack";
 import { Input } from "@/components/ui/input";
@@ -124,8 +125,8 @@ export function QuestRatingSection({ quest }: { quest: Quest }) {
                   minHeight: 72,
                   height: "auto",
                   alignItems: "flex-start",
-                  borderRadius: 8,
-                  paddingVertical: 10,
+                  borderRadius: 16,
+                  paddingVertical: 12,
                 }}
               />
               <Text size="2xs" className="self-end text-tertiary-foreground">
@@ -138,7 +139,7 @@ export function QuestRatingSection({ quest }: { quest: Quest }) {
                 accessibilityLabel="Submit rating"
                 icon={
                   submit.isPending ? (
-                    <ActivityIndicator color={colors.primaryLight} />
+                    <ActivityIndicator color={colors.background} />
                   ) : undefined
                 }
                 text={submit.isPending ? undefined : "Kirim penilaian"}
@@ -168,7 +169,7 @@ export function QuestRatingSection({ quest }: { quest: Quest }) {
           )}
 
           {theirs ? (
-            <VStack className="gap-1 rounded-lg border border-border p-3">
+            <VStack className="gap-1 rounded-2xl border border-border p-4">
               <Text size="xs" bold className="text-foreground" numberOfLines={1}>
                 Penilaian dari {theirs.reviewer.username}
               </Text>
@@ -194,11 +195,7 @@ export function QuestRatingSection({ quest }: { quest: Quest }) {
         </>
       )}
 
-      {submit.error ? (
-        <Text size="xs" className="text-destructive">
-          {describeError(submit.error)}
-        </Text>
-      ) : null}
+      {submit.error ? <SubmitError message={describeError(submit.error)} /> : null}
     </VStack>
   );
 }
@@ -212,7 +209,7 @@ function SubmittedCard({
   subject: string;
 }) {
   return (
-    <VStack className="gap-1.5 rounded-lg border border-border bg-secondary p-3">
+    <VStack className="gap-1.5 rounded-2xl border border-border bg-muted/50 p-4">
       <HStack className="items-center justify-between gap-2">
         <Text
           size="sm"

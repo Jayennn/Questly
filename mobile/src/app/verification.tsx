@@ -3,15 +3,6 @@ import { DetailsStep } from "@/components/verification/details-step";
 import { CardFrame, IntroView } from "@/components/verification/intro-view";
 import { SettledView } from "@/components/verification/settled-view";
 import {
-  backClass,
-  centeredClass,
-  containerClass,
-  errorBoxClass,
-  errorClass,
-  errorTitleClass,
-  flexClass,
-  headerClass,
-  headerTitleClass,
   hintBodyClass,
   hintClass,
   hintTitleClass,
@@ -22,15 +13,12 @@ import {
   titlesClass,
   cameraClass,
 } from "@/components/verification/styles";
+import { AppHeader, Screen, StatusBlock } from "@/components/layout";
 import { WizardFooter } from "@/components/verification/wizard-footer";
 import { Box } from "@/components/ui/box";
-import { Button } from "@/components/ui/button";
-import { Heading } from "@/components/ui/heading";
 import { HStack } from "@/components/ui/hstack";
-import { Pressable } from "@/components/ui/pressable";
 import { Text } from "@/components/ui/text";
 import { VStack } from "@/components/ui/vstack";
-import { colors } from "@/constants/theme";
 import { describeError } from "@/lib/api";
 import { useSubmitVerification, useVerification } from "@/lib/queries";
 import {
@@ -39,16 +27,10 @@ import {
   NIK_LENGTH,
   toIsoDate,
 } from "@/lib/verification";
-import { Ionicons } from "@expo/vector-icons";
 import * as ImagePicker from "expo-image-picker";
 import { router } from "expo-router";
 import { useState } from "react";
-import {
-  ActivityIndicator,
-  KeyboardAvoidingView,
-  Platform,
-} from "react-native";
-import { SafeAreaView, useSafeAreaInsets } from "react-native-safe-area-context";
+import { useSafeAreaInsets } from "react-native-safe-area-context";
 
 /** The two steps the design draws: photograph the card, then confirm its details. */
 type Step = 1 | 2;
@@ -268,29 +250,23 @@ export default function VerificationScreen() {
   };
 
   return (
-    <SafeAreaView className={containerClass} edges={["top"]}>
-      <KeyboardAvoidingView
-        className={flexClass}
-        behavior={Platform.OS === "ios" ? "padding" : "height"}
-      >
-        <HStack className={headerClass}>
-          <Pressable
-            className={backClass}
-            onPress={goBack}
-            hitSlop={8}
-            accessibilityRole="button"
-            accessibilityLabel={step === 2 ? "Back to the photo step" : "Go back"}
-          >
-            <Ionicons name="arrow-back" size={18} color={colors.background} />
-          </Pressable>
-
-          {/*
+    <Screen
+      edges={["top"]}
+      scroll={false}
+      keyboardAvoiding
+      header={
+        <AppHeader
+          align="left"
+          onBack={goBack}
+          backLabel={step === 2 ? "Back to the photo step" : "Go back"}
+          title={showWizard && !started ? "Identity Verification" : undefined}
+          /*
             The header carries a step counter only while the wizard is running. A
             decision notice and a settled submission draw their own heading, so
             repeating "Identity Verification" up here would print it twice.
-          */}
-          {showWizard ? (
-            started ? (
+          */
+          center={
+            showWizard && started ? (
               <VStack className={titlesClass}>
                 <Text size="xs" className={stepLabelClass}>
                   Step {step} of 2
@@ -313,22 +289,13 @@ export default function VerificationScreen() {
                   ))}
                 </HStack>
               </VStack>
-            ) : (
-              /*
-                The intro is step zero: no counter and no segments, because a
-                "Step 0 of 2" bar would be a fourth timeline that says nothing.
-              */
-              <Heading size="lg" className={headerTitleClass}>
-                Identity Verification
-              </Heading>
-            )
-          ) : null}
-        </HStack>
-
+            ) : undefined
+          }
+        />
+      }
+    >
         {isPending ? (
-          <VStack className={centeredClass}>
-            <ActivityIndicator color={colors.primary} />
-          </VStack>
+          <StatusBlock variant="loading" label="Loading your verification…" />
         ) : null}
 
         {/*
@@ -340,34 +307,13 @@ export default function VerificationScreen() {
           thing this screen must not do.
         */}
         {error && !isPending ? (
-          <VStack className={centeredClass}>
-            <VStack className={errorBoxClass}>
-              <Ionicons
-                name="cloud-offline-outline"
-                size={30}
-                color={colors.textSecondary}
-              />
-              <Heading size="md" className={errorTitleClass}>
-                We could not load your verification status
-              </Heading>
-              <Text size="sm" className={errorClass}>
-                {describeError(error)}
-              </Text>
-
-              <Button
-                text={isRefetching ? undefined : "Coba lagi"}
-                onPress={() => void refetch()}
-                disabled={isRefetching}
-                accessibilityRole="button"
-                accessibilityLabel="Coba lagi"
-                icon={
-                  isRefetching ? (
-                    <ActivityIndicator color="white" />
-                  ) : undefined
-                }
-              />
-            </VStack>
-          </VStack>
+          <StatusBlock
+            variant="error"
+            error={error}
+            title="We could not load your verification status"
+            onRetry={() => void refetch()}
+            retryLabel={isRefetching ? "Loading…" : "Coba lagi"}
+          />
         ) : null}
 
         {settled && !error && submission ? (
@@ -433,7 +379,6 @@ export default function VerificationScreen() {
             onSubmit={handleSubmit}
           />
         ) : null}
-      </KeyboardAvoidingView>
-    </SafeAreaView>
+    </Screen>
   );
 }

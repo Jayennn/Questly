@@ -5,7 +5,13 @@ import {
   type TextInput,
   type ViewStyle,
 } from "react-native";
+import Animated from "react-native-reanimated";
 
+import {
+  enterFade,
+  exitFade,
+  layoutTransition,
+} from "@/components/motion/animations";
 import {
   Input as GsInput,
   InputField,
@@ -13,6 +19,8 @@ import {
 } from "@/components/ui/input/index";
 import { FormControl } from "@/components/ui/form-control/index";
 import { Text } from "@/components/ui/text/index";
+import { colors } from "@/constants/theme";
+import { useMotionConfig } from "@/lib/motion";
 
 export interface InputProps extends Omit<ComponentPropsWithRef<typeof TextInput>, "ref"> {
   /** Ref forwarded to the underlying `TextInput` */
@@ -59,11 +67,15 @@ export function Input({
   ...textInputProps
 }: InputProps) {
   const hasError = Boolean(error);
+  const { reduced } = useMotionConfig();
 
   return (
     <FormControl className="w-full gap-1.5" isInvalid={hasError}>
       {label ? (
-        <Text className="text-sm font-semibold text-foreground" style={labelStyle}>
+        <Text
+          className="text-sm font-semibold tracking-tight text-foreground"
+          style={labelStyle}
+        >
           {label}
         </Text>
       ) : null}
@@ -74,9 +86,24 @@ export function Input({
       >
         {leftAccessory ? <InputSlot>{leftAccessory}</InputSlot> : null}
 
+        {/*
+          `placeholderTextColor` is set here rather than left to a
+          `placeholder:text-*` utility: that variant does not reach a React
+          Native `TextInput`, so on a device the hint rendered in the platform's
+          default grey while web showed the token. A caller that passes its own
+          still wins, because the spread follows this line.
+        */}
+        {/*
+          The field carries the label as its accessible name. Without it the
+          accessibility tree announces the adapter's fallback ("Input Field"),
+          so a screen reader user cannot tell the email field from the password
+          one. A caller's own `accessibilityLabel` still wins below.
+        */}
         <InputField
           ref={ref as ComponentPropsWithRef<typeof InputField>["ref"]}
-          className="h-full flex-1 text-[15px] text-foreground placeholder:text-muted-foreground"
+          className="h-full flex-1 text-[15px] text-foreground"
+          placeholderTextColor={colors.textTertiary}
+          accessibilityLabel={label}
           {...textInputProps}
         />
 
@@ -84,15 +111,29 @@ export function Input({
       </GsInput>
 
       {hasError ? (
-        <Text
-          className="mt-0.5 text-xs text-destructive"
-          style={errorStyle}
-          accessibilityRole="alert"
+        <Animated.View
+          layout={layoutTransition(reduced)}
+          entering={enterFade(reduced)}
+          exiting={exitFade(reduced)}
         >
-          {error}
-        </Text>
+          <Text
+            className="mt-0.5 text-xs text-destructive"
+            style={errorStyle}
+            accessibilityRole="alert"
+          >
+            {error}
+          </Text>
+        </Animated.View>
       ) : helperText ? (
-        <Text className="mt-0.5 text-xs text-muted-foreground">{helperText}</Text>
+        <Animated.View
+          layout={layoutTransition(reduced)}
+          entering={enterFade(reduced)}
+          exiting={exitFade(reduced)}
+        >
+          <Text className="mt-0.5 text-xs text-muted-foreground">
+            {helperText}
+          </Text>
+        </Animated.View>
       ) : null}
     </FormControl>
   );

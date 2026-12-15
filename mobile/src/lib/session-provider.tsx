@@ -12,7 +12,12 @@ import {
 import { ApiError, loadTokens, request, setTokens } from "./api";
 import { queryKeys } from "./queries";
 import { clearTokens, saveTokens } from "./session";
-import type { LoginResponse, TokenPair, User } from "./types";
+import type {
+  LoginResponse,
+  RegisterResponse,
+  TokenPair,
+  User,
+} from "./types";
 
 /**
  * Who is signed in.
@@ -27,7 +32,9 @@ interface SessionState {
   /** "loading" while a stored session is still being checked on cold start. */
   status: "loading" | "signedOut" | "signedIn";
   signIn: (email: string, password: string) => Promise<void>;
-  signUp: (input: SignUpInput) => Promise<void>;
+  signUp: (input: SignUpInput) => Promise<RegisterResponse>;
+  verifyOtp: (email: string, code: string) => Promise<void>;
+  resendOtp: (email: string) => Promise<void>;
   signOut: () => Promise<void>;
 }
 
@@ -44,22 +51,6 @@ export interface SignUpInput {
   /** E.164, e.g. `+628123456789`. */
   phoneNumber: string;
   password: string;
-}
-
-/**
- * The account exists, but starting a session for it did not.
- *
- * Registration and login are two requests, so the second can fail on its own —
- * a dropped connection, or the login throttle. That is not a registration
- * failure: the account is real, and telling the user to fix their form would
- * send them into a duplicate-email refusal they cannot get out of. The screen
- * names this case so it can point at the login form instead.
- */
-export class AccountCreatedButNotSignedIn extends Error {
-  constructor(readonly reason: unknown) {
-    super("The account was created, but signing in failed.");
-    this.name = "AccountCreatedButNotSignedIn";
-  }
 }
 
 const SessionContext = createContext<SessionState | null>(null);
@@ -146,39 +137,53 @@ export function SessionProvider({ children }: { children: ReactNode }) {
   }, [queryClient]);
 
   /**
-   * Create an account, then sign in as it.
-   *
-   * Two calls on purpose: `POST /auth/register/` deliberately issues no tokens,
-   * so one code path — `signIn` — stays responsible for starting a session. A
-   * registration that fails leaves the caller signed out and nothing behind; a
-   * sign-in that fails after a successful registration is reported as
-   * `AccountCreatedButNotSignedIn`, because the account does exist and retrying
-   * the form would only answer "that email is taken".
+   * Create an account. No session is started: the backend emails a six-digit
+   * code and the screen moves to `/verify-otp` with the address to verify.
    */
-  const signUp = useCallback(
-    async (input: SignUpInput) => {
-      await request<User>("/auth/register/", {
+  const signUp = useCallback(async (input: SignUpInput) => {
+    return request<RegisterResponse>("/auth/register/", {
+      method: "POST",
+      body: {
+        username: input.username,
+        email: input.email,
+        phone_number: input.phoneNumber,
+        password: input.password,
+      },
+      authenticated: false,
+    });
+  }, []);
+
+  /**
+   * Confirm the emailed code. A valid code answers with the same
+   * `{user, tokens}` shape as login, so the session is persisted here and
+   * `AuthGate` redirects to the signed-in tabs.
+   */
+  const verifyOtp = useCallback(
+    async (email: string, code: string) => {
+      const result = await request<LoginResponse>("/auth/verify-otp/", {
         method: "POST",
-        body: {
-          username: input.username,
-          email: input.email,
-          phone_number: input.phoneNumber,
-          password: input.password,
-        },
+        body: { email, code },
         authenticated: false,
       });
-      try {
-        await signIn(input.email, input.password);
-      } catch (error) {
-        throw new AccountCreatedButNotSignedIn(error);
-      }
+
+      await persist(result.tokens);
+      queryClient.setQueryData(queryKeys.me, result.user);
+      setStatus("signedIn");
     },
-    [signIn],
+    [queryClient],
   );
 
+  const resendOtp = useCallback(async (email: string) => {
+    await request<void>("/auth/resend-otp/", {
+      method: "POST",
+      body: { email },
+      authenticated: false,
+    });
+  }, []);
+
   const value = useMemo<SessionState>(
-    () => ({ status, signIn, signUp, signOut }),
-    [status, signIn, signUp, signOut],
+    () => ({ status, signIn, signUp, verifyOtp, resendOtp, signOut }),
+    [status, signIn, signUp, verifyOtp, resendOtp, signOut],
   );
 
   return <SessionContext value={value}>{children}</SessionContext>;

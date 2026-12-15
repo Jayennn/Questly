@@ -2,6 +2,7 @@ import { HStack } from "@/components/ui/hstack";
 import { Pressable } from "@/components/ui/pressable";
 import { Text } from "@/components/ui/text";
 import { VStack } from "@/components/ui/vstack";
+import { colors } from "@/constants/theme";
 import { formatRupiah } from "@/lib/format";
 import { TextInput } from "react-native";
 
@@ -45,7 +46,7 @@ export function AmountPanel({
           style={amountInputStyle}
           keyboardType="numeric"
           placeholder="Min. Rp10.000"
-          placeholderTextColor="rgba(30, 30, 30, 0.4)"
+          placeholderTextColor={colors.textTertiary}
           value={amount > 0 ? `Rp${formatRupiah(amount).slice(3)}` : ""}
           onChangeText={(text) => onChange(text.replace(/\D/g, "").slice(0, 8))}
           maxLength={12}

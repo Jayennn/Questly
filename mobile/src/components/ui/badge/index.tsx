@@ -15,9 +15,8 @@ const badgeStyle = tva({
     variant: {
       default: 'bg-primary',
       secondary: 'bg-secondary',
-      destructive:
-        'bg-destructive dark:bg-destructive/60',
-      outline: 'border border-border dark:border-border/90 bg-transparent',
+      destructive: 'bg-destructive',
+      outline: 'border border-border bg-transparent',
     },
   },
 });

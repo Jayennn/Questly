@@ -27,10 +27,10 @@ runtime:
         test("returns 201", function () {
           expect(res.getStatus()).to.equal(201);
         });
-        test("the account number comes back masked", function () {
+        test("the masked and full account numbers are separate fields", function () {
           const data = res.getBody().data;
           expect(data.account_number).to.equal("******7890");
-          expect(JSON.stringify(res.getBody())).to.not.include("1234567890");
+          expect(data.account_number_full).to.equal("1234567890");
         });
         test("the check is recorded as identity, not provider", function () {
           // `provider` would mean the bank confirmed the owner of this account

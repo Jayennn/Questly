@@ -5,9 +5,9 @@ import { Text } from "@/components/ui/text";
 import { VStack } from "@/components/ui/vstack";
 import { ScrollView } from "react-native";
 
+import { LAYOUT } from "@/constants/theme";
 import { maskBirthDate, NIK_LENGTH } from "@/lib/verification";
 import {
-  contentClass,
   descriptionClass,
   fieldsClass,
   flexClass,
@@ -50,12 +50,12 @@ export function DetailsStep({
   return (
     <ScrollView
       className={flexClass}
-      contentContainerClassName={contentClass}
+      contentContainerClassName={LAYOUT.scrollContent}
       showsVerticalScrollIndicator={false}
       keyboardShouldPersistTaps="handled"
     >
       <VStack className={introClass}>
-        <Heading size="xl" className={headingClass}>
+        <Heading size="xl" bold className={`${headingClass} tracking-tight`}>
           Confirm your details
         </Heading>
         <Text size="sm" className={descriptionClass}>

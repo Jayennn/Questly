@@ -1,7 +1,9 @@
 import { HStack } from "@/components/ui/hstack";
+import { StyledLinearGradient } from "@/components/ui/interop";
 import { Pressable } from "@/components/ui/pressable";
 import { Text } from "@/components/ui/text";
 import { VStack } from "@/components/ui/vstack";
+import { colors } from "@/constants/theme";
 
 export interface RunningMission {
   title: string;
@@ -29,7 +31,13 @@ export function RunningMissionCard({
   onDetails,
 }: RunningMissionCardProps) {
   return (
-    <VStack className="min-h-50 justify-between gap-4 rounded-3xl bg-primary p-5">
+    <StyledLinearGradient
+      colors={[colors.primaryVariant, colors.primary, colors.primaryDark]}
+      locations={[0, 0.55, 1]}
+      start={{ x: 0, y: 0 }}
+      end={{ x: 1, y: 1 }}
+      className="min-h-50 justify-between gap-4 rounded-2xl p-5"
+    >
       <HStack className="items-start justify-between gap-3">
         <VStack space="xs" className="flex-1">
           <Text size="2xl" bold className="text-primary-foreground" numberOfLines={1}>
@@ -67,7 +75,7 @@ export function RunningMissionCard({
       {/* Chat has no screen or endpoint behind it, so the card offers no chat
           control rather than one that does nothing. */}
       <Pressable
-        className="items-center justify-center rounded-full bg-primary-foreground px-4 py-3"
+        className="flex-row items-center justify-center gap-2 rounded-full bg-background px-4 py-3"
         onPress={onDetails}
         accessibilityRole="button"
         accessibilityLabel={`Open details for ${mission.title}`}
@@ -76,6 +84,6 @@ export function RunningMissionCard({
           View details
         </Text>
       </Pressable>
-    </VStack>
+    </StyledLinearGradient>
   );
 }

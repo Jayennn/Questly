@@ -7,7 +7,14 @@ stays here because it is the contract's policy object assembled from settings,
 not a read of a row.
 """
 
-from .auth import login, logout, refresh_access_token, register_user
+from .auth import (
+    login,
+    logout,
+    refresh_access_token,
+    register_user,
+    resend_email_otp,
+    verify_email_otp,
+)
 from .avatars import clear_avatar, set_avatar
 from .deactivation import deactivate_account
 from .profiles import (
@@ -59,10 +66,12 @@ __all__ = [
     "refresh_access_token",
     "register_user",
     "reject",
+    "resend_email_otp",
     "retention_policy",
     "set_avatar",
     "stale_pending",
     "submit",
     "suspend",
     "update_profile",
+    "verify_email_otp",
 ]

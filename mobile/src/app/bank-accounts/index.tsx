@@ -1,38 +1,52 @@
 import { Ionicons } from "@expo/vector-icons";
 import { router, useLocalSearchParams } from "expo-router";
 import { useState } from "react";
-import {
-  ActivityIndicator,
-  FlatList,
-  RefreshControl,
-  View,
-} from "react-native";
-import { SafeAreaView } from "react-native-safe-area-context";
+import { RefreshControl } from "react-native";
+import Animated from "react-native-reanimated";
 
 import { BankBadge } from "@/components/bank-account/bank-badge";
-import { ScreenHeader } from "@/components/screen-header";
+import { SubmitError } from "@/components/feedback";
+import {
+  AppHeader,
+  Screen,
+  StatusBlock,
+  SurfaceCard,
+} from "@/components/layout";
+import {
+  enterFade,
+  exitFade,
+  layoutTransition,
+} from "@/components/motion/animations";
+import { Stagger } from "@/components/motion/stagger";
 import { SuccessBanner } from "@/components/success-banner";
 import { Box } from "@/components/ui/box";
 import { Button } from "@/components/ui/button";
+import { Heading } from "@/components/ui/heading";
 import { HStack } from "@/components/ui/hstack";
+import { MotionModal } from "@/components/ui/motion-modal";
 import { Pressable } from "@/components/ui/pressable";
 import { Text } from "@/components/ui/text";
 import { VStack } from "@/components/ui/vstack";
-import { colors } from "@/constants/theme";
+import { colors, LAYOUT } from "@/constants/theme";
 import { describeError } from "@/lib/api";
-import { useBankAccounts } from "@/lib/queries";
+import { useMotionConfig } from "@/lib/motion";
+import { useBankAccounts, useDeleteBankAccount } from "@/lib/queries";
+import type { BankAccount } from "@/lib/types";
 
 /**
  * The caller's saved payout destinations.
  *
  * The withdrawal screen picks one of these per payout; this screen is where they
- * are added and named, and where one can be marked the default the withdrawal
- * screen starts from. The account number is the server's masked value — the
- * screen needs to tell two accounts apart, not to print a number that ends up in
- * a screenshot.
+ * are added, named, marked as the default the withdrawal screen starts from,
+ * and removed. The account number is the server's masked value — the screen
+ * needs to tell two accounts apart, not to print a number that ends up in a
+ * screenshot.
  */
 export default function BankAccountsScreen() {
   const { data, isPending, error, refetch, isRefetching } = useBankAccounts();
+  const deleteAccount = useDeleteBankAccount();
+  const { reduced } = useMotionConfig();
+  const [pendingDelete, setPendingDelete] = useState<BankAccount | null>(null);
   // The form lands here with a token that changes on every save. Compared with
   // the token the user dismissed, so returning to a list that is already
   // mounted still shows the new confirmation — and dismissing it stays
@@ -55,144 +69,148 @@ export default function BankAccountsScreen() {
 
   const openIntro = () => router.push("/bank-accounts/intro");
 
+  const closeDelete = () => {
+    if (deleteAccount.isPending) {
+      return;
+    }
+    deleteAccount.reset();
+    setPendingDelete(null);
+  };
+
   return (
-    <SafeAreaView className="flex-1 bg-background" edges={["top", "bottom"]}>
-      <FlatList
-        data={accounts}
-        keyExtractor={(account) => account.id}
-        contentContainerClassName={
-          accounts.length === 0
-            ? "grow justify-center px-5 pb-6"
-            : "grow px-5 pb-6"
-        }
-        showsVerticalScrollIndicator={false}
-        ListHeaderComponent={
-          <Box>
-            <ScreenHeader
-              title="Withdrawal Bank Account"
-              onClose={goBack}
-              right={
-                <Pressable
-                  onPress={openIntro}
-                  hitSlop={8}
-                  accessibilityRole="button"
-                  accessibilityLabel="Add a bank account"
-                >
-                  <Ionicons name="add" size={26} color={colors.primary} />
-                </Pressable>
-              }
-            />
-            {showSaved ? (
+    <Screen
+      edges={["top", "bottom"]}
+      scroll={false}
+      header={
+        <Box>
+          <AppHeader
+            title="Withdrawal Bank Account"
+            onBack={goBack}
+            right={
+              <Pressable
+                className="h-10 w-10 items-center justify-center rounded-full bg-accent"
+                onPress={openIntro}
+                hitSlop={8}
+                accessibilityRole="button"
+                accessibilityLabel="Add a bank account"
+              >
+                <Ionicons name="add" size={22} color={colors.primary} />
+              </Pressable>
+            }
+          />
+          {showSaved ? (
+            <Box className="px-5 pb-2">
               <SuccessBanner
                 message="Bank account saved"
                 onDismiss={() => setDismissedSaved(saved ?? null)}
               />
-            ) : null}
-          </Box>
+            </Box>
+          ) : null}
+        </Box>
+      }
+    >
+      <Animated.FlatList
+        data={accounts}
+        keyExtractor={(account) => account.id}
+        itemLayoutAnimation={layoutTransition(reduced)}
+        contentContainerClassName={
+          accounts.length === 0 ? LAYOUT.listContentEmpty : LAYOUT.listContent
         }
-        renderItem={({ item }) => (
-          <Pressable
-            className="flex-row items-center gap-3 rounded-2xl border border-border bg-background p-4"
-            onPress={() =>
-              router.push({
-                pathname: "/bank-accounts/[id]",
-                params: { id: item.id },
-              })
-            }
-            accessibilityRole="button"
-            accessibilityLabel={`Open ${item.bank_short_name} account detail`}
-          >
-            <BankBadge code={item.bank_code} />
-            <VStack className="min-w-0 flex-1 gap-1">
-              <Text
-                size="sm"
-                bold
-                className="tracking-tight text-foreground"
-                numberOfLines={1}
+        showsVerticalScrollIndicator={false}
+        renderItem={({ item, index }) => (
+          <Stagger index={index} exit>
+            <SurfaceCard className="flex-row items-center gap-3">
+              <Pressable
+                className="flex-1 flex-row items-center gap-3"
+                onPress={() =>
+                  router.push({
+                    pathname: "/bank-accounts/[id]",
+                    params: { id: item.id },
+                  })
+                }
+                accessibilityRole="button"
+                accessibilityLabel={`Open ${item.bank_short_name} account detail`}
               >
-                {item.account_holder_name.toUpperCase()}
-              </Text>
-              <Text
-                size="xs"
-                className="text-muted-foreground"
-                numberOfLines={1}
-              >
-                {item.account_number} · {item.bank_short_name}
-              </Text>
-              <HStack className="mt-0.5 flex-wrap gap-1.5">
-                {/*
-                  "Verified" is a statement about the name check, not an
-                  inquiry to the bank: the server only stores an account whose
-                  holder name matched the legal name on the reviewed identity.
-                  The detail screen spells that out.
-                */}
-                <Box className="rounded-full bg-success/15 px-2.5 py-1">
-                  <Text size="2xs" bold className="text-success">
-                    Verified
+                <BankBadge code={item.bank_code} />
+                <VStack className="min-w-0 flex-1 gap-1">
+                  <Text
+                    size="sm"
+                    bold
+                    className="tracking-tight text-foreground"
+                    numberOfLines={1}
+                  >
+                    {item.account_holder_name.toUpperCase()}
                   </Text>
-                </Box>
-                {item.is_default ? (
-                  <Box className="rounded-full bg-muted px-2.5 py-1">
-                    <Text size="2xs" bold className="text-muted-foreground">
-                      Default for withdrawal
-                    </Text>
-                  </Box>
-                ) : null}
-              </HStack>
-            </VStack>
-          </Pressable>
+                  <Text
+                    size="xs"
+                    className="text-muted-foreground"
+                    numberOfLines={1}
+                  >
+                    {item.account_number} · {item.bank_short_name}
+                  </Text>
+                  <HStack className="mt-0.5 flex-wrap gap-1.5">
+                    {/*
+                      "Verified" is a statement about the name check, not an
+                      inquiry to the bank: the server only stores an account
+                      whose holder name matched the legal name on the reviewed
+                      identity. The detail screen spells that out.
+                    */}
+                    <Box className="rounded-full bg-success/15 px-2.5 py-1">
+                      <Text size="2xs" bold className="text-success">
+                        Verified
+                      </Text>
+                    </Box>
+                    {item.is_default ? (
+                      <Animated.View
+                        entering={enterFade(reduced)}
+                        exiting={exitFade(reduced)}
+                        layout={layoutTransition(reduced)}
+                      >
+                        <Box className="rounded-full bg-muted px-2.5 py-1">
+                          <Text size="2xs" bold className="text-muted-foreground">
+                            Default for withdrawal
+                          </Text>
+                        </Box>
+                      </Animated.View>
+                    ) : null}
+                  </HStack>
+                </VStack>
+              </Pressable>
+              <Pressable
+                hitSlop={8}
+                onPress={() => setPendingDelete(item)}
+                accessibilityRole="button"
+                accessibilityLabel={`Delete ${item.bank_short_name} account`}
+              >
+                <Ionicons
+                  name="trash-outline"
+                  size={20}
+                  color={colors.error}
+                />
+              </Pressable>
+            </SurfaceCard>
+          </Stagger>
         )}
-        ItemSeparatorComponent={() => <Box className="h-3" />}
-        /*
-          Both branches are `View`s, not `VStack`s: VirtualizedList clones the
-          empty component with `style={[inversionStyle, previous]}`, and on web
-          the gluestack layout primitives render a raw `div`, which cannot take
-          an RN style array.
-        */
         ListEmptyComponent={
           isPending ? (
-            <ActivityIndicator color={colors.primary} />
+            <StatusBlock variant="loading" />
           ) : error ? (
-            <View className="items-center justify-center gap-2.5 px-6">
-              <Ionicons
-                name="cloud-offline-outline"
-                size={32}
-                color={colors.textTertiary}
-              />
-              <Text size="md" bold className="text-center text-foreground">
-                Could not load your accounts
-              </Text>
-              <Text
-                size="sm"
-                className="text-center leading-relaxed text-muted-foreground"
-              >
-                {describeError(error)}
-              </Text>
-              <Button
-                text="Try again"
-                variant="outline"
-                onPress={() => void refetch()}
-              />
-            </View>
+            <StatusBlock
+              variant="error"
+              error={error}
+              title="Could not load your accounts"
+              retryLabel="Try again"
+              onRetry={() => void refetch()}
+            />
           ) : (
-            <View className="items-center justify-center gap-2.5 px-6">
-              <Ionicons
-                name="business-outline"
-                size={32}
-                color={colors.textTertiary}
-              />
-              <Text size="md" bold className="text-center text-foreground">
-                No bank account yet
-              </Text>
-              <Text
-                size="sm"
-                className="text-center leading-relaxed text-muted-foreground"
-              >
-                Add the account you want your withdrawals paid into. The holder
-                name must match your verified identity.
-              </Text>
-              <Button text="Add Bank Account" onPress={openIntro} />
-            </View>
+            <StatusBlock
+              variant="empty"
+              icon="business-outline"
+              title="No bank account yet"
+              body="Add the account you want your withdrawals paid into. The holder name must match your verified identity."
+              actionLabel="Add Bank Account"
+              onAction={openIntro}
+            />
           )
         }
         refreshControl={
@@ -203,6 +221,51 @@ export default function BankAccountsScreen() {
           />
         }
       />
-    </SafeAreaView>
+
+      <MotionModal
+        visible={pendingDelete !== null}
+        onRequestClose={closeDelete}
+        contentClassName={LAYOUT.modal}
+      >
+        <Heading size="lg" bold className="tracking-tight text-foreground">
+          Delete bank account?
+        </Heading>
+        <Text className="text-[13px] leading-[19px] text-muted-foreground">
+          {pendingDelete
+            ? `${pendingDelete.bank_short_name} ${pendingDelete.account_number} will be removed from your saved destinations. Payouts already sent using it are unaffected.`
+            : ""}
+        </Text>
+        {deleteAccount.error ? (
+          <SubmitError message={describeError(deleteAccount.error)} />
+        ) : null}
+        <Button
+          text={deleteAccount.isPending ? "Deleting…" : "Delete account"}
+          variant="outline"
+          textStyle={{ color: colors.error }}
+          disabled={deleteAccount.isPending}
+          onPress={() => {
+            if (!pendingDelete) {
+              return;
+            }
+            deleteAccount.mutate(pendingDelete.id, {
+              onSuccess: () => {
+                deleteAccount.reset();
+                setPendingDelete(null);
+              },
+            });
+          }}
+        />
+        <Pressable
+          className="items-center py-2"
+          onPress={closeDelete}
+          accessibilityRole="button"
+          accessibilityLabel="Cancel"
+        >
+          <Text className="text-[13px] font-medium text-muted-foreground">
+            Cancel
+          </Text>
+        </Pressable>
+      </MotionModal>
+    </Screen>
   );
 }

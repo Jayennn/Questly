@@ -37,6 +37,7 @@ def make_account(
         email=f"{username}@questly.app",
         phone_number=f"+628123456{len(username):04d}",
         password=make_password(PASSWORD),
+        is_email_verified=True,
         role=role,
         account_status=account_status,
         verification_status=verification_status,

@@ -108,6 +108,20 @@ NativeWind supplies the tokens.
   itself, so a `View` takes `className` and `expo-image`'s `Image` or `LinearGradient` does not —
   it silently renders unstyled. `src/components/ui/interop.tsx` exports `StyledImage` and
   `StyledLinearGradient` for those two. Use them; never put `className` on the raw component.
+- **`react-native-css` is patched, and the patch is the reason web renders.** `patches/react-native-css@4.0.0-rc.1.patch`
+  (wired through `patchedDependencies` in `package.json`, so `bun install --frozen-lockfile` applies it)
+  stops the babel plugin and the Metro web resolver from rewriting *react-native-web's own* imports to
+  `react-native-css/components/*`. Without it, `react-native-web/dist/index.js` requires the wrapper,
+  the wrapper requires `react-native` — which on web *is* react-native-web — and the cycle leaves
+  `FlatList` undefined: every route answers 500 under `web.output: "server"` and a client build mounts
+  nothing. This is upstream `nativewind/react-native-css#380`; delete the patch when a release carries
+  the origin guard (`isFromThisModule` and `webResolver` skip paths inside `react-native-web`).
+- **A `FlatList` slot takes a React Native component, never a gluestack primitive.** `VirtualizedList`
+  clones `ListEmptyComponent` with `style={[inversionStyle, previous]}`, and the web variants of `Box`,
+  `HStack` and `VStack` render a raw `div`, which cannot take an RN style array — React throws
+  "Failed to set an indexed property [0] on 'CSSStyleDeclaration'" and the screen is blank. Use `View`
+  inside `ListEmptyComponent`; `Box`/`VStack` stay fine inside `ListHeaderComponent`, `ListFooterComponent`
+  and `renderItem`, which are not cloned with a style prop.
 - **Tailwind v4 is CSS-first.** There is no `tailwind.config.js`, and `global.css` is imported once,
   by `src/app/_layout.tsx`. Tokens are declared in `@layer theme` and mapped to utilities in
   `@theme inline`.

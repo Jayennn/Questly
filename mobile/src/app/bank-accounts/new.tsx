@@ -1,18 +1,17 @@
 import { Ionicons } from "@expo/vector-icons";
 import { router } from "expo-router";
-import { useState } from "react";
-import {
-  ActivityIndicator,
-  KeyboardAvoidingView,
-  Platform,
-  ScrollView,
-} from "react-native";
-import { SafeAreaView } from "react-native-safe-area-context";
-
+import { useEffect, useRef, useState } from "react";
 import { BankBadge } from "@/components/bank-account/bank-badge";
 import { BankPickerSheet } from "@/components/bank-account/bank-picker-sheet";
-import { Button } from "@/components/ui/button";
-import { HStack } from "@/components/ui/hstack";
+import { SubmitError } from "@/components/feedback";
+import {
+  AppHeader,
+  Screen,
+  StatusBlock,
+  SurfaceCard,
+} from "@/components/layout";
+import { Box } from "@/components/ui/box";
+import { Button, type ButtonStatus } from "@/components/ui/button";
 import { Input } from "@/components/ui/input";
 import { Pressable } from "@/components/ui/pressable";
 import { Text } from "@/components/ui/text";
@@ -49,6 +48,10 @@ export default function NewBankAccountScreen() {
   const [bankCode, setBankCode] = useState("");
   const [accountNumber, setAccountNumber] = useState("");
   const [pickerOpen, setPickerOpen] = useState(false);
+  const [buttonStatus, setButtonStatus] = useState<ButtonStatus>("idle");
+  const navigationTimer = useRef<number | undefined>(undefined);
+
+  useEffect(() => () => clearTimeout(navigationTimer.current), []);
 
   const bank = banks.data?.results.find((row) => row.bank_code === bankCode);
   const legalName = verification.data?.legal_name ?? null;
@@ -66,75 +69,83 @@ export default function NewBankAccountScreen() {
 
   if (me.isPending) {
     return (
-      <SafeAreaView className="flex-1 bg-background" edges={["top", "bottom"]}>
-        <VStack className="flex-1 items-center justify-center gap-2.5 px-6">
-          <ActivityIndicator color={colors.primary} />
-        </VStack>
-      </SafeAreaView>
+      <Screen edges={["top", "bottom"]} scroll={false}>
+        <StatusBlock variant="loading" label="Loading your account…" />
+      </Screen>
     );
   }
 
   if (!verified) {
     return (
-      <SafeAreaView className="flex-1 bg-background" edges={["top", "bottom"]}>
-        <VStack className="flex-1 items-center justify-center gap-2.5 px-6">
-          <Ionicons name="shield-outline" size={40} color={colors.textSecondary} />
-          <Text size="md" bold className="text-center text-foreground">
-            Verification required
-          </Text>
-          <Text
-            size="sm"
-            className="text-center leading-relaxed text-muted-foreground"
-          >
-            A payout account is only saved when its holder name matches your
-            verified identity. Finish verification, then come back.
-          </Text>
-          <Button
-            text="Go to verification"
-            onPress={() => router.push("/verification")}
+      <Screen edges={["top", "bottom"]} scroll={false}>
+        <VStack className="flex-1 items-center justify-center gap-4 px-5">
+          <StatusBlock
+            variant="empty"
+            inline
+            icon="shield-outline"
+            title="Verification required"
+            body="A payout account is only saved when its holder name matches your verified identity. Finish verification, then come back."
+            actionLabel="Go to verification"
+            onAction={() => router.push("/verification")}
           />
-          <Button text="Back" variant="outline" onPress={back} />
+          <Box className="w-full max-w-60">
+            <Button text="Back" variant="outline" onPress={back} />
+          </Box>
         </VStack>
-      </SafeAreaView>
+      </Screen>
     );
   }
 
   return (
-    <SafeAreaView className="flex-1 bg-background" edges={["top", "bottom"]}>
-      <KeyboardAvoidingView
-        className="flex-1"
-        behavior={Platform.OS === "ios" ? "padding" : "height"}
-      >
-        <ScrollView
-          contentContainerClassName="grow px-5 pb-6"
-          keyboardShouldPersistTaps="handled"
-          showsVerticalScrollIndicator={false}
-        >
-          <HStack className="items-center gap-2 py-3">
-            <Pressable
-              className="h-10 w-10 items-center justify-center"
-              onPress={back}
-              hitSlop={8}
-              accessibilityRole="button"
-              accessibilityLabel="Go back"
-            >
-              <Ionicons
-                name="arrow-back"
-                size={22}
-                color={colors.textPrimary}
-              />
-            </Pressable>
-            <Text
-              size="xl"
-              bold
-              className="flex-1 tracking-tight text-foreground"
-            >
-              Add Bank Account
-            </Text>
-          </HStack>
-
-          <VStack className="gap-4 pt-1">
-            <HStack className="gap-2.5 rounded-lg bg-primary/10 p-3.5">
+    <>
+    <Screen
+      edges={["top", "bottom"]}
+      keyboardAvoiding
+      header={<AppHeader title="Add Bank Account" onBack={back} />}
+      footer={
+        <VStack className="gap-2 bg-background px-5 pt-3 pb-2">
+          <Button
+            text="Add Bank Account"
+            status={buttonStatus}
+            successText="Added"
+            disabled={
+              !canSubmit ||
+              createAccount.isPending ||
+              buttonStatus !== "idle"
+            }
+            onPress={() => {
+              setButtonStatus("loading");
+              createAccount.mutate(
+                {
+                  bank_code: bankCode,
+                  account_number: accountNumber,
+                  // The name the server will compare against, not a retyped
+                  // one: the field is read-only for exactly this reason.
+                  account_holder_name: legalName ?? "",
+                },
+                {
+                  onSuccess: () => {
+                    setButtonStatus("success");
+                    navigationTimer.current = setTimeout(() => {
+                      router.navigate({
+                        pathname: "/bank-accounts",
+                        // A fresh token per save: the list compares it with
+                        // the one the user dismissed, so the second save
+                        // shows the confirmation again.
+                        params: { saved: String(Date.now()) },
+                      });
+                    }, 520);
+                  },
+                  onError: () => setButtonStatus("idle"),
+                },
+              );
+            }}
+          />
+        </VStack>
+      }
+    >
+          <VStack className="gap-4">
+            <SurfaceCard variant="accent" className="flex-row items-start gap-3">
               <Ionicons
                 name="information-circle-outline"
                 size={18}
@@ -142,12 +153,12 @@ export default function NewBankAccountScreen() {
               />
               <Text
                 size="xs"
-                className="flex-1 leading-relaxed text-foreground"
+                className="flex-1 leading-relaxed text-accent-foreground"
               >
                 Only register a conventional bank account. Virtual accounts or
                 e-wallets are not applicable.
               </Text>
-            </HStack>
+            </SurfaceCard>
 
             <Input
               label="Bank account name must be:"
@@ -159,17 +170,12 @@ export default function NewBankAccountScreen() {
             />
 
             {verification.error ? (
-              <Text size="xs" className="text-destructive">
-                {describeError(verification.error)}
-              </Text>
+              <SubmitError message={describeError(verification.error)} />
             ) : !verification.isPending && legalName === null ? (
               // Verified accounts normally have an approved submission, but a
               // seeded one may not. Saying so is better than an empty field and
               // a button that can never enable.
-              <Text size="xs" className="text-destructive">
-                No approved identity name is on file to match an account holder
-                against. Contact support before saving a payout account.
-              </Text>
+              <SubmitError message="No approved identity name is on file to match an account holder against. Contact support before saving a payout account." />
             ) : null}
 
             <VStack className="gap-1.5">
@@ -227,48 +233,16 @@ export default function NewBankAccountScreen() {
             />
 
             {createAccount.error ? (
-              <Text size="xs" className="text-destructive">
-                {describeError(createAccount.error)}
-              </Text>
+              <SubmitError message={describeError(createAccount.error)} />
             ) : null}
           </VStack>
-        </ScrollView>
-
-        <VStack className="gap-2 bg-background px-5 pt-3 pb-2">
-          <Button
-            text="Add Bank Account"
-            disabled={!canSubmit || createAccount.isPending}
-            onPress={() =>
-              createAccount.mutate(
-                {
-                  bank_code: bankCode,
-                  account_number: accountNumber,
-                  // The name the server will compare against, not a retyped
-                  // one: the field is read-only for exactly this reason.
-                  account_holder_name: legalName ?? "",
-                },
-                {
-                  onSuccess: () =>
-                    router.navigate({
-                      pathname: "/bank-accounts",
-                      // A fresh token per save: the list compares it with the
-                      // one the user dismissed, so the second save shows the
-                      // confirmation again.
-                      params: { saved: String(Date.now()) },
-                    }),
-                },
-              )
-            }
-          />
-        </VStack>
-      </KeyboardAvoidingView>
-
-      <BankPickerSheet
-        visible={pickerOpen}
-        selectedCode={bankCode}
-        onSelect={setBankCode}
-        onClose={() => setPickerOpen(false)}
-      />
-    </SafeAreaView>
+    </Screen>
+    <BankPickerSheet
+      visible={pickerOpen}
+      selectedCode={bankCode}
+      onSelect={setBankCode}
+      onClose={() => setPickerOpen(false)}
+    />
+    </>
   );
 }

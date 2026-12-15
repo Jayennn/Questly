@@ -1,11 +1,19 @@
+import { Ionicons } from "@expo/vector-icons";
+import Animated from "react-native-reanimated";
+
+import {
+  exitFade,
+  staggerEnter,
+} from "@/components/motion/animations";
+import { useHeroSource } from "@/components/motion/hero-transition";
 import { Box } from "@/components/ui/box";
 import { HStack } from "@/components/ui/hstack";
+import { StyledImage } from "@/components/ui/interop";
 import { Pressable } from "@/components/ui/pressable";
 import { Text } from "@/components/ui/text";
 import { VStack } from "@/components/ui/vstack";
 import { colors } from "@/constants/theme";
-import { Ionicons } from "@expo/vector-icons";
-import { StyledImage } from "@/components/ui/interop";
+import { useMotionConfig } from "@/lib/motion";
 
 export interface QuestCreator {
   name: string;
@@ -28,6 +36,8 @@ export interface QuestItem {
 
 export interface QuestCardProps {
   quest: QuestItem;
+  /** Position in the visible list, for the capped entrance stagger. */
+  index?: number;
   onPress?: () => void;
   /** Omitted when there is no menu to open, so no dead ellipsis is drawn. */
   onOptionsPress?: () => void;
@@ -42,14 +52,30 @@ export interface QuestCardProps {
  * why `location` is a string and not coordinates — a card that measured distance
  * itself would disagree with the map pin beside it.
  */
-export function QuestCard({ quest, onPress, onOptionsPress }: QuestCardProps) {
+export function QuestCard({
+  quest,
+  index = 0,
+  onPress,
+  onOptionsPress,
+}: QuestCardProps) {
   const avatarSource = quest.creator.avatar ?? require("@/assets/images/avatar.png");
+  const { reduced } = useMotionConfig();
+  const { ref: heroRef, openHero } = useHeroSource();
 
   return (
-    <Pressable
-      className="gap-3 rounded-2xl border border-border bg-card p-4"
-      onPress={onPress}
+    <Animated.View
+      entering={staggerEnter(index, reduced)}
+      exiting={exitFade(reduced)}
     >
+      <Box ref={heroRef} collapsable={false}>
+        <Pressable
+          className="gap-3 rounded-2xl border border-border bg-card p-4 data-[active=true]:border-primary/30 data-[active=true]:bg-accent"
+        onPress={
+          onPress
+            ? () => openHero({ kind: "card", title: quest.title }, onPress)
+            : undefined
+        }
+      >
       {/* Card Header Status */}
       <HStack className="items-center justify-between">
         <HStack className="shrink items-center gap-2">
@@ -83,7 +109,12 @@ export function QuestCard({ quest, onPress, onOptionsPress }: QuestCardProps) {
       </HStack>
 
       {/* Quest Description */}
-      <Text size="lg" bold className="leading-snug text-foreground" numberOfLines={2}>
+      <Text
+        size="lg"
+        bold
+        className="leading-snug tracking-tight text-foreground"
+        numberOfLines={2}
+      >
         {quest.title}
       </Text>
 
@@ -135,8 +166,8 @@ export function QuestCard({ quest, onPress, onOptionsPress }: QuestCardProps) {
         </HStack>
       </HStack>
 
-      {/* Card Footer: Applicants & Bounty */}
-      <HStack className="items-center justify-between">
+        {/* Card Footer: Applicants & Bounty */}
+        <HStack className="items-center justify-between">
         <HStack className="min-w-0 shrink items-center gap-1.5">
           <Ionicons
             name="people-outline"
@@ -155,7 +186,9 @@ export function QuestCard({ quest, onPress, onOptionsPress }: QuestCardProps) {
             {quest.bounty}
           </Text>
         </Box>
-      </HStack>
-    </Pressable>
+        </HStack>
+        </Pressable>
+      </Box>
+    </Animated.View>
   );
 }

@@ -1,9 +1,11 @@
 import { QueryClient, QueryClientProvider } from "@tanstack/react-query";
+import { useFonts } from "expo-font";
 import { Stack, useRouter, useSegments } from "expo-router";
 import * as SplashScreen from "expo-splash-screen";
 import { useEffect } from "react";
 
 import { AnimatedSplashOverlay } from "@/components/animated-icon";
+import { HeroTransitionProvider } from "@/components/motion/hero-transition";
 import { GluestackUIProvider } from "@/components/ui/gluestack-ui-provider";
 import { ApiError } from "@/lib/api";
 import { SessionProvider, useSession } from "@/lib/session-provider";
@@ -45,9 +47,36 @@ const PUBLIC_ROUTES: Record<string, true> = {
   welcome: true,
   login: true,
   register: true,
+  "verify-otp": true,
 };
 
 export default function RootLayout() {
+  /*
+    The display face, bundled rather than installed: `SplineSans-Bold.ttf` is the
+    one weight the headings use, and declaring that weight here is what keeps the
+    browser from synthesising a second bold over an already-bold face.
+  */
+  const [fontsLoaded, fontError] = useFonts([
+    {
+      fontFamily: "SplineSans",
+      fontDefinitions: [
+        { path: require("@/assets/fonts/SplineSans-Bold.ttf"), weight: 700 },
+      ],
+    },
+  ]);
+
+  /*
+    Hold the tree until the face exists. A native `Text` that mounted against
+    the missing family keeps its fallback typeface: re-rendering with the same
+    `fontFamily` string is not a prop change, so the first screen would stay
+    thin while every later screen rendered bold. The splash stays up while this
+    returns null, and `AnimatedSplashOverlay` hides it once the tree mounts.
+    A load error falls through so a missing asset cannot strand the app.
+  */
+  if (!fontsLoaded && !fontError) {
+    return null;
+  }
+
   return (
     /*
       `light`, not `system`. The app was drawn on white: every screen's surface,
@@ -66,11 +95,13 @@ export default function RootLayout() {
         <SessionProvider>
           <AnimatedSplashOverlay />
           <AuthGate />
-          <Stack screenOptions={{ headerShown: false }}>
+          <HeroTransitionProvider>
+            <Stack screenOptions={{ headerShown: false }}>
             <Stack.Screen name="(tabs)" />
             <Stack.Screen name="welcome" />
             <Stack.Screen name="login" />
             <Stack.Screen name="register" />
+            <Stack.Screen name="verify-otp" />
             <Stack.Screen name="top-up" />
             <Stack.Screen name="withdraw" />
             <Stack.Screen name="verification" />
@@ -118,7 +149,8 @@ export default function RootLayout() {
               name="quest/[id]"
               options={{ presentation: "transparentModal", animation: "fade" }}
             />
-          </Stack>
+            </Stack>
+          </HeroTransitionProvider>
         </SessionProvider>
       </QueryClientProvider>
     </GluestackUIProvider>

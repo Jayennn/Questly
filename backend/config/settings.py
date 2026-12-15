@@ -390,22 +390,90 @@ DEFAULT_AUTO_FIELD = "django.db.models.BigAutoField"
 
 # Email
 # https://docs.djangoproject.com/en/6.1/topics/email/#topic-email-configuration
-
-# The console backend prints a message to stdout, which is what a developer
-# wants and what a deployment must not have: `check --deploy` reports it as
-# `mail.E001`, because nothing is actually delivered. The backend is therefore a
-# variable rather than a constant, defaulting to the local one.
 #
-# The name is `DJANGO_EMAIL_BACKEND`, not `EMAIL_BACKEND`: Django 6 refuses to
-# start when the deprecated `EMAIL_BACKEND` is set beside `MAILERS`, so the value
-# is read here and handed to the `MAILERS` entry that replaced it.
-MAILERS = {
-    "default": {
-        "BACKEND": os.environ.get(
-            "DJANGO_EMAIL_BACKEND", "django.core.mail.backends.console.EmailBackend"
-        ),
-    },
-}
+# Django 6.1 configures mailers through `MAILERS`. The deprecated
+# `EMAIL_BACKEND`/`EMAIL_HOST`/... settings cannot be defined alongside it, so
+# the environment variables below are read here and handed to the default
+# mailer's `OPTIONS` rather than assigned as module settings.
+#
+# Transactional mail (OTP verification, password reset) goes through Gmail SMTP
+# when `EMAIL_HOST_USER` is set: `smtp.gmail.com:587` with STARTTLS and a Google
+# app password in `EMAIL_HOST_PASSWORD`. When `EMAIL_HOST_USER` is unset, the
+# console backend is used instead: messages print to stdout, which is right
+# locally and wrong in a deployment (`check --deploy` reports it as `mail.E001`).
+_SMTP_EMAIL_BACKEND = "django.core.mail.backends.smtp.EmailBackend"
+_CONSOLE_EMAIL_BACKEND = "django.core.mail.backends.console.EmailBackend"
+_EMAIL_HOST = os.environ.get("EMAIL_HOST", "smtp.gmail.com").strip()
+_EMAIL_PORT_RAW = os.environ.get("EMAIL_PORT", "587").strip()
+_EMAIL_TIMEOUT_RAW = os.environ.get("EMAIL_TIMEOUT", "10").strip()
+_EMAIL_HOST_USER = os.environ.get("EMAIL_HOST_USER", "").strip()
+_EMAIL_HOST_PASSWORD = os.environ.get("EMAIL_HOST_PASSWORD", "").strip()
+# Google displays App Passwords grouped as "xxxx xxxx xxxx xxxx". The spaces are
+# formatting only; Gmail rejects the spaced form over SMTP, so drop them here.
+if "gmail.com" in _EMAIL_HOST.lower():
+    _EMAIL_HOST_PASSWORD = _EMAIL_HOST_PASSWORD.replace(" ", "")
+_EMAIL_USE_TLS = os.environ.get("EMAIL_USE_TLS", "true").strip().lower() in (
+    "1",
+    "true",
+    "yes",
+    "on",
+)
+_EMAIL_USE_SSL = os.environ.get("EMAIL_USE_SSL", "false").strip().lower() in (
+    "1",
+    "true",
+    "yes",
+    "on",
+)
+try:
+    _EMAIL_PORT = int(_EMAIL_PORT_RAW)
+    _EMAIL_TIMEOUT = int(_EMAIL_TIMEOUT_RAW)
+except ValueError as exc:
+    raise ImproperlyConfigured(
+        "EMAIL_PORT and EMAIL_TIMEOUT must be whole numbers."
+    ) from exc
+
+
+def _email_mailer() -> dict[str, object]:
+    """The default mailer: Gmail SMTP when configured, console otherwise.
+
+    Django 6 hands `OPTIONS` straight to the backend constructor, and the
+    console backend rejects unknown options — so a local run with the console
+    backend must not carry `host`/`password` keys. `EMAIL_HOST_USER` is the
+    switch: without it the app falls back to the console backend, and with it
+    the SMTP host is required so a misconfiguration fails at startup rather than
+    on the first OTP.
+    """
+    if not _EMAIL_HOST_USER:
+        return {"BACKEND": _CONSOLE_EMAIL_BACKEND}
+    if not _EMAIL_HOST:
+        raise ImproperlyConfigured("EMAIL_HOST_USER is set but EMAIL_HOST is empty.")
+    if _EMAIL_USE_TLS and _EMAIL_USE_SSL:
+        raise ImproperlyConfigured(
+            "EMAIL_USE_TLS and EMAIL_USE_SSL are mutually exclusive."
+        )
+    return {
+        "BACKEND": _SMTP_EMAIL_BACKEND,
+        "OPTIONS": {
+            "host": _EMAIL_HOST,
+            "port": _EMAIL_PORT,
+            "username": _EMAIL_HOST_USER,
+            "password": _EMAIL_HOST_PASSWORD,
+            "use_tls": _EMAIL_USE_TLS,
+            "use_ssl": _EMAIL_USE_SSL,
+            "timeout": _EMAIL_TIMEOUT,
+        },
+    }
+
+
+MAILERS = {"default": _email_mailer()}
+
+# Gmail requires the From address to be the authenticated account (or a
+# verified alias); default to EMAIL_HOST_USER when DEFAULT_FROM_EMAIL is unset.
+DEFAULT_FROM_EMAIL = (
+    os.environ.get("DEFAULT_FROM_EMAIL", "").strip()
+    or _EMAIL_HOST_USER
+    or "webmaster@localhost"
+)
 
 
 # Django REST Framework
@@ -482,6 +550,11 @@ REST_FRAMEWORK = {
         "login": _throttle_rate("LOGIN", "20/min"),
         # Registration writes a row per call.
         "register": _throttle_rate("REGISTER", "20/hour"),
+        # OTP guessing surface: 6 digits with 5 attempts per code, but a bot can
+        # request fresh codes; keyed by IP like login.
+        "otp-verify": _throttle_rate("OTP_VERIFY", "20/min"),
+        # Resends send mail; the per-email 60s cooldown is the primary guard.
+        "otp-resend": _throttle_rate("OTP_RESEND", "10/hour"),
         # A submission writes a row and queues an identity review. Bounded so a
         # loop cannot bury the reviewer, and generous enough that a rejection
         # followed by a corrected resubmission is not punished.

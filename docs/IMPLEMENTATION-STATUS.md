@@ -1,8 +1,8 @@
 # Questly — Implementation Status
 
 **File:** `docs/IMPLEMENTATION-STATUS.md`
-**Version:** 1.8
-**Date:** 14 December 2026
+**Version:** 1.14
+**Date:** 15 December 2026
 **Status:** Authoritative. The codebase is the source of truth; this document is its map.
 
 ---
@@ -44,8 +44,8 @@ one. See §1.3 for that decision.
 
 | ID | Contract title | Implemented route | Methods | Status |
 |---|---|---|---|---|
-| E-01 | Register an account | `/api/v1/auth/register/` | `POST` | ✅ Implemented (no tokens issued; every field rule is a `400 VALIDATION_ERROR` naming its field, including a case-insensitive duplicate username/email and a phone number not written `+62…`) |
-| E-02 | Log in | `/api/v1/auth/login/` | `POST` | ✅ Implemented |
+| E-01 | Register an account | `/api/v1/auth/register/` | `POST` | ✅ Implemented (creates `is_email_verified=false`, emails a 6-digit OTP, returns `{email, verification_required: true}`; every field rule is a `400 VALIDATION_ERROR` naming its field; unverified duplicates revive/clear the stale signup, verified collisions still refused) |
+| E-02 | Log in | `/api/v1/auth/login/` | `POST` | ✅ Implemented (refuses unverified accounts with `403 EMAIL_NOT_VERIFIED`, sending a fresh code when the cooldown allows) |
 | E-03 | Refresh tokens | `/api/v1/auth/refresh/` | `POST` | ✅ Implemented (access only, not rotated) |
 | E-04 | Log out | `/api/v1/auth/logout/` | `POST` | ✅ Implemented (`200` + body, not `204`) |
 | E-05 | Submit a verification document | `/api/v1/users/me/verification/` | `POST` (multipart) | ✅ Implemented |
@@ -113,8 +113,10 @@ one. See §1.3 for that decision.
 | **E-67** | **Read closed conversations of a quest** | — | — | ⛔ **Post-MVP / Not Implemented** |
 | E-68 | Upload or remove my avatar | `/api/v1/users/me/avatar/` | `POST`, `DELETE` | ✅ Implemented (own private bucket, EXIF stripped) |
 | E-69 | Deactivate my account | `/api/v1/users/me/` | `DELETE` | ✅ Implemented (soft; guarded by running quests and in-flight payouts) |
+| E-70 | Verify email OTP | `/api/v1/auth/verify-otp/` | `POST` | ✅ Implemented (6-digit hashed code, 10-minute TTL, 5 attempts, issues JWT pair on success) |
+| E-71 | Resend email OTP | `/api/v1/auth/resend-otp/` | `POST` | ✅ Implemented (60-second per-email cooldown, generic 200 for unknown/verified addresses) |
 
-**Totals: 62 implemented, 7 not implemented.**
+**Totals: 64 implemented, 7 not implemented.**
 
 Deferred set, stated explicitly: `E-21`, `E-32`, `E-33`, `E-39`, `E-40`, `E-46`,
 `E-67`.
@@ -139,7 +141,7 @@ by why they exist.
 | `/api/v1/health/ready/` | `GET` | Readiness probe. `SELECT 1` on the database plus a write-then-read on the shared cache; `503` naming the failing dependency, never the exception. |
 | `/api/v1/quests/{id}/complete/` | `POST` | **Split from E-34.** The Adventurer asserts the work is done; refuses with `409 EVIDENCE_REQUIRED` when the quest carries no active evidence. |
 | `/api/v1/quests/{id}/evidence/{evidence_id}/remove/` | `POST` | Admin removal of one photo. Required `reason` (10–300 chars), object deleted from the bucket, audited as `quest_evidence_removed`. |
-| `/api/v1/wallet/bank-accounts/` | `GET`, `POST` | Saved payout destinations, checked against the verified legal name at save time. The first saved account is the default automatically. |
+| `/api/v1/wallet/bank-accounts/` | `GET`, `POST` | Saved payout destinations, checked against the verified legal name at save time. The first saved account is the default automatically. `account_number` is masked; owner-scoped `account_number_full` feeds the withdrawal screen. |
 | `/api/v1/wallet/bank-accounts/{id}/` | `DELETE` | Soft-removal of a saved destination. Withdrawals keep a copy, so deleting never rewrites history. |
 | `/api/v1/wallet/bank-accounts/{id}/default/` | `PATCH` | Moves or clears the default pre-selection; one per user, enforced by a partial unique index. |
 | `/api/v1/wallet/banks/` | `GET` | The conventional-bank catalogue `POST` validates against; no e-wallets or virtual accounts. |
@@ -359,9 +361,10 @@ identity documents, completion evidence and profile photos.
 
 | Screen | Route | State |
 |---|---|---|
-| Welcome | `/welcome` | ✅ Built — Log In, and Create Account for a caller with no account |
-| Login | `/login` | ✅ Built (email + password; "Continue with Google" is a disabled placeholder; a link to `/register`) |
-| **Register** | `/register` | ✅ Built — `E-01`. Username, email, phone number and password, all validated on the device against the server's rules; the phone is normalised from `0812…` to `+62…` before it is sent. A successful registration signs in through `POST /auth/login/`, because `E-01` issues no tokens |
+| Welcome | `/welcome` | ✅ Built — a cycling four-pillar ticker (Publish / Quest / Earn / Trust) over a white-to-blue gradient, then the wordmark, the Indonesian tagline, and Log In + Create Account. No OAuth affordance: the backend supports email + password only |
+| Login | `/login` | ✅ Built — email + password with per-field validation, a show/hide password toggle, a localized submit-error container, a link to `/register`, and a back affordance to `/welcome`. A `403 EMAIL_NOT_VERIFIED` answer routes to `/verify-otp?email=…` |
+| **Register** | `/register` | ✅ Built — `E-01`. Username, email, phone number and password, all validated on the device against the server's rules; the phone is normalised from `0812…` to `+62…` before it is sent. A successful registration routes to `/verify-otp?email=…`, because `E-01` issues no session |
+| **Verify OTP** | `/verify-otp` | ✅ Built — six-digit OTP boxes (auto-advance, backspace to previous, full-code paste), 60-second resend countdown, localized Indonesian OTP error messages; a valid code stores the JWT pair and `AuthGate` moves to `/(tabs)` |
 | Home | `/(tabs)/index` | ✅ Built — wallet card, running mission, quest board teaser |
 | **Explore** | `/(tabs)/explore` | ✅ Built — Guild list + **Map** toggle, category chips, on-page search, pin preview card, recenter; notification bell in the header. The nearby query and the map share one location source: it waits for the first fix, then re-reads from the real coordinates, and falls back to campus only after a failed attempt (with the reason shown and a Retry) |
 | **Notifications** | `/notifications` | ✅ Built — All/Unread filters, mark-all, unread dot, deep link per type, pull-to-refresh, pagination. Bell with a live unread badge on Home and Explore |
@@ -369,11 +372,11 @@ identity documents, completion evidence and profile photos.
 | History | `/(tabs)/history` | ✅ Built — both scopes (`mine`, `assigned`) |
 | Profile | `/(tabs)/profile` | ✅ Built — trust score, rating average, verification state, navigation, the **My Profile** row, and the uploaded photo when there is one |
 | **My Profile** | `/my-profile` | ✅ Built — avatar upload/remove (`expo-image-picker`, camera on native only), editable Username/Bio/Social Media with per-field validation and a saved banner, masked private rows (legal name from the approved identity, phone, email) behind an eye toggle, identity section from `users/me/verification/`, and **Delete Account** as a warning → password → `DELETE /users/me/` flow |
-| Quest detail sheet | `/quest/[id]` | ✅ Built — apply, **start work (E-31)**, evidence, complete, confirm payout, two-way rating, **Location mini-map**. The footer offers Start work on an `accepted` quest to its assigned Adventurer; before that the only way to reach `in_progress` was the API |
+| Quest detail sheet | `/quest/[id]` | ✅ Built — apply, **applicant list with approve / reject (E-27/E-28/E-29)** for the Quest Giver while the quest is `open`/`applied`, **start work (E-31)**, evidence, complete, confirm payout, two-way rating, **Location mini-map**. The footer offers Start work on an `accepted` quest to its assigned Adventurer; before that the only way to reach `in_progress` was the API |
 | **Quest map & route** | `/quest/[id]/route` | ✅ Built — full-screen in-app map, exact pin vs fuzzy ring, OSRM route polyline + distance/ETA, external-maps link as a secondary action |
 | Top-up | `/top-up` | ✅ Built — QRIS |
-| Withdraw | `/withdraw` | ✅ Built — saved destinations (default pre-selected), payout status |
-| **Withdrawal Bank Account** | `/bank-accounts` | ✅ Built — saved destinations, add (`+`), Verified/Default badges, pull-to-refresh, save confirmation |
+| Withdraw | `/withdraw` | ✅ Built — destination account number shown with a `Kelola rekening` button (no bank picker), payout status; creating and deleting destinations live under `/bank-accounts` |
+| **Withdrawal Bank Account** | `/bank-accounts` | ✅ Built — saved destinations, add (`+`), delete with confirmation, Verified/Default badges, pull-to-refresh, save confirmation |
 | **Add Bank Account (intro)** | `/bank-accounts/intro` | ✅ Built — the holder-name-must-match notice, Continue / Maybe later |
 | **Add Bank Account (form)** | `/bank-accounts/new` | ✅ Built — read-only legal name from the approved identity, searchable bank picker from `GET /wallet/banks/`, numeric account number with the server's 6–20-digit rule, CTA gated until both are valid; unverified callers are routed to verification |
 | **Bank Account Detail** | `/bank-accounts/[id]` | ✅ Built — full bank name, masked number, holder, Verified status, default switch with an info dialog |
@@ -386,7 +389,6 @@ working features):
 | Element | Where | What is missing |
 |---|---|---|
 | **"Chat" affordance** | Removed from `components/running-mission-card.tsx` | There is no chat route, chat hook or chat API, so the card draws no Chat button. It offers **View details** only; a disabled control would still be a promise the app cannot keep. |
-| **"Continue with Google"** | `app/login.tsx` | `disabled`, with a visible "coming soon" line under it. No OAuth flow exists. |
 | **Quest photo on the sheet** | Removed from `components/quest-detail-sheet.tsx` | Quests carry no media field, so the sheet no longer reserves a photo frame. The old `image-outline` placeholder read as a broken image. |
 | **Periodic live location** | — | `E-32`/`E-33` live location tracking stays deferred (no `LOCATION_UPDATE` table, no endpoint). The map reads a single foreground fix per attempt (`useCurrentLocation`); it does not stream positions. A failed fix is a visible state — `denied`, `unavailable`, `insecure_context`, `timeout` — with a Retry, never a silent fallback. |
 | **Guild search** | `app/(tabs)/explore.tsx` | The listing has no free-text parameter, so the search box filters the page already fetched. It says "Search on this page" rather than implying a server-side search. |
@@ -459,6 +461,14 @@ See [`ERD.md`](ERD.md) §"Implementation alignment" for the table-level markers.
 
 | Version | Date | Change |
 |---|---|---|
+| 1.16 | 15 Dec 2026 | **Quest Giver applicant decisions on mobile.** The quest detail sheet now renders `QuestApplicantsSection` for the owner while the quest is `open` or `applied`: it reads E-27 (`GET /quests/{id}/applicants/`) and offers Approve (E-28) and Reject (E-29) per undecided applicant, with ineligible applicants (suspended / unverified) listed but not approvable. New hooks `useQuestApplicants`, `useApproveApplicant`, `useRejectApplicant` and `queryKeys.questApplicants`; localized messages for the decision error codes. No endpoint, model or status transition changed. |
+| 1.15 | 15 Dec 2026 | **Unverified duplicate registration recovery.** E-01 now refuses only collisions with *verified* accounts (`email`, `username`, `phone_number`). Re-registering on an unverified email revives that row with the submitted username/phone/password and a fresh OTP (respecting the 60-second cooldown); a username or phone held by a stale unverified row is deleted so a corrected registration succeeds. New `purge_unverified_users` management command, wired into the maintenance cron/systemd job, deletes unverified accounts older than 24 hours. Mobile `/verify-otp` gains a "Wrong email? Change email" link back to `/register`. |
+| 1.14 | 15 Dec 2026 | **Transactional email switched to Gmail SMTP.** `MAILERS["default"]` now reads `EMAIL_HOST` (default `smtp.gmail.com`), `EMAIL_PORT` (default `587`), `EMAIL_USE_TLS` (default `true`), `EMAIL_HOST_USER`, `EMAIL_HOST_PASSWORD` and `DEFAULT_FROM_EMAIL`; `EMAIL_HOST_USER` selects SMTP and its absence falls back to the console backend. OTP delivery failures log the recipient, mailer backend/host and traceback at ERROR. CI and the Railway `api` declaration updated to the Gmail variables. No endpoint, model or status transition changed. |
+| 1.13 | 15 Dec 2026 | **Email OTP verification.** `USER.is_email_verified` (default `false`, existing rows marked verified by migration `0010`). E-01 creates an unverified account, emails a hashed six-digit code (10-minute TTL, 5 attempts, 60-second resend cooldown) and returns `{email, verification_required: true}`. New E-70 `/api/v1/auth/verify-otp/` confirms the code, marks the address verified and issues JWTs; new E-71 `/api/v1/auth/resend-otp/` resends with a generic response. E-02 answers `403 EMAIL_NOT_VERIFIED` for unverified credentials and sends a fresh code when allowed. New codes: `EMAIL_NOT_VERIFIED`, `OTP_INVALID`, `OTP_EXPIRED`, `OTP_COOLDOWN`. Mobile: `/verify-otp` screen, `SessionProvider.verifyOtp/resendOtp`, register/login routing, Indonesian error messages. |
+| 1.12 | 15 Dec 2026 | **Email transport configured.** Django's `MAILERS["default"]` now reads SMTP options from the environment and is wired to Resend (`smtp.resend.com:587`, STARTTLS, username `resend`, password from `RESEND_API_KEY` or `DJANGO_EMAIL_HOST_PASSWORD`), with `DEFAULT_FROM_EMAIL` defaulting to `Questly <onboarding@resend.dev>` until a custom domain is verified. The test settings pin the locmem backend so the suite never sends mail. The Railway `api` service declares the Resend variables (key `preserve()`d). No endpoint, model or status transition changed; no email-sending feature exists yet. |
+| 1.11 | 15 Dec 2026 | Mobile layout standardization: `global.css` and `constants/theme.ts` now expose layout spacing/radius tokens and `LAYOUT` presets; new `components/layout/` primitives (`Screen`, `AppHeader`, `TabHeader`, `SectionHeader`, `SurfaceCard`, `StatusBlock`) replace per-screen gutters, headers and status blocks, and the old `ScreenHeader` / `feedback` state components were retired. No API, model or behavior changed. |
+| 1.10 | 15 Dec 2026 | Bank-account creation and deletion are both owned by `/bank-accounts`. The withdrawal screen shows only the destination number and a manage button; the `/bank-accounts` list adds a delete action with a confirmation dialog. `GET`/`POST /wallet/bank-accounts/` and `PATCH …/{id}/default/` add owner-scoped `account_number_full` for the withdrawal confirmation while `account_number` stays masked; withdrawal history remains masked. No route, model or status transition changed. |
+| 1.9 | 14 Dec 2026 | **The signed-out screens are redesigned.** `/welcome` is now a single gradient surface: a cycling four-pillar ticker (Publish / Quest / Earn / Trust) sits on its white half, the wordmark and the Indonesian tagline on its blue half, above Log In and Create Account pills. `/login` gains a blue header band with a back affordance, a bordered form card, mail/lock field icons, a show/hide password toggle, and the app's standard `rounded-2xl bg-destructive/10` error container in place of a bare red line. **The disabled "Continue with Google" button and its "coming soon" note are removed** — there is no OAuth flow on `E-01`/`E-02`, and the row is gone from the un-wired list below. Both screens cap their content at `MaxContentWidth` so a tablet does not stretch a text field across 1000 dp. No endpoint, model or status transition changed; `AuthGate` still owns the post-login redirect. |
 | 1.8 | 14 Dec 2026 | **The orphan sweep covers profile photos.** `manage.py purge_orphan_objects` swept the identity and evidence buckets and not `AVATAR_BUCKET_NAME`, so an avatar object whose row never committed was deleted by nothing. `avatars.orphan_objects` / `purge_orphans` now apply the same rule as the other two classes — keys under `avatar/` that no `USER.avatar_key` references, older than `ORPHAN_OBJECT_MAX_AGE_HOURS` — and the command asks all three services in one run. No endpoint, model or status transition changed. |
 | 1.7 | 14 Dec 2026 | **E-01's stated rules are enforced.** The serializer previously took whatever the model column accepted, so a local `0812…` phone number was stored as typed, `Case@x.com` and `case@x.com` were two accounts, and `12345678` was an acceptable password. Now: `email` is lowercased and unique ignoring case, `phone_number` must already be `+62…`, `password` needs 8+ characters with a letter and a digit and at most 72 **bytes**, and `password` is no longer whitespace-trimmed on `E-01` or `E-02` (DRF's default trimmed it, storing a credential nobody typed). The mobile `/register` screen mirrors every rule, reports the server's per-field refusals, refuses a double submit, and distinguishes "account created but sign-in failed" from a registration failure. |
 | 1.6 | 14 Dec 2026 | **Sign-up in the app.** `mobile/` gains `/register` (`E-01`): username, email, phone number and password, validated on the device against the server's rules, with the phone normalised from `0812…` to `+62…` before it is sent. A successful registration signs in through `E-02`, because `E-01` issues no tokens. `app/login.tsx` no longer claims accounts are created by an administrator. Backend: a registration reusing a display name, in any case, answered `500 IntegrityError` — `username` is not a unique column, and `user_username_ci_unique` is invisible to DRF's field validators — so `RegisterSerializer` now checks it and answers `400 VALIDATION_ERROR` with `details.username`, and `register_user` maps a racing duplicate to the same refusal instead of a 500. |

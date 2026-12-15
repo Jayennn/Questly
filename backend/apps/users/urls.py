@@ -5,6 +5,8 @@ from apps.users import views
 urlpatterns = [
     # Auth endpoints
     path("auth/register/", views.register, name="register"),
+    path("auth/verify-otp/", views.verify_otp, name="verify-otp"),
+    path("auth/resend-otp/", views.resend_otp, name="resend-otp"),
     path("auth/login/", views.login, name="login"),
     path("auth/refresh/", views.refresh, name="token-refresh"),
     path("auth/logout/", views.logout, name="logout"),

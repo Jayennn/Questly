@@ -1,10 +1,11 @@
+import { SurfaceCard } from "@/components/layout";
 import { Box } from "@/components/ui/box";
 import { Heading } from "@/components/ui/heading";
 import { StyledImage } from "@/components/ui/interop";
 import { Pressable } from "@/components/ui/pressable";
 import { Text } from "@/components/ui/text";
 import { VStack } from "@/components/ui/vstack";
-import { colors } from "@/constants/theme";
+import { colors, LAYOUT } from "@/constants/theme";
 import { Ionicons } from "@expo/vector-icons";
 import { ScrollView } from "react-native";
 
@@ -25,15 +26,12 @@ import {
   heroHeadingClass,
   heroIconClass,
   heroTextClass,
-  introContentClass,
   privacyBodyClass,
-  privacyClass,
   privacyHeadingClass,
   stepBodyClass,
   stepNumberClass,
   stepNumberTextClass,
   stepRowClass,
-  stepsClass,
   stepTextClass,
   stepTitleClass,
 } from "./styles";
@@ -48,7 +46,7 @@ export function IntroView({ retentionYears }: { retentionYears?: number }) {
   return (
     <ScrollView
       className={flexClass}
-      contentContainerClassName={introContentClass}
+      contentContainerClassName={LAYOUT.scrollContent}
       showsVerticalScrollIndicator={false}
     >
       <VStack className={heroClass}>
@@ -56,7 +54,7 @@ export function IntroView({ retentionYears }: { retentionYears?: number }) {
           <Ionicons name="shield-checkmark" size={32} color={colors.primary} />
         </Box>
         <VStack className={heroTextClass}>
-          <Heading size="2xl" className={heroHeadingClass}>
+          <Heading size="2xl" bold className={`${heroHeadingClass} tracking-tight`}>
             Verify your identity
           </Heading>
           <Text size="sm" className={heroBodyClass}>
@@ -66,7 +64,7 @@ export function IntroView({ retentionYears }: { retentionYears?: number }) {
         </VStack>
       </VStack>
 
-      <VStack className={stepsClass}>
+      <SurfaceCard>
         {(
           [
             [
@@ -88,7 +86,7 @@ export function IntroView({ retentionYears }: { retentionYears?: number }) {
               </Text>
             </Box>
             <VStack className={stepTextClass}>
-              <Text size="md" className={stepTitleClass}>
+              <Text size="md" bold className={`${stepTitleClass} tracking-tight`}>
                 {title}
               </Text>
               <Text size="sm" className={stepBodyClass}>
@@ -97,10 +95,10 @@ export function IntroView({ retentionYears }: { retentionYears?: number }) {
             </VStack>
           </Box>
         ))}
-      </VStack>
+      </SurfaceCard>
 
-      <VStack className={privacyClass}>
-        <Text size="md" className={privacyHeadingClass}>
+      <SurfaceCard variant="accent">
+        <Text size="md" bold className={privacyHeadingClass}>
           Your data stays confidential
         </Text>
         <Text size="sm" className={privacyBodyClass}>
@@ -108,7 +106,7 @@ export function IntroView({ retentionYears }: { retentionYears?: number }) {
             ? "Used only for verification, in accordance with legal regulations."
             : `Used only for verification, in accordance with legal regulations. Deleted ${retentionYears} years after a decision.`}
         </Text>
-      </VStack>
+      </SurfaceCard>
     </ScrollView>
   );
 }

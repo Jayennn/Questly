@@ -25,4 +25,5 @@ PATH=/usr/local/bin:/usr/bin:/bin
 #
 #   purge_orphan_objects     an object whose row never committed
 #   purge_expired_documents  an identity document past its retention deadline
-17 3 * * * questly  cd /srv/questly/backend && .venv/bin/python manage.py purge_orphan_objects && .venv/bin/python manage.py purge_expired_documents
+#   purge_unverified_users   a signup whose OTP was never confirmed within 24h
+17 3 * * * questly  cd /srv/questly/backend && .venv/bin/python manage.py purge_orphan_objects && .venv/bin/python manage.py purge_expired_documents && .venv/bin/python manage.py purge_unverified_users

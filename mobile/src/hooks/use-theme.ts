@@ -4,11 +4,10 @@
  */
 
 import { Colors } from '@/constants/theme';
-import { useColorScheme } from '@/hooks/use-color-scheme';
 
 export function useTheme() {
-  const scheme = useColorScheme();
-  const theme = scheme === 'dark' ? 'dark' : 'light';
-
-  return Colors[theme];
+  // The app is pinned to the light palette — `GluestackUIProvider mode="light"`
+  // and `userInterfaceStyle: "light"` — so the legacy template components that
+  // call this hook must not follow the OS colour scheme either.
+  return Colors.light;
 }

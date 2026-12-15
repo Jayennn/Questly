@@ -35,6 +35,12 @@ class RegisterSerializer(serializers.ModelSerializer):
     # stored is not the one typed. A password is an opaque secret; it is neither
     # padded nor trimmed.
     password = serializers.CharField(write_only=True, trim_whitespace=False)
+    # `phone_number` is a unique column, so declaring the field explicitly drops
+    # the `UniqueValidator` DRF would have generated: that validator refuses
+    # any duplicate, while this form must accept a number held by an unverified
+    # signup (the recovery path in `services.auth.register_user` clears it). The
+    # verified-only refusal lives in `validate_phone_number`.
+    phone_number = serializers.CharField()
 
     class Meta:
         model = User
@@ -47,15 +53,20 @@ class RegisterSerializer(serializers.ModelSerializer):
         ]
 
     def validate_username(self, value: str) -> str:
-        """Refuse a name another account already displays, ignoring case.
+        """Refuse a name a verified account already displays, ignoring case.
 
         `USER.username` is not a unique column; `user_username_ci_unique` is a
         `Lower("username")` constraint, so the check has to be written here or
         the collision surfaces as a 500. It is reported like the other two
         duplicate identifiers — `VALIDATION_ERROR` with the field in `details` —
         because a client fixes all three the same way: pick another value.
+
+        Only verified accounts block a name. An unverified signup is a claim
+        nobody has proven ownership of, and it is the recovery path's job (see
+        `services.auth.register_user`) to clear stale claims, not the form's job
+        to punish a user for an email they never received.
         """
-        if User.objects.filter(username__iexact=value).exists():
+        if User.objects.filter(username__iexact=value, is_email_verified=True).exists():
             raise serializers.ValidationError("is already taken")
         return value
 
@@ -66,9 +77,16 @@ class RegisterSerializer(serializers.ModelSerializer):
         is case-sensitive, so without both halves of this, `Case@x.com` and
         `case@x.com` are two accounts that a person cannot tell apart — and the
         login, which matches `iexact`, would sign into whichever row it found.
+
+        As with `username`, only a verified account refuses the address. An
+        unverified row on the same address is the same person recovering their
+        half-finished signup; `register_user` updates that row instead of
+        creating a second one.
         """
         normalised = value.strip().lower()
-        if User.objects.filter(email__iexact=normalised).exists():
+        if User.objects.filter(
+            email__iexact=normalised, is_email_verified=True
+        ).exists():
             raise serializers.ValidationError("is already taken")
         return normalised
 
@@ -83,6 +101,8 @@ class RegisterSerializer(serializers.ModelSerializer):
         """
         if not INDONESIAN_E164.match(value):
             raise serializers.ValidationError("must be an E.164 number written +62…")
+        if User.objects.filter(phone_number=value, is_email_verified=True).exists():
+            raise serializers.ValidationError("is already taken")
         return value
 
     def validate_password(self, value: str) -> str:
@@ -116,3 +136,19 @@ class LoginSerializer(serializers.Serializer):
     # Untrimmed, matching `RegisterSerializer`: a password that begins or ends
     # with a space must authenticate exactly as it was stored.
     password = serializers.CharField(write_only=True, trim_whitespace=False)
+
+
+class VerifyOTPSerializer(serializers.Serializer):
+    """The address being verified and the six-digit code sent to it.
+
+    `code` is accepted as a plain string so a malformed code is reported as
+    `OTP_INVALID` by the service rather than as a generic field validation
+    error: the client shows the same "code is wrong" message for both.
+    """
+
+    email = serializers.EmailField(max_length=254)
+    code = serializers.CharField(max_length=12, trim_whitespace=True)
+
+
+class ResendOTPSerializer(serializers.Serializer):
+    email = serializers.EmailField(max_length=254)

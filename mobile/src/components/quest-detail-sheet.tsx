@@ -1,10 +1,11 @@
+import { SubmitError } from "@/components/feedback";
+import { AppHeader, StatusBlock } from "@/components/layout";
 import { QuestMiniMap } from "@/components/map/quest-mini-map";
+import { QuestApplicantsSection } from "@/components/quest-applicants";
 import { QuestEvidenceSection } from "@/components/quest-evidence";
 import { QuestRatingSection } from "@/components/quest-rating";
 import { Button } from "@/components/ui/button";
-import { Heading } from "@/components/ui/heading";
 import { HStack } from "@/components/ui/hstack";
-import { Pressable } from "@/components/ui/pressable";
 import { Text } from "@/components/ui/text";
 import { VStack } from "@/components/ui/vstack";
 import { colors } from "@/constants/theme";
@@ -96,67 +97,35 @@ export function QuestDetailSheet({ questId, onClose }: QuestDetailSheetProps) {
         colour string and cannot take a className.
       */}
       <VStack className="flex-1 gap-4 bg-card px-6">
-        <HStack className="items-center justify-between">
-          <Heading size="lg" className="text-foreground">
-            Quest Details
-          </Heading>
-          <Pressable
-            className="h-8 w-8 items-center justify-center rounded-full bg-primary"
-            onPress={onClose}
-            hitSlop={8}
-            accessibilityRole="button"
-            accessibilityLabel="Close quest details"
-          >
-            <Ionicons
-              name="close-circle-outline"
-              size={16}
-              color={colors.background}
-            />
-          </Pressable>
-        </HStack>
+        <AppHeader
+          inset={false}
+          align="left"
+          title="Quest Details"
+          onBack={onClose}
+          backIcon="close"
+          backLabel="Close quest details"
+        />
 
         {isPending ? (
-          <VStack className="flex-1 items-center justify-center gap-2.5 p-6">
-            <ActivityIndicator color={colors.primary} />
-            <Text size="sm" className="text-tertiary-foreground">
-              Loading quest…
-            </Text>
-          </VStack>
+          <StatusBlock variant="loading" label="Loading quest…" />
         ) : null}
 
         {error && !quest ? (
-          <VStack className="flex-1 items-center justify-center gap-2.5 p-6">
-            <Ionicons
-              name="cloud-offline-outline"
-              size={24}
-              color={colors.textTertiary}
-            />
-            <Text size="sm" className="text-destructive">
-              {describeError(error)}
-            </Text>
-            <Pressable
-              className="rounded-full bg-secondary px-4 py-2.5"
-              onPress={() => void refetch()}
-              accessibilityRole="button"
-            >
-              <Text size="sm" bold className="text-primary">
-                Try again
-              </Text>
-            </Pressable>
-          </VStack>
+          <StatusBlock
+            variant="error"
+            error={error}
+            title="Could not load this quest"
+            onRetry={() => void refetch()}
+          />
         ) : null}
 
         {!isPending && !error && !quest ? (
-          <VStack className="flex-1 items-center justify-center gap-2.5 p-6">
-            <Ionicons
-              name="help-circle-outline"
-              size={24}
-              color={colors.textTertiary}
-            />
-            <Text size="sm" className="text-destructive">
-              This quest could not be found.
-            </Text>
-          </VStack>
+          <StatusBlock
+            variant="empty"
+            icon="help-circle-outline"
+            title="Quest not found"
+            body="This quest could not be found."
+          />
         ) : null}
 
         {quest ? (
@@ -189,7 +158,7 @@ export function QuestDetailSheet({ questId, onClose }: QuestDetailSheetProps) {
               </VStack>
 
               <HStack className="gap-3">
-                <VStack className="flex-1 gap-1 rounded-xl bg-secondary p-3">
+                <VStack className="flex-1 gap-1 rounded-2xl border border-border bg-muted/50 p-3">
                   <Text
                     size="xs"
                     className="font-medium leading-tight text-tertiary-foreground"
@@ -207,7 +176,7 @@ export function QuestDetailSheet({ questId, onClose }: QuestDetailSheetProps) {
                   rather than inventing a number.
                 */}
                 {quest.application_count !== null ? (
-                  <VStack className="flex-1 gap-1 rounded-xl bg-secondary p-3">
+                  <VStack className="flex-1 gap-1 rounded-2xl border border-border bg-muted/50 p-3">
                     <Text
                       size="xs"
                       className="font-medium leading-tight text-tertiary-foreground"
@@ -221,7 +190,7 @@ export function QuestDetailSheet({ questId, onClose }: QuestDetailSheetProps) {
                 ) : null}
               </HStack>
 
-              <VStack className="gap-1 rounded-xl bg-secondary p-3">
+              <VStack className="gap-1 rounded-2xl border border-border bg-muted/50 p-3">
                 <Text
                   size="xs"
                   className="font-medium leading-tight text-tertiary-foreground"
@@ -232,6 +201,14 @@ export function QuestDetailSheet({ questId, onClose }: QuestDetailSheetProps) {
                   {formatSchedule(quest.expires_at)}
                 </Text>
               </VStack>
+
+              {/*
+                E-27 / E-28 / E-29. The Quest Giver's applicant list and the
+                approve / reject decisions, while the quest is still waiting on
+                one. Renders nothing for anyone else, or once the quest has
+                moved past `open`/`applied`.
+              */}
+              <QuestApplicantsSection quest={quest} />
 
               <VStack className="gap-2">
                 <Text size="sm" className="font-medium text-foreground">
@@ -260,7 +237,7 @@ export function QuestDetailSheet({ questId, onClose }: QuestDetailSheetProps) {
                   />
                 ) : null}
 
-                <HStack className="items-center gap-3 rounded-xl bg-secondary p-3">
+                <HStack className="items-center gap-3 rounded-2xl border border-border bg-muted/50 p-3">
                   <Ionicons name="location" size={20} color={colors.primary} />
                   <Text size="sm" className="flex-1 text-foreground">
                     {formatLocation(quest.location)}
@@ -296,9 +273,18 @@ export function QuestDetailSheet({ questId, onClose }: QuestDetailSheetProps) {
               // floor keeps the pill off the screen edge rather than flush.
               style={{ paddingBottom: Math.max(insets.bottom, 16) }}
             >
-              <Text size="xl" className="font-medium text-foreground">
-                {formatRupiah(quest.payment_amount)}
-              </Text>
+              <VStack className="gap-0.5">
+                <Text size="2xs" className="text-tertiary-foreground">
+                  Payout · held in escrow
+                </Text>
+                <Text
+                  size="2xl"
+                  bold
+                  className="tracking-tight text-foreground"
+                >
+                  {formatRupiah(quest.payment_amount)}
+                </Text>
+              </VStack>
 
               <Button
                 variant={action?.disabled ? "secondary" : "primary"}
@@ -328,9 +314,7 @@ export function QuestDetailSheet({ questId, onClose }: QuestDetailSheetProps) {
               </Button>
 
               {footerError ? (
-                <Text size="sm" className="text-destructive">
-                  {describeError(footerError)}
-                </Text>
+                <SubmitError message={describeError(footerError)} />
               ) : null}
             </VStack>
           </>

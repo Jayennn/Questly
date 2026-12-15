@@ -1,0 +1,47 @@
+info:
+  name: Verify OTP
+  type: http
+  seq: 6
+
+http:
+  method: POST
+  url: "{{baseUrl}}/api/v1/auth/verify-otp/"
+  body:
+    type: json
+    data: |-
+      {
+        "email": "{{email}}",
+        "code": "12ab"
+      }
+
+runtime:
+  scripts:
+    - type: tests
+      code: |-
+        test("a malformed code is 400 OTP_INVALID", function () {
+          expect(res.getStatus()).to.equal(400);
+          expect(res.getBody().error.code).to.equal("OTP_INVALID");
+        });
+        test("the refusal uses the standard envelope", function () {
+          expect(res.getBody().error).to.have.property("message");
+          expect(res.getBody().error).to.have.property("details");
+        });
+
+settings:
+  encodeUrl: true
+  timeout: 0
+  followRedirects: true
+  maxRedirects: 5
+  forwardAuthorizationHeader: false
+
+docs: |-
+  Confirm the email address with the six-digit code (`POST /api/v1/auth/verify-otp/`).
+  Public.
+
+  A valid code sets `is_email_verified = true` and returns the same
+  `{user, tokens}` shape as `auth/Login`. A malformed or wrong code answers 400
+  `OTP_INVALID`; an expired or missing code answers 400 `OTP_EXPIRED`; five
+  wrong guesses burn the code.
+
+  This request sends a deliberately malformed code so the refusal is
+  deterministic; the valid path is exercised by the mobile `/verify-otp` screen.

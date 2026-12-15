@@ -1,24 +1,28 @@
 import { Ionicons } from "@expo/vector-icons";
 import * as ImagePicker from "expo-image-picker";
 import { router } from "expo-router";
-import { useState } from "react";
-import {
-  ActivityIndicator,
-  Modal,
-  Platform,
-  ScrollView,
-} from "react-native";
-import { SafeAreaView } from "react-native-safe-area-context";
+import { useEffect, useRef, useState } from "react";
+import { ActivityIndicator, Platform } from "react-native";
 
-import { ScreenHeader } from "@/components/screen-header";
+import { SubmitError } from "@/components/feedback";
+import {
+  AppHeader,
+  Screen,
+  SectionHeader,
+  StatusBlock,
+  SurfaceCard,
+} from "@/components/layout";
 import { SuccessBanner } from "@/components/success-banner";
 import { Box } from "@/components/ui/box";
-import { Button } from "@/components/ui/button";
+import { Button, type ButtonStatus } from "@/components/ui/button";
+import { Heading } from "@/components/ui/heading";
 import { Input } from "@/components/ui/input";
 import { StyledImage } from "@/components/ui/interop";
+import { MotionModal } from "@/components/ui/motion-modal";
 import { Pressable } from "@/components/ui/pressable";
 import { Text } from "@/components/ui/text";
-import { colors } from "@/constants/theme";
+import { VStack } from "@/components/ui/vstack";
+import { colors, LAYOUT } from "@/constants/theme";
 import { describeError } from "@/lib/api";
 import { VERIFICATION_LABELS, formatDate } from "@/lib/format";
 import { maskEmail, maskPhone } from "@/lib/mask";
@@ -87,9 +91,13 @@ export default function MyProfileScreen() {
   const [avatarOpen, setAvatarOpen] = useState(false);
   const [editing, setEditing] = useState<EditableField | null>(null);
   const [draft, setDraft] = useState("");
+  const [saveStatus, setSaveStatus] = useState<ButtonStatus>("idle");
+  const saveTimer = useRef<number | undefined>(undefined);
   // 0 closed, 1 the warning, 2 the password prompt.
   const [deleteStep, setDeleteStep] = useState<0 | 1 | 2>(0);
   const [password, setPassword] = useState("");
+
+  useEffect(() => () => clearTimeout(saveTimer.current), []);
 
   const back = () => {
     if (router.canGoBack()) {
@@ -100,6 +108,9 @@ export default function MyProfileScreen() {
   };
 
   const openEditor = (field: EditableField) => {
+    clearTimeout(saveTimer.current);
+    saveTimer.current = undefined;
+    setSaveStatus("idle");
     setDraft(user?.[field] ?? "");
     setEditing(field);
   };
@@ -132,12 +143,20 @@ export default function MyProfileScreen() {
     }
     const field = editing;
     const value = draft.trim();
+    setSaveStatus("loading");
     update.mutate(
       { [field]: value },
       {
         onSuccess: () => {
-          setEditing(null);
-          setSaved(`${FIELD_RULES[field].label} saved`);
+          setSaveStatus("success");
+          saveTimer.current = setTimeout(() => {
+            setEditing(null);
+            setSaveStatus("idle");
+            setSaved(`${FIELD_RULES[field].label} saved`);
+          }, 520);
+        },
+        onError: () => {
+          setSaveStatus("idle");
         },
       },
     );
@@ -204,33 +223,28 @@ export default function MyProfileScreen() {
 
   if (me.isPending) {
     return (
-      <SafeAreaView className="flex-1 bg-background" edges={["top", "bottom"]}>
-        <Box className="flex-1 items-center justify-center gap-3 p-6">
-          <ActivityIndicator color={colors.primary} />
-        </Box>
-      </SafeAreaView>
+      <Screen edges={["top", "bottom"]} scroll={false}>
+        <StatusBlock variant="loading" label="Loading your profile…" />
+      </Screen>
     );
   }
 
   if (me.error || !user) {
     return (
-      <SafeAreaView className="flex-1 bg-background" edges={["top", "bottom"]}>
-        <Box className="flex-1 items-center justify-center gap-3 p-6">
-          <Ionicons
-            name="cloud-offline-outline"
-            size={32}
-            color={colors.textTertiary}
+      <Screen edges={["top", "bottom"]} scroll={false}>
+        <VStack className="flex-1 items-center justify-center gap-4 px-5">
+          <StatusBlock
+            variant="error"
+            inline
+            title="Could not load your profile"
+            error={me.error ?? new Error("Your profile could not be loaded.")}
+            onRetry={() => void me.refetch()}
           />
-          <Text className="text-base font-semibold text-foreground">
-            Could not load your profile
-          </Text>
-          <Text className="text-center text-[13px] leading-[19px] text-muted-foreground">
-            {me.error ? describeError(me.error) : "Try again in a moment."}
-          </Text>
-          <Button text="Try again" variant="outline" onPress={() => void me.refetch()} />
-          <Button text="Back" variant="outline" onPress={back} />
-        </Box>
-      </SafeAreaView>
+          <Box className="w-full max-w-60">
+            <Button text="Back" variant="outline" onPress={back} />
+          </Box>
+        </VStack>
+      </Screen>
     );
   }
 
@@ -238,14 +252,12 @@ export default function MyProfileScreen() {
   const submission = verification.data;
 
   return (
-    <SafeAreaView className="flex-1 bg-background" edges={["top", "bottom"]}>
-      <ScrollView
-        contentContainerClassName="gap-4 px-5 pb-10"
-        showsVerticalScrollIndicator={false}
-      >
-        <ScreenHeader
+    <Screen
+      edges={["top", "bottom"]}
+      header={
+        <AppHeader
           title="My Profile"
-          onClose={back}
+          onBack={back}
           right={
             <Pressable
               onPress={() => setMasked((current) => !current)}
@@ -263,7 +275,8 @@ export default function MyProfileScreen() {
             </Pressable>
           }
         />
-
+      }
+    >
         {saved ? (
           <SuccessBanner message={saved} onDismiss={() => setSaved(null)} />
         ) : null}
@@ -294,26 +307,26 @@ export default function MyProfileScreen() {
               accessibilityLabel="Change profile photo"
             >
               {uploadAvatar.isPending ? (
-                <ActivityIndicator size="small" color="white" />
+                <ActivityIndicator size="small" color={colors.background} />
               ) : (
-                <Ionicons name="pencil" size={14} color="white" />
+                <Ionicons name="pencil" size={14} color={colors.background} />
               )}
             </Pressable>
           </Box>
 
           {uploadAvatar.error ? (
-            <Text className="text-xs text-destructive">
-              {describeError(uploadAvatar.error)}
-            </Text>
+            <Box className="w-full">
+              <SubmitError message={describeError(uploadAvatar.error)} />
+            </Box>
           ) : null}
           {deleteAvatar.error ? (
-            <Text className="text-xs text-destructive">
-              {describeError(deleteAvatar.error)}
-            </Text>
+            <Box className="w-full">
+              <SubmitError message={describeError(deleteAvatar.error)} />
+            </Box>
           ) : null}
         </Box>
 
-        <Box className="rounded-2xl bg-muted px-4">
+        <SurfaceCard padded={false} className="px-4">
           <EditableRow
             label="Username"
             value={user.username}
@@ -331,27 +344,27 @@ export default function MyProfileScreen() {
             value={user.social_media}
             onPress={() => openEditor("social_media")}
           />
-        </Box>
+        </SurfaceCard>
 
-        <Box className="mt-1 flex-row items-center gap-1.5">
-          <Text className="text-[13px] font-semibold text-muted-foreground">
-            Private Information
-          </Text>
-          <Pressable
-            onPress={() => setPrivacyOpen(true)}
-            hitSlop={8}
-            accessibilityRole="button"
-            accessibilityLabel="How private information is protected"
-          >
-            <Ionicons
-              name="information-circle-outline"
-              size={16}
-              color={colors.textTertiary}
-            />
-          </Pressable>
-        </Box>
+        <SectionHeader
+          title="Private Information"
+          right={
+            <Pressable
+              onPress={() => setPrivacyOpen(true)}
+              hitSlop={8}
+              accessibilityRole="button"
+              accessibilityLabel="How private information is protected"
+            >
+              <Ionicons
+                name="information-circle-outline"
+                size={16}
+                color={colors.textTertiary}
+              />
+            </Pressable>
+          }
+        />
 
-        <Box className="rounded-2xl bg-muted px-4">
+        <SurfaceCard padded={false} className="px-4">
           <ReadOnlyRow
             label="Full Name"
             value={legalName ?? "Not on file"}
@@ -367,27 +380,27 @@ export default function MyProfileScreen() {
             label="Email Address"
             value={masked ? maskEmail(user.email) : user.email}
           />
-        </Box>
+        </SurfaceCard>
 
-        <Box className="mt-1 flex-row items-center gap-1.5">
-          <Text className="text-[13px] font-semibold text-muted-foreground">
-            Identity Verification
-          </Text>
-          <Pressable
-            onPress={() => setIdentityInfoOpen(true)}
-            hitSlop={8}
-            accessibilityRole="button"
-            accessibilityLabel="What identity verification stores"
-          >
-            <Ionicons
-              name="information-circle-outline"
-              size={16}
-              color={colors.textTertiary}
-            />
-          </Pressable>
-        </Box>
+        <SectionHeader
+          title="Identity Verification"
+          right={
+            <Pressable
+              onPress={() => setIdentityInfoOpen(true)}
+              hitSlop={8}
+              accessibilityRole="button"
+              accessibilityLabel="What identity verification stores"
+            >
+              <Ionicons
+                name="information-circle-outline"
+                size={16}
+                color={colors.textTertiary}
+              />
+            </Pressable>
+          }
+        />
 
-        <Box className="rounded-2xl bg-muted px-4">
+        <SurfaceCard padded={false} className="px-4">
           <ReadOnlyRow
             label="Status"
             value={VERIFICATION_LABELS[user.verification_status]}
@@ -432,7 +445,7 @@ export default function MyProfileScreen() {
               color={colors.primary}
             />
           </Pressable>
-        </Box>
+        </SurfaceCard>
 
         <Pressable
           className="mt-2 items-center py-3"
@@ -448,20 +461,21 @@ export default function MyProfileScreen() {
           Closing your account ends access to it. Quests, payouts and the identity
           record are kept, because the platform is required to keep them.
         </Text>
-      </ScrollView>
 
       {/* Field editor */}
-      <Modal
+      <MotionModal
         visible={editing !== null}
-        transparent
-        animationType="fade"
-        onRequestClose={() => setEditing(null)}
+        onRequestClose={() => {
+          clearTimeout(saveTimer.current);
+          saveTimer.current = undefined;
+          setSaveStatus("idle");
+          setEditing(null);
+        }}
+        contentClassName={LAYOUT.modal}
       >
-        <Box className="flex-1 items-center justify-center bg-foreground/35 p-6">
-          <Box className="w-full max-w-[420px] gap-3 rounded-3xl bg-background p-5">
-            <Text className="text-[17px] font-semibold text-foreground">
-              {editing ? FIELD_RULES[editing].label : ""}
-            </Text>
+        <Heading size="lg" bold className="tracking-tight text-foreground">
+          {editing ? FIELD_RULES[editing].label : ""}
+        </Heading>
             <Input
               value={draft}
               onChangeText={setDraft}
@@ -487,41 +501,45 @@ export default function MyProfileScreen() {
               }
             />
             {update.error ? (
-              <Text className="text-xs text-destructive">
-                {describeError(update.error)}
-              </Text>
+              <SubmitError message={describeError(update.error)} />
             ) : null}
-            <Button
-              text={update.isPending ? "Saving…" : "Save"}
-              onPress={saveField}
-              disabled={Boolean(draftError) || update.isPending}
-            />
-            <Pressable
-              className="items-center py-2"
-              onPress={() => setEditing(null)}
-              accessibilityRole="button"
-              accessibilityLabel="Cancel"
-            >
-              <Text className="text-[13px] font-medium text-muted-foreground">
-                Cancel
-              </Text>
-            </Pressable>
-          </Box>
-        </Box>
-      </Modal>
+        <Button
+          text="Save"
+          status={saveStatus}
+          successText="Saved"
+          onPress={saveField}
+          disabled={
+            Boolean(draftError) ||
+            update.isPending ||
+            saveStatus !== "idle"
+          }
+        />
+        <Pressable
+          className="items-center py-2"
+          onPress={() => {
+            clearTimeout(saveTimer.current);
+            saveTimer.current = undefined;
+            setSaveStatus("idle");
+            setEditing(null);
+          }}
+          accessibilityRole="button"
+          accessibilityLabel="Cancel"
+        >
+          <Text className="text-[13px] font-medium text-muted-foreground">
+            Cancel
+          </Text>
+        </Pressable>
+      </MotionModal>
 
       {/* Avatar source picker */}
-      <Modal
+      <MotionModal
         visible={avatarOpen}
-        transparent
-        animationType="fade"
         onRequestClose={() => setAvatarOpen(false)}
+        contentClassName={LAYOUT.modal}
       >
-        <Box className="flex-1 items-center justify-center bg-foreground/35 p-6">
-          <Box className="w-full max-w-[420px] gap-3 rounded-3xl bg-background p-5">
-            <Text className="text-[17px] font-semibold text-foreground">
-              Profile photo
-            </Text>
+        <Heading size="lg" bold className="tracking-tight text-foreground">
+          Profile photo
+        </Heading>
             {Platform.OS !== "web" ? (
               <Button
                 text="Take a photo"
@@ -552,71 +570,56 @@ export default function MyProfileScreen() {
                 Cancel
               </Text>
             </Pressable>
-          </Box>
-        </Box>
-      </Modal>
+      </MotionModal>
 
       {/* Privacy explanation */}
-      <Modal
+      <MotionModal
         visible={privacyOpen}
-        transparent
-        animationType="fade"
         onRequestClose={() => setPrivacyOpen(false)}
+        contentClassName={LAYOUT.modal}
       >
-        <Box className="flex-1 items-center justify-center bg-foreground/35 p-6">
-          <Box className="w-full max-w-[420px] gap-3 rounded-3xl bg-background p-5">
-            <Text className="text-[17px] font-semibold text-foreground">
-              Private information
-            </Text>
+        <Heading size="lg" bold className="tracking-tight text-foreground">
+          Private information
+        </Heading>
             <Text className="text-[13px] leading-[19px] text-muted-foreground">
               Your legal name, phone number and email are only shown to you. The
               legal name comes from your approved identity verification and is
               the name a payout must match, so it cannot be edited here.
             </Text>
-            <Button text="Got it" onPress={() => setPrivacyOpen(false)} />
-          </Box>
-        </Box>
-      </Modal>
+        <Button text="Got it" onPress={() => setPrivacyOpen(false)} />
+      </MotionModal>
 
       {/* Identity explanation */}
-      <Modal
+      <MotionModal
         visible={identityInfoOpen}
-        transparent
-        animationType="fade"
         onRequestClose={() => setIdentityInfoOpen(false)}
+        contentClassName={LAYOUT.modal}
       >
-        <Box className="flex-1 items-center justify-center bg-foreground/35 p-6">
-          <Box className="w-full max-w-[420px] gap-3 rounded-3xl bg-background p-5">
-            <Text className="text-[17px] font-semibold text-foreground">
-              Identity verification
-            </Text>
+        <Heading size="lg" bold className="tracking-tight text-foreground">
+          Identity verification
+        </Heading>
             <Text className="text-[13px] leading-[19px] text-muted-foreground">
               Your identity number is stored masked and is never shown in full.
               Only a reviewer can open the document you submitted, and only while
               they hold it for review.
             </Text>
-            <Button text="Got it" onPress={() => setIdentityInfoOpen(false)} />
-          </Box>
-        </Box>
-      </Modal>
+        <Button text="Got it" onPress={() => setIdentityInfoOpen(false)} />
+      </MotionModal>
 
       {/* Delete account: warning, then password */}
-      <Modal
+      <MotionModal
         visible={deleteStep > 0}
-        transparent
-        animationType="fade"
         onRequestClose={() => {
           setDeleteStep(0);
           setPassword("");
         }}
+        contentClassName={LAYOUT.modal}
       >
-        <Box className="flex-1 items-center justify-center bg-foreground/35 p-6">
-          <Box className="w-full max-w-[420px] gap-3 rounded-3xl bg-background p-5">
-            {deleteStep === 1 ? (
+        {deleteStep === 1 ? (
               <>
-                <Text className="text-[17px] font-semibold text-foreground">
+                <Heading size="lg" bold className="tracking-tight text-foreground">
                   Delete your account?
-                </Text>
+                </Heading>
                 <Text className="text-[13px] leading-[19px] text-muted-foreground">
                   You will be signed out and will not be able to sign in again.
                   Your quests, wallet history and identity record are kept — the
@@ -636,9 +639,9 @@ export default function MyProfileScreen() {
               </>
             ) : (
               <>
-                <Text className="text-[17px] font-semibold text-foreground">
+                <Heading size="lg" bold className="tracking-tight text-foreground">
                   Confirm your password
-                </Text>
+                </Heading>
                 <Text className="text-[13px] leading-[19px] text-muted-foreground">
                   Enter your password to close the account. This cannot be undone
                   by signing in again.
@@ -651,9 +654,7 @@ export default function MyProfileScreen() {
                   autoFocus
                 />
                 {deactivate.error ? (
-                  <Text className="text-xs text-destructive">
-                    {describeError(deactivate.error)}
-                  </Text>
+                  <SubmitError message={describeError(deactivate.error)} />
                 ) : null}
                 <Button
                   text={deactivate.isPending ? "Closing…" : "Delete my account"}
@@ -674,11 +675,9 @@ export default function MyProfileScreen() {
                   </Text>
                 </Pressable>
               </>
-            )}
-          </Box>
-        </Box>
-      </Modal>
-    </SafeAreaView>
+        )}
+      </MotionModal>
+    </Screen>
   );
 }
 

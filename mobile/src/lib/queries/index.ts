@@ -28,10 +28,13 @@ export {
 export {
   useAddQuestEvidence,
   useApplyToQuest,
+  useApproveApplicant,
   useCompleteWork,
   useConfirmCompletion,
   usePublishQuest,
+  useQuestApplicants,
   useQuestRatings,
+  useRejectApplicant,
   useSubmitRating,
   useGuild,
   useQuest,
@@ -39,9 +42,11 @@ export {
   useQuestHistory,
   useStartWork,
   type ApplyResult,
+  type ApproveApplicantResult,
   type PublishQuestDraft,
   type QuestHistoryScope,
   type RatingSubmission,
+  type RejectApplicantResult,
   type StartWorkResult,
 } from "./quests";
 

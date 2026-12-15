@@ -1,19 +1,25 @@
 import { Ionicons } from "@expo/vector-icons";
 import { router, useLocalSearchParams } from "expo-router";
 import { useState } from "react";
-import { ActivityIndicator, Modal, ScrollView, Switch } from "react-native";
-import { SafeAreaView } from "react-native-safe-area-context";
 
 import { BankBadge } from "@/components/bank-account/bank-badge";
-import { ScreenHeader } from "@/components/screen-header";
+import { SubmitError } from "@/components/feedback";
+import {
+  AppHeader,
+  Screen,
+  StatusBlock,
+  SurfaceCard,
+} from "@/components/layout";
 import { SuccessBanner } from "@/components/success-banner";
 import { Box } from "@/components/ui/box";
 import { Button } from "@/components/ui/button";
 import { HStack } from "@/components/ui/hstack";
+import { MotionModal } from "@/components/ui/motion-modal";
 import { Pressable } from "@/components/ui/pressable";
+import { SpringSwitch } from "@/components/ui/spring-switch";
 import { Text } from "@/components/ui/text";
 import { VStack } from "@/components/ui/vstack";
-import { colors } from "@/constants/theme";
+import { colors, LAYOUT } from "@/constants/theme";
 import { describeError } from "@/lib/api";
 import { useBankAccounts, useSetDefaultBankAccount } from "@/lib/queries";
 
@@ -54,76 +60,57 @@ export default function BankAccountDetailScreen() {
 
   if (isPending) {
     return (
-      <SafeAreaView className="flex-1 bg-background" edges={["top", "bottom"]}>
-        <VStack className="flex-1 items-center justify-center gap-2.5 px-6">
-          <ActivityIndicator color={colors.primary} />
-        </VStack>
-      </SafeAreaView>
+      <Screen edges={["top", "bottom"]} scroll={false}>
+        <StatusBlock variant="loading" label="Loading account…" />
+      </Screen>
     );
   }
 
   if (error) {
     return (
-      <SafeAreaView className="flex-1 bg-background" edges={["top", "bottom"]}>
-        <VStack className="flex-1 items-center justify-center gap-2.5 px-6">
-          <Ionicons
-            name="cloud-offline-outline"
-            size={32}
-            color={colors.textTertiary}
+      <Screen edges={["top", "bottom"]} scroll={false}>
+        <VStack className="flex-1 items-center justify-center gap-4 px-5">
+          <StatusBlock
+            variant="error"
+            inline
+            error={error}
+            title="Could not load this account"
+            onRetry={() => void refetch()}
           />
-          <Text size="md" bold className="text-center text-foreground">
-            Could not load this account
-          </Text>
-          <Text
-            size="sm"
-            className="text-center leading-relaxed text-muted-foreground"
-          >
-            {describeError(error)}
-          </Text>
-          <Button
-            text="Try again"
-            variant="outline"
-            onPress={() => void refetch()}
-          />
-          <Button text="Back" variant="outline" onPress={back} />
+          <Box className="w-full max-w-60">
+            <Button text="Back" variant="outline" onPress={back} />
+          </Box>
         </VStack>
-      </SafeAreaView>
+      </Screen>
     );
   }
 
   if (!account) {
     return (
-      <SafeAreaView className="flex-1 bg-background" edges={["top", "bottom"]}>
-        <VStack className="flex-1 items-center justify-center gap-2.5 px-6">
-          <Ionicons
-            name="business-outline"
-            size={32}
-            color={colors.textTertiary}
-          />
-          <Text size="md" bold className="text-center text-foreground">
-            This account is no longer saved
-          </Text>
-          <Text
-            size="sm"
-            className="text-center leading-relaxed text-muted-foreground"
-          >
-            It may have been removed from another screen. Your payouts that
-            already used it are unaffected.
-          </Text>
-          <Button text="Back to accounts" onPress={back} />
-        </VStack>
-      </SafeAreaView>
+      <Screen edges={["top", "bottom"]} scroll={false}>
+        <StatusBlock
+          variant="empty"
+          icon="business-outline"
+          title="This account is no longer saved"
+          body="It may have been removed from another screen. Your payouts that already used it are unaffected."
+          actionLabel="Back to accounts"
+          onAction={back}
+        />
+      </Screen>
     );
   }
 
   return (
-    <SafeAreaView className="flex-1 bg-background" edges={["top", "bottom"]}>
-      <ScrollView
-        contentContainerClassName="grow px-5 pb-6"
-        showsVerticalScrollIndicator={false}
-      >
-        <ScreenHeader title="Withdrawal Bank Account Detail" onClose={back} />
-
+    <>
+    <Screen
+      edges={["top", "bottom"]}
+      header={
+        <AppHeader
+          title="Withdrawal Bank Account Detail"
+          onBack={back}
+        />
+      }
+    >
         {saved ? (
           <SuccessBanner
             message="Saved successfully"
@@ -131,7 +118,7 @@ export default function BankAccountDetailScreen() {
           />
         ) : null}
 
-        <Box className="gap-4 rounded-2xl border border-border bg-background p-4">
+        <SurfaceCard>
           <Box className="self-end">
             <BankBadge code={account.bank_code} />
           </Box>
@@ -154,12 +141,12 @@ export default function BankAccountDetailScreen() {
             Verified means the holder name matched the legal name on your
             approved identity. The bank itself has not been contacted.
           </Text>
-        </Box>
+        </SurfaceCard>
 
-        <Text size="xs" className="mt-6 mb-2 text-tertiary-foreground">
+        <Text size="xs" className="text-tertiary-foreground">
           Set as default bank account for:
         </Text>
-        <HStack className="items-center justify-between gap-3 border-y border-border py-3">
+        <SurfaceCard className="flex-row items-center justify-between gap-3">
           <HStack className="shrink items-center gap-1.5">
             <Text size="sm" className="text-foreground">
               Withdrawal / Payout
@@ -177,7 +164,7 @@ export default function BankAccountDetailScreen() {
               />
             </Pressable>
           </HStack>
-          <Switch
+          <SpringSwitch
             value={pressedDefault ?? account.is_default}
             onValueChange={(next) => {
               setPressedDefault(next);
@@ -190,50 +177,31 @@ export default function BankAccountDetailScreen() {
               );
             }}
             disabled={setDefault.isPending}
-            // The native switch paints from colour props, not a className, so
-            // these are the one place this screen names the palette.
-            trackColor={{ false: colors.border, true: colors.primary }}
-            thumbColor={colors.background}
-            // `thumbColor` is native-only. The web renderer paints the knob from
-            // its own default (#009688, a teal the palette does not contain) and
-            // reads `activeThumbColor` instead; spread so the extra prop does not
-            // widen the cross-platform `SwitchProps` type.
-            {...({ activeThumbColor: colors.background } as Record<string, unknown>)}
             accessibilityLabel="Default withdrawal account"
           />
-        </HStack>
+        </SurfaceCard>
 
         {setDefault.error ? (
-          <Text size="xs" className="text-destructive">
-            {describeError(setDefault.error)}
-          </Text>
+          <SubmitError message={describeError(setDefault.error)} />
         ) : null}
-      </ScrollView>
+    </Screen>
 
-      <Modal
+      <MotionModal
         visible={infoOpen}
-        transparent
-        animationType="fade"
         onRequestClose={() => setInfoOpen(false)}
+        contentClassName={LAYOUT.modal}
       >
-        <VStack className="flex-1 items-center justify-center bg-foreground/35 p-6">
-          <VStack className="w-full max-w-md gap-3 rounded-2xl bg-background p-5">
-            <Text size="md" bold className="text-foreground">
-              Default payout account
-            </Text>
-            <Text
-              size="sm"
-              className="leading-relaxed text-muted-foreground"
-            >
-              The withdrawal screen starts with this account selected. You can
-              still choose a different account for each payout, and nothing is
-              sent until you confirm the withdrawal.
-            </Text>
-            <Button text="Got it" onPress={() => setInfoOpen(false)} />
-          </VStack>
-        </VStack>
-      </Modal>
-    </SafeAreaView>
+        <Text size="md" bold className="text-foreground">
+          Default payout account
+        </Text>
+        <Text size="sm" className="leading-relaxed text-muted-foreground">
+          The withdrawal screen starts with this account selected. You can still
+          choose a different account for each payout, and nothing is sent until
+          you confirm the withdrawal.
+        </Text>
+        <Button text="Got it" onPress={() => setInfoOpen(false)} />
+      </MotionModal>
+    </>
   );
 }
 

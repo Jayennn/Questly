@@ -10,6 +10,7 @@ import type {
   ConfirmCompletionResult,
   EvidenceDraft,
   Quest,
+  QuestApplicantList,
   QuestEvidence,
   QuestEvidenceList,
   QuestCategory,
@@ -407,6 +408,102 @@ export function useSubmitRating(questId: string | undefined) {
       void queryClient.invalidateQueries({ queryKey: ["quests"] });
       void queryClient.invalidateQueries({ queryKey: queryKeys.gamification });
       void queryClient.invalidateQueries({ queryKey: queryKeys.me });
+    },
+  });
+}
+
+/**
+ * The applicants on one of the caller's quests (E-27).
+ *
+ * Quest Giver only, and the server is the one that enforces it: the hook takes
+ * `enabled` because the sheet calls it unconditionally for every quest and only
+ * a quest the caller published should issue the read. A short `staleTime`
+ * because the list changes while the sheet is open — someone else may apply or
+ * withdraw.
+ */
+export function useQuestApplicants(
+  questId: string | undefined,
+  enabled: boolean,
+) {
+  return useQuery({
+    queryKey: queryKeys.questApplicants(questId ?? ""),
+    queryFn: () => request<QuestApplicantList>(`/quests/${questId}/applicants/`),
+    enabled: Boolean(questId) && enabled,
+    staleTime: 15_000,
+  });
+}
+
+/** What `POST /quests/<id>/approve/` answers (E-28). */
+export interface ApproveApplicantResult {
+  quest: { id: string; status: string };
+  application: { id: string; status: string; decided_at: string | null };
+  rejected_application_count: number;
+}
+
+/**
+ * Accept one applicant and auto-reject the rest (E-28).
+ *
+ * No optimistic update: approval locks the quest and every application row, and
+ * may fail with `APPLICANT_ACCOUNT_INACTIVE` / `APPLICANT_NOT_VERIFIED` if the
+ * candidate was sanctioned since applying. A locally shown "accepted" would be a
+ * state the server refused. On success the quest moves to `accepted`, so the
+ * detail, the applicant list, every quest list, and the inbox (the approval and
+ * rejection notifications) are invalidated.
+ */
+export function useApproveApplicant(questId: string | undefined) {
+  const queryClient = useQueryClient();
+
+  return useMutation({
+    mutationFn: (applicationId: string) =>
+      request<ApproveApplicantResult>(`/quests/${questId}/approve/`, {
+        method: "POST",
+        body: { application_id: applicationId },
+      }),
+    onSuccess: () => {
+      void queryClient.invalidateQueries({
+        queryKey: queryKeys.quest(questId ?? ""),
+      });
+      void queryClient.invalidateQueries({
+        queryKey: queryKeys.questApplicants(questId ?? ""),
+      });
+      void queryClient.invalidateQueries({ queryKey: ["quests"] });
+      void queryClient.invalidateQueries({ queryKey: ["notifications"] });
+    },
+  });
+}
+
+/** What `POST /quests/<id>/reject/` answers (E-29). */
+export interface RejectApplicantResult {
+  quest: { id: string; status: string; reopened: boolean };
+  application: { id: string; status: string; decided_at: string | null };
+  remaining_applications: number;
+}
+
+/**
+ * Reject one applicant (E-29).
+ *
+ * The quest may reopen (`open`) when the last undecided application is turned
+ * down, which is why the whole `["quests"]` prefix is invalidated: the Guild
+ * listing gains the quest back and the history changes its status.
+ */
+export function useRejectApplicant(questId: string | undefined) {
+  const queryClient = useQueryClient();
+
+  return useMutation({
+    mutationFn: (applicationId: string) =>
+      request<RejectApplicantResult>(`/quests/${questId}/reject/`, {
+        method: "POST",
+        body: { application_id: applicationId },
+      }),
+    onSuccess: () => {
+      void queryClient.invalidateQueries({
+        queryKey: queryKeys.quest(questId ?? ""),
+      });
+      void queryClient.invalidateQueries({
+        queryKey: queryKeys.questApplicants(questId ?? ""),
+      });
+      void queryClient.invalidateQueries({ queryKey: ["quests"] });
+      void queryClient.invalidateQueries({ queryKey: ["notifications"] });
     },
   });
 }

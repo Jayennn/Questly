@@ -34,6 +34,7 @@ def make_user(email: str | None = None) -> User:
         email=email or f"giver{index}@questly.app",
         phone_number=f"+628000000{index:04d}",
         password="x",
+        is_email_verified=True,
     )
 
 

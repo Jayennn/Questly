@@ -1,32 +1,15 @@
+import { SubmitError } from "@/components/feedback";
+import { AppHeader, Screen } from "@/components/layout";
 import { AmountPanel, MAX_AMOUNT, MIN_AMOUNT } from "@/components/top-up/amount-panel";
 import { PaymentView } from "@/components/top-up/payment-view";
-import {
-  backButtonClass,
-  bottomSectionClass,
-  contentContainerClass,
-  errorClass,
-  headerClass,
-} from "@/components/top-up/styles";
 import { Button } from "@/components/ui/button";
-import { HStack } from "@/components/ui/hstack";
-import { Pressable } from "@/components/ui/pressable";
-import { Text } from "@/components/ui/text";
-import { VStack } from "@/components/ui/vstack";
-import { Heading } from "@/components/ui/heading";
 import { colors } from "@/constants/theme";
 import { describeError } from "@/lib/api";
-import { Ionicons } from "@expo/vector-icons";
 import { useCreateTopUp, useSimulateTopUp, useTopUpStatus } from "@/lib/queries";
 import type { TopUp } from "@/lib/types";
 import { router } from "expo-router";
 import { useState } from "react";
-import {
-  ActivityIndicator,
-  KeyboardAvoidingView,
-  Platform,
-  ScrollView,
-} from "react-native";
-import { SafeAreaView } from "react-native-safe-area-context";
+import { ActivityIndicator } from "react-native";
 
 /**
  * Top up the wallet.
@@ -83,7 +66,12 @@ export default function TopUpScreen() {
 
   if (topUp) {
     return (
-      <SafeAreaView className="flex-1 bg-background" edges={["top", "bottom"]}>
+      <Screen
+        edges={["top", "bottom"]}
+        header={
+          <AppHeader align="left" title="Pembayaran" onBack={reset} />
+        }
+      >
         <PaymentView
           topUp={topUp}
           simulating={simulate.isPending}
@@ -92,59 +80,38 @@ export default function TopUpScreen() {
           onReset={reset}
           onHome={() => router.replace("/(tabs)")}
         />
-      </SafeAreaView>
+      </Screen>
     );
   }
 
   return (
-    <SafeAreaView className="flex-1 bg-background" edges={["top", "bottom"]}>
-      <KeyboardAvoidingView
-        behavior={Platform.OS === "ios" ? "padding" : "height"}
-        className="flex-1"
-      >
-        <ScrollView
-          className="flex-1"
-          contentContainerClassName={contentContainerClass}
-          showsVerticalScrollIndicator={false}
-          keyboardShouldPersistTaps="handled"
-        >
-          <HStack className={headerClass}>
-            <Pressable
-              className={backButtonClass}
-              onPress={() => router.back()}
-              hitSlop={8}
-              accessibilityRole="button"
-              accessibilityLabel="Go back"
-            >
-              <Ionicons name="arrow-back" size={20} color={colors.textPrimary} />
-            </Pressable>
-            <Heading size="md" className="text-foreground">
-              Top Up Saldo
-            </Heading>
-          </HStack>
+    <Screen
+      edges={["top", "bottom"]}
+      keyboardAvoiding
+      header={
+        <AppHeader
+          align="left"
+          title="Top Up Saldo"
+          onBack={() => router.back()}
+        />
+      }
+    >
+      <AmountPanel amount={numericAmount} onChange={setAmount} />
 
-          <VStack className={bottomSectionClass}>
-            <AmountPanel amount={numericAmount} onChange={setAmount} />
+      {createTopUp.isError ? (
+        <SubmitError message={describeError(createTopUp.error)} />
+      ) : null}
 
-            {createTopUp.isError ? (
-              <Text size="sm" className={errorClass}>
-                {describeError(createTopUp.error)}
-              </Text>
-            ) : null}
-
-            <Button
-              text={createTopUp.isPending ? undefined : "Bayar Sekarang"}
-              disabled={!isInRange || createTopUp.isPending}
-              onPress={handlePay}
-              icon={
-                createTopUp.isPending ? (
-                  <ActivityIndicator color="white" />
-                ) : undefined
-              }
-            />
-          </VStack>
-        </ScrollView>
-      </KeyboardAvoidingView>
-    </SafeAreaView>
+      <Button
+        text={createTopUp.isPending ? undefined : "Bayar Sekarang"}
+        disabled={!isInRange || createTopUp.isPending}
+        onPress={handlePay}
+        icon={
+          createTopUp.isPending ? (
+            <ActivityIndicator color={colors.background} />
+          ) : undefined
+        }
+      />
+    </Screen>
   );
 }

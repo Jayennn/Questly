@@ -1,3 +1,5 @@
+import { SubmitError } from "@/components/feedback";
+import { SurfaceCard } from "@/components/layout";
 import { Button } from "@/components/ui/button";
 import { HStack } from "@/components/ui/hstack";
 import { StyledImage } from "@/components/ui/interop";
@@ -9,20 +11,15 @@ import { describeError } from "@/lib/api";
 import { formatRupiah } from "@/lib/format";
 import type { TopUp } from "@/lib/types";
 import { Ionicons } from "@expo/vector-icons";
-import { ActivityIndicator, ScrollView } from "react-native";
+import { ActivityIndicator } from "react-native";
 
 import {
   amountLabelClass,
-  backButtonClass,
   channelClass,
-  contentContainerClass,
   devButtonClass,
   devTextClass,
-  errorClass,
-  headerClass,
   paidBodyClass,
   paidBoxClass,
-  qrFrameClass,
   qrHintClass,
   qrImageClass,
   qrSectionClass,
@@ -60,33 +57,14 @@ export function PaymentView({
   onHome: () => void;
 }) {
   return (
-    <ScrollView
-      className="flex-1"
-      contentContainerClassName={contentContainerClass}
-      showsVerticalScrollIndicator={false}
-    >
-      <HStack className={headerClass}>
-        <Pressable
-          className={backButtonClass}
-          onPress={onReset}
-          hitSlop={8}
-          accessibilityRole="button"
-          accessibilityLabel="Go back"
-        >
-          <Ionicons name="arrow-back" size={20} color={colors.textPrimary} />
-        </Pressable>
-        <Heading size="md" className="text-foreground">
-          Pembayaran
-        </Heading>
-      </HStack>
-
+    <VStack className="gap-5">
       <VStack className={qrSectionClass}>
         {topUp.status !== "paid" ? (
           <>
             <Text size="sm" className={amountLabelClass}>
               Total
             </Text>
-            <Heading size="2xl" className="text-foreground">
+            <Heading size="2xl" bold className="tracking-tight text-foreground">
               {formatRupiah(Number(topUp.amount))}
             </Heading>
           </>
@@ -95,7 +73,7 @@ export function PaymentView({
         {topUp.status === "paid" ? (
           <VStack className={paidBoxClass}>
             <Ionicons name="checkmark-circle" size={44} color={colors.success} />
-            <Heading size="md" className="text-foreground">
+            <Heading size="md" bold className="tracking-tight text-foreground">
               Top-up berhasil
             </Heading>
             <Text size="sm" className={paidBodyClass}>
@@ -105,7 +83,7 @@ export function PaymentView({
         ) : topUp.status === "expired" || topUp.status === "failed" ? (
           <VStack className={paidBoxClass}>
             <Ionicons name="close-circle" size={44} color={colors.error} />
-            <Heading size="md" className="text-foreground">
+            <Heading size="md" bold className="tracking-tight text-foreground">
               {topUp.status === "expired" ? "Kode kedaluwarsa" : "Top-up gagal"}
             </Heading>
             <Text size="sm" className={paidBodyClass}>
@@ -114,7 +92,7 @@ export function PaymentView({
           </VStack>
         ) : (
           <>
-            <VStack className={qrFrameClass}>
+            <SurfaceCard className="mt-4 min-h-60 min-w-60 items-center justify-center">
               {topUp.qr_image ? (
                 <StyledImage
                   source={{ uri: topUp.qr_image }}
@@ -124,7 +102,7 @@ export function PaymentView({
               ) : (
                 <ActivityIndicator color={colors.primary} />
               )}
-            </VStack>
+            </SurfaceCard>
             <Text size="xs" className={channelClass}>
               QRIS · {topUp.channel_code}
             </Text>
@@ -172,16 +150,12 @@ export function PaymentView({
         </Pressable>
       ) : null}
 
-      {simulateError ? (
-        <Text size="sm" className={errorClass}>
-          {describeError(simulateError)}
-        </Text>
-      ) : null}
+      {simulateError ? <SubmitError message={describeError(simulateError)} /> : null}
 
       <Button
         text={topUp.status === "paid" ? "Kembali ke beranda" : "Ganti nominal"}
         onPress={topUp.status === "paid" ? onHome : onReset}
       />
-    </ScrollView>
+    </VStack>
   );
 }

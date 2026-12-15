@@ -30,8 +30,40 @@ def register(request: Request) -> Response:
 
     return successResponse(
         message="User registered successfully",
-        data=ProfileSerializer(user).data,
+        data={"email": user.email, "verification_required": True},
         status_code=status.HTTP_201_CREATED,
+    )
+
+
+@throttled("otp-verify")
+@api_view(["POST"])
+@authentication_classes([])
+def verify_otp(request: Request) -> Response:
+    try:
+        user, tokens = services.verify_email_otp(cast(dict[str, Any], request.data))
+    except ServiceError as exc:
+        return serviceErrorResponse(exc)
+
+    return successResponse(
+        message="Email verified successfully",
+        data={
+            "user": ProfileSerializer(user).data,
+            "tokens": tokens,
+        },
+    )
+
+
+@throttled("otp-resend")
+@api_view(["POST"])
+@authentication_classes([])
+def resend_otp(request: Request) -> Response:
+    try:
+        services.resend_email_otp(cast(dict[str, Any], request.data))
+    except ServiceError as exc:
+        return serviceErrorResponse(exc)
+
+    return successResponse(
+        message="If the account needs verification, a new code has been sent.",
     )
 
 

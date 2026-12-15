@@ -1,9 +1,11 @@
+import { SurfaceCard } from "@/components/layout";
 import { Box } from "@/components/ui/box";
 import { Button } from "@/components/ui/button";
 import { Heading } from "@/components/ui/heading";
 import { HStack } from "@/components/ui/hstack";
 import { Text } from "@/components/ui/text";
 import { VStack } from "@/components/ui/vstack";
+import { LAYOUT } from "@/constants/theme";
 import { formatDate } from "@/lib/format";
 import type { VerificationView } from "@/lib/types";
 import { statusLabel } from "@/lib/verification";
@@ -11,17 +13,14 @@ import { ScrollView } from "react-native";
 
 import { RecordRow } from "./settled-view";
 import {
-  contentClass,
   descriptionClass,
   dividerClass,
   flexClass,
   headingClass,
   introClass,
   privacyBodyClass,
-  privacyClass,
   privacyHeadingClass,
   rejectionClass,
-  statusCardClass,
   statusPillClass,
   statusPillTextClass,
   statusRowClass,
@@ -49,11 +48,11 @@ export function DecidedView({
   return (
     <ScrollView
       className={flexClass}
-      contentContainerClassName={contentClass}
+      contentContainerClassName={LAYOUT.scrollContent}
       showsVerticalScrollIndicator={false}
     >
       <VStack className={introClass}>
-        <Heading size="xl" className={headingClass}>
+        <Heading size="xl" bold className={`${headingClass} tracking-tight`}>
           Identity verification
         </Heading>
         <Text size="sm" className={descriptionClass}>
@@ -63,9 +62,9 @@ export function DecidedView({
         </Text>
       </VStack>
 
-      <VStack className={statusCardClass}>
+      <SurfaceCard>
         <HStack className={statusRowClass}>
-          <Text size="md" className={statusTitleClass}>
+          <Text size="md" bold className={statusTitleClass}>
             Basic verification
           </Text>
           <Box className={statusPillClass}>
@@ -94,16 +93,16 @@ export function DecidedView({
         {submission.reviewed_at ? (
           <RecordRow label="Reviewed" value={formatDate(submission.reviewed_at)} />
         ) : null}
-      </VStack>
+      </SurfaceCard>
 
-      <VStack className={privacyClass}>
-        <Text size="md" className={privacyHeadingClass}>
+      <SurfaceCard variant="accent">
+        <Text size="md" bold className={privacyHeadingClass}>
           Your data stays confidential
         </Text>
         <Text size="sm" className={privacyBodyClass}>
           {`Used only for verification, in accordance with legal regulations. Deleted ${submission.retention.retention_years} years after a decision.`}
         </Text>
-      </VStack>
+      </SurfaceCard>
 
       <Button
         text="Mulai verifikasi baru"
