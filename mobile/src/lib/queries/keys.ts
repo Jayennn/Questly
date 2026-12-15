@@ -9,6 +9,7 @@
 
 export const queryKeys = {
   me: ["users", "me"] as const,
+  publicProfile: (userId: string) => ["users", "public", userId] as const,
   // Deliberately not `["wallet"]`: invalidation matches by prefix, so a bare
   // `["wallet"]` would also invalidate every top-up and withdrawal query — and
   // since each poll invalidates the balance when it sees a terminal state, that

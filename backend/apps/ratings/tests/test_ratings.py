@@ -56,10 +56,12 @@ class SubmitRatingTests(TestCase):
         self.assertEqual(result.rating.score, 5)
         self.assertEqual(result.rating.review, "Fast.")
 
-    def test_the_adventurer_rates_the_giver(self) -> None:
-        result = submit(self.adventurer, self.quest.id, {"score": 4})
+    def test_the_adventurer_cannot_rate_the_giver(self) -> None:
+        with self.assertRaises(ServiceError) as caught:
+            submit(self.adventurer, self.quest.id, {"score": 4})
 
-        self.assertEqual(result.reviewee.id, self.giver.id)
+        self.assertEqual(caught.exception.status_code, 403)
+        self.assertEqual(caught.exception.code, ErrorCode.QUEST_NOT_RATEABLE)
 
     def test_the_trust_score_moves_with_the_rating(self) -> None:
         before = self.adventurer.trust_score
@@ -93,11 +95,14 @@ class SubmitRatingTests(TestCase):
         self.assertEqual(caught.exception.status_code, 409)
         self.assertEqual(caught.exception.code, ErrorCode.RATING_ALREADY_EXISTS)
 
-    def test_both_directions_are_allowed(self) -> None:
+    def test_only_one_rating_per_quest_from_giver(self) -> None:
         submit(self.giver, self.quest.id, {"score": 5})
-        submit(self.adventurer, self.quest.id, {"score": 4})
 
-        self.assertEqual(Rating.objects.filter(quest=self.quest).count(), 2)
+        with self.assertRaises(ServiceError) as caught:
+            submit(self.adventurer, self.quest.id, {"score": 4})
+
+        self.assertEqual(caught.exception.status_code, 403)
+        self.assertEqual(Rating.objects.filter(quest=self.quest).count(), 1)
 
     def test_a_non_participant_gets_not_found(self) -> None:
         with self.assertRaises(ServiceError) as caught:
@@ -202,13 +207,12 @@ class ReadRatingsTests(TestCase):
             read(self.adventurer, self.quest.id)["window"]["my_rating_submitted"]
         )
 
-    def test_ratings_are_oldest_first(self) -> None:
-        submit(self.giver, self.quest.id, {"score": 5})
-        submit(self.adventurer, self.quest.id, {"score": 2})
+    def test_adventurer_sees_giver_rating_in_results(self) -> None:
+        submit(self.giver, self.quest.id, {"score": 5, "review": "Solid work"})
 
-        results = read(self.giver, self.quest.id)["results"]
+        results = read(self.adventurer, self.quest.id)["results"]
 
-        self.assertEqual([row["score"] for row in results], [5, 2])
+        self.assertEqual([row["score"] for row in results], [5])
 
     def test_an_outsider_gets_not_found(self) -> None:
         with self.assertRaises(ServiceError) as caught:

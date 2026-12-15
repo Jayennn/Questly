@@ -17,10 +17,10 @@ from apps.quests.models import (
     QuestApplication,
 )
 from apps.quests.policy import auto_release_enabled
+from apps.users.services.avatars import photo_url
 
 MIN_TITLE_LENGTH = 5
 MAX_TITLE_LENGTH = 100
-MIN_DESCRIPTION_LENGTH = 20
 MAX_DESCRIPTION_LENGTH = 2000
 MIN_LEAD_TIME = timedelta(hours=1)
 MAX_WINDOW = timedelta(days=14)
@@ -55,7 +55,9 @@ class QuestCreateSerializer(serializers.Serializer):
         trim_whitespace=True,
     )
     description = serializers.CharField(
-        min_length=MIN_DESCRIPTION_LENGTH,
+        required=False,
+        allow_blank=True,
+        default="",
         max_length=MAX_DESCRIPTION_LENGTH,
         trim_whitespace=True,
     )
@@ -205,6 +207,7 @@ def quest_payload(
             "username": quest.quest_giver.username,
             "level": quest.quest_giver.level,
             "trust_score": str(quest.quest_giver.trust_score),
+            "photo_url": photo_url(quest.quest_giver.avatar_key),
         },
         # Only the owner learns how many people are competing for the quest.
         "application_count": (application_count or 0) if is_giver else None,

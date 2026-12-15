@@ -34,7 +34,7 @@ from .auth import (
 )
 from .listing import index
 from .profile import avatar, me, public_profile
-from .verification import my_verification
+from .verification import extract_ktp, my_verification
 
 __all__ = [
     "admin_index",
@@ -42,6 +42,7 @@ __all__ = [
     "avatar",
     "ban_user",
     "claim_verification",
+    "extract_ktp",
     "index",
     "lift_sanction",
     "login",

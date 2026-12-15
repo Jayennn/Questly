@@ -97,7 +97,16 @@ def submit(user: User, quest_id: uuid.UUID, data: Mapping[str, Any]) -> SubmitRe
     if user.id not in (giver.id, adventurer.id):
         raise ServiceError("Quest not found", 404, code=ErrorCode.QUEST_NOT_FOUND)
 
-    reviewee = adventurer if user.id == giver.id else giver
+    # One-way performance rating: only the Quest Giver rates the Adventurer's
+    # work; Adventurers use the quest report endpoint (E-41) for issues.
+    if user.id != giver.id:
+        raise ServiceError(
+            "Only the Quest Giver can rate the Adventurer's work",
+            403,
+            code=ErrorCode.QUEST_NOT_RATEABLE,
+        )
+
+    reviewee = adventurer
     score = _validated_score(data.get("score"))
     review = _validated_review(data.get("review"))
 

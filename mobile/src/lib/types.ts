@@ -33,6 +33,50 @@ export interface User {
   updated_at: string;
 }
 
+/** One completed/paid quest in a user's public work history (E-08). */
+export interface PublicWorkHistoryItem {
+  id: string;
+  title: string;
+  category: QuestCategory;
+  completed_at: string;
+}
+
+/** One review received by a user from a past Quest Giver (E-08). */
+export interface PublicReviewItem {
+  id: string;
+  score: number;
+  review: string;
+  created_at: string;
+  quest_id: string;
+  quest_title: string;
+  quest_category: QuestCategory;
+  reviewer: {
+    id: string;
+    username: string;
+    photo_url: string | null;
+  };
+}
+
+/** Safe public profile + trust history returned by `GET /users/<id>/` (E-08). */
+export interface PublicProfile {
+  id: string;
+  username: string;
+  photo_url: string | null;
+  bio: string;
+  social_media: string;
+  level: number;
+  trust_score: string;
+  is_verified: boolean;
+  average_rating: string;
+  reviews_count: number;
+  completed_quests_count: number;
+  completion_rate: string;
+  top_category: QuestCategory | null;
+  work_history: PublicWorkHistoryItem[];
+  reviews: PublicReviewItem[];
+  created_at: string;
+}
+
 export type AccountStatus = "active" | "suspended" | "banned";
 export type VerificationStatus =
   | "verified"
@@ -118,6 +162,7 @@ export interface Quest {
     username: string;
     level: number;
     trust_score: string;
+    photo_url?: string | null;
   };
   /** Present only to the Quest Giver; null for everyone else. */
   application_count: number | null;
@@ -542,6 +587,23 @@ export interface VerificationSubmit {
   birth_date: string;
   /** A local file URI, or a `File` on web. */
   document: { uri: string; name: string; type: string; file?: File };
+}
+
+/**
+ * What `POST users/kyc/extract-ktp/` returns: a local RapidOCR read of the card,
+ * used only to pre-fill the form. Every field may be null; the user still types
+ * or corrects the values, and the server re-reads the card on submit.
+ */
+export interface KtpOcrExtraction {
+  nik: string | null;
+  full_name: string | null;
+  /** `YYYY-MM-DD` when readable. */
+  birth_date: string | null;
+  gender: string | null;
+  address: string | null;
+  /** Mean OCR score, 0..1. */
+  ocr_confidence: number;
+  ocr_flags: string[];
 }
 
 /**

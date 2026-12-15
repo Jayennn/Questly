@@ -2,6 +2,7 @@ import { useMutation, useQuery, useQueryClient } from "@tanstack/react-query";
 
 import { request } from "../api";
 import type {
+  KtpOcrExtraction,
   VerificationSubmission,
   VerificationSubmit,
   VerificationView,
@@ -23,12 +24,24 @@ import { queryKeys } from "./keys";
  * that absence.
  */
 export function useVerification() {
+  const queryClient = useQueryClient();
+
   return useQuery({
     queryKey: queryKeys.verification,
-    queryFn: () => request<VerificationView | null>("/users/me/verification/"),
-    // A decision is made by an administrator in another process, so a fresh read
-    // on focus is what tells the user their standing changed.
+    queryFn: async () => {
+      const result = await request<VerificationView | null>(
+        "/users/me/verification/",
+      );
+      if (result && result.status !== "pending") {
+        void queryClient.invalidateQueries({ queryKey: queryKeys.me });
+      }
+      return result;
+    },
+    // A decision is made by an administrator in another process, so poll every
+    // 5 seconds while pending and stop automatically once decided.
     staleTime: 15_000,
+    refetchInterval: (query) =>
+      query.state.data?.status === "pending" ? 5000 : false,
   });
 }
 
@@ -72,6 +85,33 @@ export function useSubmitVerification() {
       // and the user row are stale.
       void queryClient.invalidateQueries({ queryKey: queryKeys.verification });
       void queryClient.invalidateQueries({ queryKey: queryKeys.me });
+    },
+  });
+}
+
+/**
+ * Extract e-KTP fields locally via RapidOCR (`POST /users/kyc/extract-ktp/`)
+ * right after the user captures or picks a KTP photo, to auto-fill NIK, Name,
+ * and Birth Date.
+ */
+export function useExtractKtp() {
+  return useMutation({
+    mutationFn: (document: VerificationSubmit["document"]) => {
+      const form = new FormData();
+      if (document.file) {
+        form.append("file", document.file);
+      } else {
+        form.append("file", {
+          uri: document.uri,
+          name: document.name,
+          type: document.type,
+        } as unknown as Blob);
+      }
+
+      return request<KtpOcrExtraction>("/users/kyc/extract-ktp/", {
+        method: "POST",
+        body: form,
+      });
     },
   });
 }

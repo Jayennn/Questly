@@ -15,9 +15,18 @@ ENV PYTHONDONTWRITEBYTECODE=1 \
 
 WORKDIR /app
 
+# Minimal system libraries required by opencv-python-headless / RapidOCR.
+RUN apt-get update && \
+    apt-get install -y --no-install-recommends libgl1 libglib2.0-0 && \
+    rm -rf /var/lib/apt/lists/*
+
 # Dependencies first, so this layer survives a change to the source.
 COPY pyproject.toml uv.lock ./
 RUN uv sync --frozen --no-dev --no-install-project
+
+# Pre-download RapidOCR ONNX models into the image so the first KYC request
+# does not download them at runtime or race between Gunicorn workers.
+RUN .venv/bin/python -c "from rapidocr import RapidOCR; RapidOCR()"
 
 COPY . .
 

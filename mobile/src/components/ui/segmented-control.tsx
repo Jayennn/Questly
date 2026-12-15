@@ -1,5 +1,5 @@
 import { Ionicons } from "@expo/vector-icons";
-import { useEffect, useState } from "react";
+import { useEffect, useRef, useState } from "react";
 import { View } from "react-native";
 import Animated, {
   useAnimatedStyle,
@@ -19,69 +19,76 @@ export interface SegmentedOption<T extends string> {
   icon?: keyof typeof Ionicons.glyphMap;
 }
 
+interface SegmentLayout {
+  x: number;
+  width: number;
+}
+
 /**
  * A two-or-more way switch with a spring thumb.
  *
- * The thumb is a separate view that slides on the UI thread; the labels above it
- * only change colour. That split is why the active pill can move while the
- * labels remain hittable — the thumb never covers the Pressables.
- *
- * Each segment is measured individually rather than assumed equal: a label like
- * "Unread (9)" is wider than "All", and forcing equal widths wrapped the longer
- * one onto two lines. The thumb follows the selected segment's measured left
- * offset and width.
+ * Measures each segment's `{ x, width }` directly from `onLayout` so the thumb
+ * position is always exact (never `NaN` when layout events arrive out of order)
+ * and snaps cleanly on initial mount before springing on user taps.
  */
 export function SegmentedControl<T extends string>({
   value,
   options,
   onChange,
   accessibilityLabel,
+  fullWidth = false,
   className,
 }: {
   value: T;
   options: readonly SegmentedOption<T>[];
   onChange: (value: T) => void;
   accessibilityLabel?: string;
+  /** Stretch across the full parent width with equal-width tabs. */
+  fullWidth?: boolean;
   className?: string;
 }) {
   const { reduced } = useMotionConfig();
-  const [widths, setWidths] = useState<number[]>([]);
+  const [layouts, setLayouts] = useState<Record<number, SegmentLayout>>({});
+  const hasAnimated = useRef(false);
   const selectedIndex = Math.max(
     0,
     options.findIndex((option) => option.value === value),
   );
 
-  const offset = widths
-    .slice(0, selectedIndex)
-    .reduce((sum, width) => sum + width, 0);
-  const selectedWidth = widths[selectedIndex] ?? 0;
+  const selectedLayout = layouts[selectedIndex];
+  const measured =
+    selectedLayout !== undefined && selectedLayout.width > 0;
 
   const translateX = useSharedValue(0);
   const thumbWidth = useSharedValue(0);
 
   useEffect(() => {
-    if (selectedWidth === 0) {
+    if (!selectedLayout || selectedLayout.width <= 0) {
       return;
     }
-    if (reduced) {
-      translateX.value = offset;
-      thumbWidth.value = selectedWidth;
+    const targetX = Math.max(0, selectedLayout.x - 3);
+    const targetW = selectedLayout.width;
+
+    if (reduced || !hasAnimated.current) {
+      translateX.set(targetX);
+      thumbWidth.set(targetW);
+      hasAnimated.current = true;
       return;
     }
-    translateX.value = withSpring(offset, SPRING_SNAPPY);
-    thumbWidth.value = withSpring(selectedWidth, SPRING_SNAPPY);
-  }, [offset, reduced, selectedWidth, thumbWidth, translateX]);
+    translateX.set(withSpring(targetX, SPRING_SNAPPY));
+    thumbWidth.set(withSpring(targetW, SPRING_SNAPPY));
+  }, [reduced, selectedLayout, thumbWidth, translateX]);
 
   const thumbStyle = useAnimatedStyle(() => ({
     width: thumbWidth.value,
     transform: [{ translateX: translateX.value }],
   }));
 
-  const measured = selectedWidth > 0;
-
   return (
     <View
-      className={`flex-row rounded-full bg-secondary p-[3px] ${className ?? ""}`}
+      className={`flex-row rounded-full bg-secondary p-[3px] ${
+        fullWidth ? "w-full" : "self-start"
+      } ${className ?? ""}`}
       accessibilityRole="tablist"
       accessibilityLabel={accessibilityLabel}
     >
@@ -109,33 +116,34 @@ export function SegmentedControl<T extends string>({
             key={option.value}
             onPress={() => onChange(option.value)}
             onLayout={(event) => {
-              const width = event.nativeEvent.layout.width;
-              setWidths((current) => {
-                if (current[index] === width) {
+              const { x, width } = event.nativeEvent.layout;
+              setLayouts((current) => {
+                const prev = current[index];
+                if (prev && prev.x === x && prev.width === width) {
                   return current;
                 }
-                const next = [...current];
-                next[index] = width;
-                return next;
+                return { ...current, [index]: { x, width } };
               });
             }}
-            className="flex-row shrink-0 items-center justify-center gap-1 rounded-full px-3 py-1.5"
+            className={`flex-row items-center justify-center gap-1.5 rounded-full ${
+              fullWidth ? "flex-1 px-3 py-2.5" : "shrink-0 px-3.5 py-2"
+            }`}
             accessibilityRole="button"
             accessibilityState={{ selected }}
           >
             {option.icon ? (
               <Ionicons
                 name={option.icon}
-                size={14}
+                size={15}
                 color={selected ? colors.background : colors.textTertiary}
               />
             ) : null}
             <Text
-              size="xs"
+              size={fullWidth ? "sm" : "xs"}
               bold
               numberOfLines={1}
               className={
-                selected ? "text-primary-foreground" : "text-tertiary-foreground"
+                selected ? "text-primary-foreground" : "text-muted-foreground"
               }
             >
               {option.label}

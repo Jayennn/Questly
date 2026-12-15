@@ -71,6 +71,8 @@ export function useCreateBankAccount() {
       }),
     onSuccess: () => {
       void queryClient.invalidateQueries({ queryKey: queryKeys.bankAccounts });
+      void queryClient.invalidateQueries({ queryKey: queryKeys.wallet });
+      void queryClient.invalidateQueries({ queryKey: queryKeys.me });
     },
   });
 }
@@ -110,6 +112,8 @@ export function useSetDefaultBankAccount() {
       }),
     onSuccess: () => {
       void queryClient.invalidateQueries({ queryKey: queryKeys.bankAccounts });
+      void queryClient.invalidateQueries({ queryKey: queryKeys.wallet });
+      void queryClient.invalidateQueries({ queryKey: queryKeys.me });
     },
   });
 }
@@ -130,6 +134,8 @@ export function useDeleteBankAccount() {
       }),
     onSuccess: () => {
       void queryClient.invalidateQueries({ queryKey: queryKeys.bankAccounts });
+      void queryClient.invalidateQueries({ queryKey: queryKeys.wallet });
+      void queryClient.invalidateQueries({ queryKey: queryKeys.me });
     },
   });
 }

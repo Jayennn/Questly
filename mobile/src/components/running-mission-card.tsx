@@ -1,3 +1,4 @@
+import { Ionicons } from "@expo/vector-icons";
 import { HStack } from "@/components/ui/hstack";
 import { StyledLinearGradient } from "@/components/ui/interop";
 import { Pressable } from "@/components/ui/pressable";
@@ -36,31 +37,29 @@ export function RunningMissionCard({
       locations={[0, 0.55, 1]}
       start={{ x: 0, y: 0 }}
       end={{ x: 1, y: 1 }}
-      className="min-h-50 justify-between gap-4 rounded-2xl p-5"
+      className="min-h-50 justify-between gap-4 rounded-3xl p-5"
     >
       <HStack className="items-start justify-between gap-3">
         <VStack space="xs" className="flex-1">
-          <Text size="2xl" bold className="text-primary-foreground" numberOfLines={1}>
+          <Text size="2xl" bold className="tracking-tight text-primary-foreground" numberOfLines={1}>
             {mission.bounty}
           </Text>
-          <Text size="xs" className="text-primary-foreground/80" numberOfLines={1}>
+          <Text size="xs" className="text-primary-foreground/85" numberOfLines={1}>
             Quest Giver: {mission.questGiver}
           </Text>
         </VStack>
 
-        <VStack space="xs" className="shrink-0 items-end">
-          <Text size="2xs" className="text-primary-foreground/70">
-            Remaining
-          </Text>
+        <HStack className="shrink-0 items-center gap-1.5 rounded-full bg-background/20 px-3 py-1.5">
+          <Ionicons name="time-outline" size={14} color={colors.background} />
           <Text
-            size="sm"
+            size="xs"
             bold
             className="text-primary-foreground"
             numberOfLines={1}
           >
             {mission.remainingTime}
           </Text>
-        </VStack>
+        </HStack>
       </HStack>
 
       <Text
@@ -75,7 +74,7 @@ export function RunningMissionCard({
       {/* Chat has no screen or endpoint behind it, so the card offers no chat
           control rather than one that does nothing. */}
       <Pressable
-        className="flex-row items-center justify-center gap-2 rounded-full bg-background px-4 py-3"
+        className="flex-row items-center justify-center gap-1.5 rounded-2xl bg-background px-4 py-3.5 active:opacity-85"
         onPress={onDetails}
         accessibilityRole="button"
         accessibilityLabel={`Open details for ${mission.title}`}
@@ -83,6 +82,7 @@ export function RunningMissionCard({
         <Text size="sm" bold className="text-primary">
           View details
         </Text>
+        <Ionicons name="chevron-forward" size={16} color={colors.primary} />
       </Pressable>
     </StyledLinearGradient>
   );

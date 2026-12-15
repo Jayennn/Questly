@@ -5,6 +5,7 @@ import { PaymentView } from "@/components/top-up/payment-view";
 import { Button } from "@/components/ui/button";
 import { colors } from "@/constants/theme";
 import { describeError } from "@/lib/api";
+import { goBackOrReplace, returnToHomeTab } from "@/lib/navigation";
 import { useCreateTopUp, useSimulateTopUp, useTopUpStatus } from "@/lib/queries";
 import type { TopUp } from "@/lib/types";
 import { router } from "expo-router";
@@ -78,7 +79,7 @@ export default function TopUpScreen() {
           simulateError={simulate.error}
           onSimulate={() => simulate.mutate(topUp.id, { onSuccess: setCreated })}
           onReset={reset}
-          onHome={() => router.replace("/(tabs)")}
+          onHome={() => returnToHomeTab(router)}
         />
       </Screen>
     );
@@ -92,7 +93,7 @@ export default function TopUpScreen() {
         <AppHeader
           align="left"
           title="Top Up Saldo"
-          onBack={() => router.back()}
+          onBack={() => goBackOrReplace(router, "/(tabs)")}
         />
       }
     >

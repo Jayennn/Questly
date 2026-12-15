@@ -66,5 +66,5 @@ def read(user: User, quest_id: uuid.UUID) -> dict[str, Any]:
             else None
         ),
         "bounded": True,
-        "max_items": 2,
+        "max_items": 1,
     }

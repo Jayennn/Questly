@@ -22,6 +22,7 @@ Two rules specific to identity documents:
 
 import contextlib
 import io
+import logging
 import uuid
 from dataclasses import dataclass
 from datetime import timedelta
@@ -181,6 +182,9 @@ def _strip_metadata(image: Image.Image, fmt: str) -> bytes:
     return buffer.getvalue()
 
 
+logger = logging.getLogger(__name__)
+
+
 def object_key(user_id: uuid.UUID, submission_id: uuid.UUID, extension: str) -> str:
     """The key for one submission's document.
 
@@ -205,6 +209,7 @@ def store_document(key: str, document: ValidatedDocument) -> None:
     try:
         ktp_storage().save(key, body)
     except Exception as exc:
+        logger.exception("Failed to store KTP document %s", key)
         # The SDK raises a family of types and none of them is a domain error.
         # 503 rather than 500: storage being unreachable is a dependency failure,
         # and the client should retry rather than conclude the request was wrong.

@@ -21,6 +21,11 @@ urlpatterns = [
         views.my_verification,
         name="profile-verification",
     ),
+    path(
+        "users/kyc/extract-ktp/",
+        views.extract_ktp,
+        name="kyc-extract-ktp",
+    ),
     path("users/<uuid:user_id>/", views.public_profile, name="profile-public"),
     # Review endpoints. Under their own prefix so "is this admin-only?" is
     # answerable from the URL, rather than from reading each view.

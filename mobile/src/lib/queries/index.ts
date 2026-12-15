@@ -19,6 +19,7 @@ export {
   useDeactivateAccount,
   useDeleteAvatar,
   useMe,
+  usePublicProfile,
   useUpdateProfile,
   useUploadAvatar,
   type AvatarUpload,
@@ -29,13 +30,16 @@ export {
   useAddQuestEvidence,
   useApplyToQuest,
   useApproveApplicant,
+  useCancelQuest,
   useCompleteWork,
   useConfirmCompletion,
   usePublishQuest,
   useQuestApplicants,
   useQuestRatings,
   useRejectApplicant,
+  useReportQuest,
   useSubmitRating,
+  useWithdrawAssignment,
   useGuild,
   useQuest,
   useQuestEvidence,
@@ -47,6 +51,8 @@ export {
   type QuestHistoryScope,
   type RatingSubmission,
   type RejectApplicantResult,
+  type ReportCategory,
+  type ReportQuestInput,
   type StartWorkResult,
 } from "./quests";
 
@@ -60,7 +66,11 @@ export {
 
 export { useGamification } from "./gamification";
 
-export { useSubmitVerification, useVerification } from "./verification";
+export {
+  useExtractKtp,
+  useSubmitVerification,
+  useVerification,
+} from "./verification";
 
 export { useStatement, useWallet } from "./ledger";
 

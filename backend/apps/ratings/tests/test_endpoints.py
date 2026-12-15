@@ -71,12 +71,15 @@ class SubmitRatingEndpointTests(QuestApiMixin):
         self.assertEqual(data["reviewee"]["trust_score_before"], "40.00")
         self.assertEqual(data["reviewee"]["trust_score_after"], "100.00")
 
-    def test_the_adventurer_rates_the_giver(self) -> None:
+    def test_the_adventurer_cannot_rate_the_giver(self) -> None:
         self.authenticate(self.adventurer)
 
-        data = self.body(self.rate({"score": 4}))["data"]
+        response = self.rate({"score": 4})
 
-        self.assertEqual(data["reviewee"]["id"], str(self.giver.id))
+        self.assertEqual(response.status_code, 403)
+        self.assertEqual(
+            self.body(response)["error"]["code"], ErrorCode.QUEST_NOT_RATEABLE
+        )
 
     def test_an_outsider_is_not_found(self) -> None:
         self.authenticate(make_user())
@@ -174,16 +177,15 @@ class ReadRatingsEndpointTests(QuestApiMixin):
         self.assertFalse(data["window"]["my_rating_submitted"])
         self.assertTrue(data["window"]["is_open"])
 
-    def test_both_directions_are_listed_oldest_first(self) -> None:
+    def test_adventurer_reads_the_rating_from_the_giver(self) -> None:
         self.authenticate(self.giver)
         self.post(f"/api/v1/quests/{self.quest.id}/rating/", {"score": 5})
         self.authenticate(self.adventurer)
-        self.post(f"/api/v1/quests/{self.quest.id}/rating/", {"score": 3})
 
         data = self.body(self.read())["data"]
 
-        self.assertEqual([row["score"] for row in data["results"]], [5, 3])
-        self.assertTrue(data["window"]["my_rating_submitted"])
+        self.assertEqual([row["score"] for row in data["results"]], [5])
+        self.assertFalse(data["window"]["my_rating_submitted"])
 
     def test_the_reviewer_carries_no_contact_details(self) -> None:
         self.authenticate(self.giver)

@@ -157,12 +157,22 @@ class ProfileTests(ApiTestMixin):
                 "social_media",
                 "level",
                 "trust_score",
+                "is_verified",
+                "average_rating",
+                "reviews_count",
+                "completed_quests_count",
+                "completion_rate",
+                "top_category",
+                "work_history",
+                "reviews",
                 "created_at",
             },
         )
         self.assertNotIn("email", data)
         self.assertNotIn("phone_number", data)
         self.assertNotIn("full_name", data)
+        self.assertNotIn("verification_status", data)
+        self.assertNotIn("account_status", data)
 
     def test_public_profile_carries_the_public_half(self) -> None:
         self.other.bio = "Runs errands on weekends."
@@ -174,6 +184,58 @@ class ProfileTests(ApiTestMixin):
         self.assertEqual(data["bio"], "Runs errands on weekends.")
         self.assertEqual(data["social_media"], "@rival")
         self.assertIsNone(data["photo_url"])
+
+    def test_public_profile_includes_trust_metrics_work_history_and_reviews(
+        self,
+    ) -> None:
+        from datetime import timedelta
+        from decimal import Decimal
+
+        from apps.quests.enums import ApplicationStatus, QuestCategory, QuestStatus
+        from apps.quests.models import Quest, QuestApplication
+        from apps.ratings.models import Rating
+
+        now = timezone.now()
+        quest = Quest.objects.create(
+            quest_giver=self.user,
+            title="Antar Dokumen Penting",
+            description="Kirim ke kantor cabang.",
+            category=QuestCategory.DELIVER_OR_COLLECT,
+            status=QuestStatus.PAID,
+            latitude=Decimal("-1.143425"),
+            longitude=Decimal("116.869544"),
+            payment_amount=50_000,
+            minimum_level=1,
+            start_by=now + timedelta(hours=2),
+            expires_at=now + timedelta(hours=24),
+        )
+        QuestApplication.objects.create(
+            quest=quest,
+            adventurer=self.other,
+            status=ApplicationStatus.ACCEPTED,
+            message="Siap antar kak.",
+        )
+        Rating.objects.create(
+            quest=quest,
+            reviewer=self.user,
+            reviewee=self.other,
+            score=5,
+            review="Cepat, rapi, dan komunikatif!",
+        )
+
+        data = self.body(self.get(f"/api/v1/users/{self.other.id}/"))["data"]
+
+        self.assertEqual(data["completed_quests_count"], 1)
+        self.assertEqual(data["completion_rate"], "100.00")
+        self.assertEqual(data["average_rating"], "5.00")
+        self.assertEqual(data["reviews_count"], 1)
+        self.assertEqual(data["top_category"], QuestCategory.DELIVER_OR_COLLECT)
+        self.assertEqual(len(data["work_history"]), 1)
+        self.assertEqual(data["work_history"][0]["title"], "Antar Dokumen Penting")
+        self.assertEqual(len(data["reviews"]), 1)
+        self.assertEqual(data["reviews"][0]["score"], 5)
+        self.assertEqual(data["reviews"][0]["review"], "Cepat, rapi, dan komunikatif!")
+        self.assertEqual(data["reviews"][0]["reviewer"]["username"], self.user.username)
 
     def test_full_name_comes_from_the_approved_identity(self) -> None:
         VerificationSubmission.objects.create(

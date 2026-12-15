@@ -1,5 +1,5 @@
 import { useState } from "react";
-import { ExternalLinkIcon, IdCardIcon } from "lucide-react";
+import { ExternalLinkIcon, IdCardIcon, ScanTextIcon } from "lucide-react";
 import { toast } from "sonner";
 
 import {
@@ -322,6 +322,87 @@ function SubmissionPanel({ id, onDecided }: { id: string; onDecided: () => void 
   );
 }
 
+const OCR_FLAG_LABELS: Record<string, string> = {
+  blurry_or_unreadable: "Blurry or unreadable",
+  nik_not_found: "NIK not found",
+  nik_date_mismatch: "NIK / birth date mismatch",
+  name_mismatch: "Name mismatch",
+};
+
+/**
+ * What the local RapidOCR pass read off the card at submission time.
+ *
+ * Advisory only: the reviewer still decides against the photo. The match marks
+ * compare the OCR read with what the user typed, which is the quickest way to
+ * spot a card that does not belong to the account.
+ */
+function OcrSummary({ submission }: { submission: VerificationDetail }) {
+  const ran = submission.ocr_confidence !== null;
+  const nikMatches =
+    submission.ocr_nik !== "" && submission.ocr_nik === submission.id_number;
+  const flags = submission.ocr_flags ?? [];
+
+  return (
+    <Card size="sm">
+      <CardHeader>
+        <CardTitle className="flex items-center gap-2">
+          <ScanTextIcon className="size-4 text-muted-foreground" />
+          RapidOCR extraction
+        </CardTitle>
+        <CardDescription>
+          Read locally on the server at submission. Advisory — verify against the
+          photo.
+        </CardDescription>
+      </CardHeader>
+      <CardContent className="flex flex-col gap-3">
+        {!ran ? (
+          <p className="text-sm text-muted-foreground">
+            OCR did not run for this submission.
+          </p>
+        ) : (
+          <>
+            <DetailGrid>
+              <DetailRow
+                label="OCR NIK"
+                mono
+                value={
+                  <span className="flex flex-wrap items-center gap-2">
+                    {submission.ocr_nik || "—"}
+                    {submission.ocr_nik ? (
+                      <Badge variant={nikMatches ? "success" : "destructive"}>
+                        {nikMatches ? "Matches typed" : "Differs from typed"}
+                      </Badge>
+                    ) : null}
+                  </span>
+                }
+              />
+              <DetailRow
+                label="OCR full name"
+                value={submission.ocr_full_name || "—"}
+              />
+              <DetailRow
+                label="Confidence"
+                value={`${Math.round((submission.ocr_confidence ?? 0) * 100)}%`}
+              />
+            </DetailGrid>
+            <div className="flex flex-wrap items-center gap-1.5">
+              {flags.length === 0 ? (
+                <Badge variant="success">No OCR warnings</Badge>
+              ) : (
+                flags.map((flag) => (
+                  <Badge key={flag} variant="warning">
+                    {OCR_FLAG_LABELS[flag] ?? humanize(flag)}
+                  </Badge>
+                ))
+              )}
+            </div>
+          </>
+        )}
+      </CardContent>
+    </Card>
+  );
+}
+
 function Decision({
   submission,
   onDecided,
@@ -390,6 +471,8 @@ function Decision({
         />
         <DetailRow label="Submission id" value={<CopyId value={submission.id} />} />
       </DetailGrid>
+
+      <OcrSummary submission={submission} />
 
       {submission.document_url ? (
         <Card size="sm">

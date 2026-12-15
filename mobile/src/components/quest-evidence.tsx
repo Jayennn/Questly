@@ -1,5 +1,6 @@
 import { Ionicons } from "@expo/vector-icons";
-import { ActivityIndicator } from "react-native";
+import { router } from "expo-router";
+import { ActivityIndicator, Pressable as RNPressable } from "react-native";
 import { useState } from "react";
 
 import { SubmitError } from "@/components/feedback";
@@ -113,7 +114,7 @@ export function QuestEvidenceSection({ quest }: { quest: Quest }) {
         </Text>
       ) : (
         <HStack className="flex-wrap gap-2">
-          {photos.map((photo) => {
+          {photos.map((photo, index) => {
             const note = describeModeration(
               photo.moderation_status,
               photo.moderation_reason,
@@ -125,14 +126,34 @@ export function QuestEvidenceSection({ quest }: { quest: Quest }) {
                   given: building one here would be a URL the platform never
                   authorised.
                 */}
-                <StyledImage
-                  source={{ uri: photo.url }}
-                  className="h-24 w-24 rounded-xl bg-muted"
-                  contentFit="cover"
-                  accessibilityLabel={`Completion photo, ${formatFileSize(
-                    photo.byte_size,
-                  )}`}
-                />
+                <RNPressable
+                  onPress={() =>
+                    router.replace({
+                      pathname: "/quest/[id]/evidence",
+                      params: { id: quest.id, index: String(index) },
+                    })
+                  }
+                  accessibilityRole="button"
+                  accessibilityLabel={`Preview completion photo ${index + 1} of ${photos.length}`}
+                >
+                  <Box className="relative h-24 w-24 overflow-hidden rounded-xl bg-muted">
+                    <StyledImage
+                      source={{ uri: photo.url }}
+                      className="h-24 w-24"
+                      contentFit="cover"
+                      accessibilityLabel={`Completion photo, ${formatFileSize(
+                        photo.byte_size,
+                      )}`}
+                    />
+                    <Box className="absolute bottom-1 right-1 rounded-full bg-foreground/70 p-1">
+                      <Ionicons
+                        name="expand-outline"
+                        size={11}
+                        color={colors.background}
+                      />
+                    </Box>
+                  </Box>
+                </RNPressable>
                 {note ? (
                   <Text className="text-[10px] leading-tight text-warning">
                     {note}

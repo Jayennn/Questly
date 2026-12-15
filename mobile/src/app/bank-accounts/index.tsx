@@ -29,6 +29,7 @@ import { Text } from "@/components/ui/text";
 import { VStack } from "@/components/ui/vstack";
 import { colors, LAYOUT } from "@/constants/theme";
 import { describeError } from "@/lib/api";
+import { leaveBankAccountsList } from "@/lib/bankAccountNavigation";
 import { useMotionConfig } from "@/lib/motion";
 import { useBankAccounts, useDeleteBankAccount } from "@/lib/queries";
 import type { BankAccount } from "@/lib/types";
@@ -60,11 +61,7 @@ export default function BankAccountsScreen() {
   const goBack = () => {
     // A deep link into this route has nothing behind it, so the profile is the
     // honest destination rather than a `back()` that does nothing.
-    if (router.canGoBack()) {
-      router.back();
-    } else {
-      router.replace("/profile");
-    }
+    leaveBankAccountsList(router);
   };
 
   const openIntro = () => router.push("/bank-accounts/intro");
@@ -134,7 +131,7 @@ export default function BankAccountsScreen() {
                 <BankBadge code={item.bank_code} />
                 <VStack className="min-w-0 flex-1 gap-1">
                   <Text
-                    size="sm"
+                    size="md"
                     bold
                     className="tracking-tight text-foreground"
                     numberOfLines={1}
@@ -142,7 +139,7 @@ export default function BankAccountsScreen() {
                     {item.account_holder_name.toUpperCase()}
                   </Text>
                   <Text
-                    size="xs"
+                    size="sm"
                     className="text-muted-foreground"
                     numberOfLines={1}
                   >
@@ -177,14 +174,15 @@ export default function BankAccountsScreen() {
                 </VStack>
               </Pressable>
               <Pressable
-                hitSlop={8}
+                className="h-10 w-10 items-center justify-center rounded-full bg-destructive/10 active:opacity-70"
+                hitSlop={6}
                 onPress={() => setPendingDelete(item)}
                 accessibilityRole="button"
                 accessibilityLabel={`Delete ${item.bank_short_name} account`}
               >
                 <Ionicons
                   name="trash-outline"
-                  size={20}
+                  size={19}
                   color={colors.error}
                 />
               </Pressable>
@@ -207,7 +205,7 @@ export default function BankAccountsScreen() {
               variant="empty"
               icon="business-outline"
               title="No bank account yet"
-              body="Add the account you want your withdrawals paid into. The holder name must match your verified identity."
+              body="Tambahkan rekening tujuan untuk penarikan dana. Nama pemilik rekening harus sesuai dengan identitas terverifikasi."
               actionLabel="Add Bank Account"
               onAction={openIntro}
             />
@@ -232,7 +230,7 @@ export default function BankAccountsScreen() {
         </Heading>
         <Text className="text-[13px] leading-[19px] text-muted-foreground">
           {pendingDelete
-            ? `${pendingDelete.bank_short_name} ${pendingDelete.account_number} will be removed from your saved destinations. Payouts already sent using it are unaffected.`
+            ? `${pendingDelete.bank_short_name} ${pendingDelete.account_number} akan dihapus dari daftar rekening tersimpan. Penarikan yang sudah diproses sebelumnya tidak terpengaruh.`
             : ""}
         </Text>
         {deleteAccount.error ? (

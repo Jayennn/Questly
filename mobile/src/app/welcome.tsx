@@ -191,8 +191,8 @@ export default function Welcome() {
                 size="sm"
                 className="mt-2 leading-relaxed text-primary-foreground/85"
               >
-                Paid campus quests, protected by escrow — funds are held until
-                the work is done.
+                Quest lokal berbayar yang dilindungi escrow — dana ditahan
+                hingga pekerjaan selesai.
               </Text>
 
               <View className="mt-6 gap-3">

@@ -46,8 +46,8 @@ export function SettledView({ submission }: { submission: VerificationView }) {
         </Heading>
         <Text size="sm" className={descriptionClass}>
           {submission.status === "approved"
-            ? "Your identity is verified. You can publish and apply to quests."
-            : "An administrator is reviewing your e-KTP. This usually takes 1-2 business days."}
+            ? "Identitasmu sudah terverifikasi. Kamu sekarang dapat membuat dan melamar quest."
+            : "Admin sedang meninjau e-KTP kamu. Proses ini biasanya memerlukan 1–2 hari kerja."}
         </Text>
       </VStack>
 
@@ -79,7 +79,7 @@ export function SettledView({ submission }: { submission: VerificationView }) {
           Your data stays confidential
         </Text>
         <Text size="sm" className={privacyBodyClass}>
-          {`Used only for verification, in accordance with legal regulations. Deleted ${submission.retention.retention_years} years after a decision.`}
+          {`Hanya digunakan untuk verifikasi sesuai ketentuan hukum yang berlaku. Dihapus ${submission.retention.retention_years} tahun setelah keputusan.`}
         </Text>
       </SurfaceCard>
     </ScrollView>

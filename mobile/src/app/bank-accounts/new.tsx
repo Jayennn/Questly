@@ -19,6 +19,10 @@ import { VStack } from "@/components/ui/vstack";
 import { colors } from "@/constants/theme";
 import { describeError } from "@/lib/api";
 import {
+  finishNewBankAccountSave,
+  openVerificationFromBankAccount,
+} from "@/lib/bankAccountNavigation";
+import {
   useBanks,
   useCreateBankAccount,
   useMe,
@@ -70,7 +74,7 @@ export default function NewBankAccountScreen() {
   if (me.isPending) {
     return (
       <Screen edges={["top", "bottom"]} scroll={false}>
-        <StatusBlock variant="loading" label="Loading your account…" />
+        <StatusBlock variant="loading" label="Memuat akun…" />
       </Screen>
     );
   }
@@ -84,9 +88,9 @@ export default function NewBankAccountScreen() {
             inline
             icon="shield-outline"
             title="Verification required"
-            body="A payout account is only saved when its holder name matches your verified identity. Finish verification, then come back."
+            body="Rekening penarikan hanya dapat disimpan jika nama pemiliknya sesuai dengan identitas terverifikasi. Selesaikan verifikasi terlebih dahulu, lalu kembali ke sini."
             actionLabel="Go to verification"
-            onAction={() => router.push("/verification")}
+            onAction={() => openVerificationFromBankAccount(router)}
           />
           <Box className="w-full max-w-60">
             <Button text="Back" variant="outline" onPress={back} />
@@ -127,13 +131,10 @@ export default function NewBankAccountScreen() {
                   onSuccess: () => {
                     setButtonStatus("success");
                     navigationTimer.current = setTimeout(() => {
-                      router.navigate({
-                        pathname: "/bank-accounts",
-                        // A fresh token per save: the list compares it with
-                        // the one the user dismissed, so the second save
-                        // shows the confirmation again.
-                        params: { saved: String(Date.now()) },
-                      });
+                      // Dismiss back to the existing list with a fresh token
+                      // per save so the confirmation banner shows again
+                      // without piling screens onto the back stack.
+                      finishNewBankAccountSave(router, String(Date.now()));
                     }, 520);
                   },
                   onError: () => setButtonStatus("idle"),
@@ -144,19 +145,19 @@ export default function NewBankAccountScreen() {
         </VStack>
       }
     >
-          <VStack className="gap-4">
+          <VStack className="gap-5">
             <SurfaceCard variant="accent" className="flex-row items-start gap-3">
               <Ionicons
                 name="information-circle-outline"
-                size={18}
+                size={20}
                 color={colors.primary}
               />
               <Text
-                size="xs"
+                size="sm"
                 className="flex-1 leading-relaxed text-accent-foreground"
               >
-                Only register a conventional bank account. Virtual accounts or
-                e-wallets are not applicable.
+                Hanya daftarkan rekening bank konvensional. Virtual account atau
+                e-wallet tidak dapat digunakan.
               </Text>
             </SurfaceCard>
 
@@ -165,8 +166,7 @@ export default function NewBankAccountScreen() {
               value={legalName ? legalName.toUpperCase() : ""}
               editable={false}
               placeholder="—"
-              className="text-[15px] text-muted-foreground"
-              helperText="Auto filled based on the registered identity verification."
+              helperText="Terisi otomatis sesuai data verifikasi identitas."
             />
 
             {verification.error ? (
@@ -175,15 +175,15 @@ export default function NewBankAccountScreen() {
               // Verified accounts normally have an approved submission, but a
               // seeded one may not. Saying so is better than an empty field and
               // a button that can never enable.
-              <SubmitError message="No approved identity name is on file to match an account holder against. Contact support before saving a payout account." />
+              <SubmitError message="Nama identitas yang disetujui belum tersedia untuk dicocokkan dengan pemilik rekening. Hubungi dukungan sebelum menyimpan rekening penarikan." />
             ) : null}
 
-            <VStack className="gap-1.5">
+            <VStack className="gap-2">
               <Text size="sm" bold className="text-foreground">
                 Select Bank
               </Text>
               <Pressable
-                className="h-13 flex-row items-center gap-2.5 rounded-full border border-input bg-background px-4"
+                className="h-14 flex-row items-center gap-3 rounded-2xl border-[1.5px] border-input bg-background px-4 active:opacity-80"
                 onPress={() => setPickerOpen(true)}
                 accessibilityRole="button"
                 accessibilityLabel="Select bank"
@@ -193,7 +193,7 @@ export default function NewBankAccountScreen() {
                     <BankBadge code={bank.bank_code} />
                     <Text
                       size="md"
-                      className="flex-1 text-foreground"
+                      className="flex-1 text-base text-foreground"
                       numberOfLines={1}
                     >
                       {bank.short_name}
@@ -203,17 +203,17 @@ export default function NewBankAccountScreen() {
                   <>
                     <Ionicons
                       name="business-outline"
-                      size={18}
+                      size={20}
                       color={colors.textTertiary}
                     />
-                    <Text size="md" className="flex-1 text-muted-foreground">
+                    <Text size="md" className="flex-1 text-base text-muted-foreground">
                       Select Bank
                     </Text>
                   </>
                 )}
                 <Ionicons
                   name="chevron-down"
-                  size={18}
+                  size={20}
                   color={colors.textTertiary}
                 />
               </Pressable>
@@ -225,11 +225,11 @@ export default function NewBankAccountScreen() {
               onChangeText={(text) =>
                 setAccountNumber(text.replace(/\D/g, "").slice(0, 20))
               }
-              placeholder="Account Number"
+              placeholder="Masukkan nomor rekening"
               keyboardType="numeric"
               inputMode="numeric"
               maxLength={20}
-              helperText="6–20 digits, numbers only."
+              helperText="6–20 digit, hanya angka."
             />
 
             {createAccount.error ? (

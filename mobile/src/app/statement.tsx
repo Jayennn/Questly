@@ -1,3 +1,4 @@
+import { Ionicons } from "@expo/vector-icons";
 import { router } from "expo-router";
 import { ActivityIndicator, FlatList, RefreshControl } from "react-native";
 
@@ -7,6 +8,7 @@ import {
   StatusBlock,
   SurfaceCard,
 } from "@/components/layout";
+import { Box } from "@/components/ui/box";
 import { Text } from "@/components/ui/text";
 import { VStack } from "@/components/ui/vstack";
 import { colors, LAYOUT } from "@/constants/theme";
@@ -79,7 +81,7 @@ export default function StatementScreen() {
         ListHeaderComponent={
           total > 0 ? (
             <Text size="xs" className="pb-4 text-muted-foreground">
-              {total === 1 ? "1 posting" : `${total} postings`}
+              {`${total} transaksi`}
             </Text>
           ) : undefined
         }
@@ -99,7 +101,7 @@ export default function StatementScreen() {
               variant="empty"
               icon="receipt-outline"
               title="No transactions yet"
-              body="A top-up, a quest payment or a withdrawal will appear here."
+              body="Riwayat top-up, pembayaran quest, dan penarikan dana akan muncul di sini."
             />
           )
         }
@@ -117,7 +119,7 @@ export default function StatementScreen() {
             </Text>
           ) : !hasNextPage && rows.length > 0 ? (
             <Text size="2xs" className="mt-5 text-center text-tertiary-foreground">
-              That is the whole statement.
+              Semua riwayat transaksi sudah ditampilkan.
             </Text>
           ) : undefined
         }
@@ -148,8 +150,20 @@ function StatementItem({ row }: { row: StatementRow }) {
 
   return (
     <SurfaceCard className="flex-row items-center gap-3">
+      <Box
+        className={`h-10 w-10 items-center justify-center rounded-2xl ${
+          credit ? "bg-success/15" : "bg-secondary"
+        }`}
+      >
+        <Ionicons
+          name={credit ? "arrow-down-outline" : "arrow-up-outline"}
+          size={19}
+          color={credit ? colors.success : colors.textSecondary}
+        />
+      </Box>
+
       <VStack className="min-w-0 flex-1 gap-0.5">
-        <Text size="sm" className="font-medium text-foreground" numberOfLines={1}>
+        <Text size="md" className="font-semibold text-foreground" numberOfLines={1}>
           {EVENT_TYPE_LABELS[row.event_type]}
         </Text>
         <Text size="xs" className="text-muted-foreground">
@@ -159,7 +173,7 @@ function StatementItem({ row }: { row: StatementRow }) {
 
       <VStack className="shrink-0 items-end gap-0.5">
         <Text
-          size="sm"
+          size="md"
           bold
           className={credit ? "text-success" : "text-foreground"}
           numberOfLines={1}
@@ -171,8 +185,8 @@ function StatementItem({ row }: { row: StatementRow }) {
           Formatted by the same helper the wallet card uses, so the two screens
           cannot print one balance two ways.
         */}
-        <Text size="2xs" className="text-tertiary-foreground">
-          Balance {formatRupiah(Number(row.balance_after))}
+        <Text size="xs" className="text-muted-foreground">
+          Saldo {formatRupiah(Number(row.balance_after))}
         </Text>
       </VStack>
     </SurfaceCard>

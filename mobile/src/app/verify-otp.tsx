@@ -194,8 +194,8 @@ export default function VerifyOtp() {
             Verify your email
           </Heading>
           <Text size="sm" className="leading-snug text-muted-foreground">
-            We sent a 6-digit code to {email || "your email"}. Enter it to
-            activate your account.
+            Kami telah mengirim kode 6 digit ke {email || "email kamu"}. Masukkan
+            kode tersebut untuk mengaktifkan akunmu.
           </Text>
         </VStack>
 
@@ -266,9 +266,9 @@ export default function VerifyOtp() {
               }
             >
               {cooldown > 0
-                ? `Resend code in ${cooldown}s`
+                ? `Kirim ulang kode dalam ${cooldown} dtk`
                 : resending
-                  ? "Sending..."
+                  ? "Mengirim…"
                   : "Resend code"}
             </Text>
           </Pressable>
@@ -280,7 +280,7 @@ export default function VerifyOtp() {
             accessibilityLabel="Change registration details"
           >
             <Text size="xs" className="text-center text-muted-foreground">
-              Wrong email?{" "}
+              Salah email?{" "}
               <Text size="xs" className="font-semibold text-primary">
                 Change email
               </Text>

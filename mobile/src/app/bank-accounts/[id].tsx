@@ -61,7 +61,7 @@ export default function BankAccountDetailScreen() {
   if (isPending) {
     return (
       <Screen edges={["top", "bottom"]} scroll={false}>
-        <StatusBlock variant="loading" label="Loading account…" />
+        <StatusBlock variant="loading" label="Memuat rekening…" />
       </Screen>
     );
   }
@@ -92,7 +92,7 @@ export default function BankAccountDetailScreen() {
           variant="empty"
           icon="business-outline"
           title="This account is no longer saved"
-          body="It may have been removed from another screen. Your payouts that already used it are unaffected."
+          body="Rekening ini mungkin sudah dihapus dari halaman lain. Penarikan yang sudah diproses sebelumnya tidak terpengaruh."
           actionLabel="Back to accounts"
           onAction={back}
         />
@@ -135,16 +135,17 @@ export default function BankAccountDetailScreen() {
           />
 
           <Text
-            size="2xs"
-            className="border-t border-border pt-3 leading-relaxed text-tertiary-foreground"
+            size="xs"
+            className="border-t border-border pt-3 leading-relaxed text-muted-foreground"
           >
-            Verified means the holder name matched the legal name on your
-            approved identity. The bank itself has not been contacted.
+            Terverifikasi berarti nama pemilik rekening cocok dengan nama resmi
+            pada identitasmu yang disetujui. Pihak bank tidak dihubungi secara
+            langsung.
           </Text>
         </SurfaceCard>
 
         <Text size="xs" className="text-tertiary-foreground">
-          Set as default bank account for:
+          Jadikan rekening utama untuk:
         </Text>
         <SurfaceCard className="flex-row items-center justify-between gap-3">
           <HStack className="shrink items-center gap-1.5">
@@ -195,9 +196,9 @@ export default function BankAccountDetailScreen() {
           Default payout account
         </Text>
         <Text size="sm" className="leading-relaxed text-muted-foreground">
-          The withdrawal screen starts with this account selected. You can still
-          choose a different account for each payout, and nothing is sent until
-          you confirm the withdrawal.
+          Halaman penarikan akan otomatis memilih rekening ini terlebih dahulu.
+          Kamu tetap bisa memilih rekening lain untuk setiap penarikan, dan dana
+          tidak dikirim sebelum kamu mengonfirmasinya.
         </Text>
         <Button text="Got it" onPress={() => setInfoOpen(false)} />
       </MotionModal>
@@ -216,16 +217,20 @@ function DetailField({
 }) {
   return (
     <VStack className="gap-1">
-      <Text size="xs" className="text-tertiary-foreground">
+      <Text size="xs" className="font-medium text-muted-foreground">
         {label}
       </Text>
-      <Text
-        size="sm"
-        bold
-        className={success ? "text-success" : "text-foreground"}
-      >
-        {value}
-      </Text>
+      {success ? (
+        <Box className="self-start rounded-full bg-success/15 px-3 py-1">
+          <Text size="xs" bold className="text-success">
+            {value}
+          </Text>
+        </Box>
+      ) : (
+        <Text size="md" bold className="text-foreground">
+          {value}
+        </Text>
+      )}
     </VStack>
   );
 }

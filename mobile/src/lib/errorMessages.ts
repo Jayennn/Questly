@@ -127,6 +127,19 @@ const MESSAGES: Record<string, string> = {
     "Penyedia pembayaran memberi jawaban yang tidak dikenali. Coba lagi nanti.",
   SIMULATION_DISABLED: "Mode simulasi tidak tersedia di sini.",
 
+  // Quest cancellation & assignment withdrawal (E-25 / E-30)
+  QUEST_NOT_CANCELLABLE:
+    "Quest ini tidak bisa dibatalkan lagi karena sudah ada Adventurer yang diterima atau sudah berakhir.",
+  APPLICATION_NOT_CANCELLABLE:
+    "Penugasan ini tidak bisa dibatalkan pada status quest saat ini.",
+  QUEST_DEADLINE_PASSED: "Batas waktu quest sudah lewat.",
+
+  // Moderation reports (E-41)
+  REPORT_ALREADY_OPEN:
+    "Kamu sudah melaporkan quest ini dan laporannya masih ditinjau admin.",
+  REPORT_INVALID: "Alasan laporan harus 10–1000 karakter dan kategori valid.",
+  REPORT_TARGET_NOT_FOUND: "Quest yang dilaporkan tidak ditemukan.",
+
   // Request shape — the field is named in `details`, so this stays generic.
   VALIDATION_ERROR: "Ada isian yang belum benar. Periksa lagi.",
   INVALID_QUERY_PARAMETERS: "Permintaan tidak valid.",

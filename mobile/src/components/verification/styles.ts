@@ -43,8 +43,11 @@ export const stepTitleClass = "text-foreground";
 export const stepBodyClass = "text-muted-foreground";
 
 export const cameraClass = "flex-1 items-center justify-center gap-5 px-5";
+/** ID-1 card ratio (85.6 × 54 mm), full width inside the screen margin. */
 export const cardFrameClass =
-  "aspect-[1.58] max-h-53 w-full overflow-hidden rounded-2xl border-2 border-primary bg-secondary";
+  "aspect-[1.586] w-full overflow-hidden rounded-2xl border-2 border-primary bg-accent";
+export const cardFrameFilledClass =
+  "aspect-[1.586] w-full overflow-hidden rounded-2xl border border-border bg-secondary";
 export const cardPreviewClass = "h-full w-full";
 export const cornerClass = "absolute h-6 w-6";
 export const cornerHorizontalClass =
@@ -63,10 +66,11 @@ export const hintBodyClass = "text-center text-muted-foreground";
 export const introClass = "gap-1.5";
 export const headingClass = "text-foreground";
 export const descriptionClass = "text-muted-foreground";
-export const previewClass = "h-45 w-full rounded-2xl bg-secondary";
-export const fieldsClass = "gap-3.5";
+export const previewClass = "aspect-[1.586] w-full rounded-2xl bg-secondary";
+export const fieldsClass = "gap-5";
 
-export const footerClass = "gap-3.5 border-t border-border px-5 pt-4";
+export const footerClass =
+  "gap-2.5 border-t border-border bg-background px-5 pt-3.5";
 export const tipsClass = "flex-row flex-wrap gap-2";
 export const chipClass =
   "flex-row items-center gap-1.5 rounded-full bg-secondary px-2.5 py-1.5";

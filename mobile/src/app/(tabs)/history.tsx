@@ -1,13 +1,15 @@
-import { router } from "expo-router";
-import { useState } from "react";
-import { ActivityIndicator, FlatList, RefreshControl } from "react-native";
-
+import { Ionicons } from "@expo/vector-icons";
+import { router, useLocalSearchParams } from "expo-router";
+import { useMemo, useState } from "react";
 import {
-  Screen,
-  StatusBlock,
-  SurfaceCard,
-  TabHeader,
-} from "@/components/layout";
+  ActivityIndicator,
+  FlatList,
+  RefreshControl,
+  ScrollView,
+} from "react-native";
+
+import { Screen, StatusBlock, TabHeader } from "@/components/layout";
+import { NotificationBell } from "@/components/notification-bell";
 import { Box } from "@/components/ui/box";
 import { HStack } from "@/components/ui/hstack";
 import { Pressable } from "@/components/ui/pressable";
@@ -15,34 +17,53 @@ import { SegmentedControl } from "@/components/ui/segmented-control";
 import { Text } from "@/components/ui/text";
 import { VStack } from "@/components/ui/vstack";
 import { colors, LAYOUT } from "@/constants/theme";
+import {
+  getQuestActionKind,
+  sortByActionPriority,
+  type ActionKind,
+} from "@/lib/actionRequired";
 import { describeError } from "@/lib/api";
 import {
-  CATEGORY_LABELS,
+  CATEGORY_SHORT_LABELS,
   STATUS_LABELS,
   formatDate,
+  formatRemaining,
   formatRupiah,
 } from "@/lib/format";
+import { switchTab } from "@/lib/navigation";
 import { useQuestHistory, type QuestHistoryScope } from "@/lib/queries";
 import type { Quest, QuestStatus } from "@/lib/types";
 
+type StatusFilter = "all" | "action_required" | Tone;
+
 /**
- * Both sides of the same history: the quests this account published, and the ones
- * it was accepted to do.
- *
- * The two are one backend listing with a different filter — `scope=mine` selects
- * on `quest_giver`, `scope=assigned` on the caller's accepted application — which
- * is why they share a screen and a row rather than becoming two tabs of their own.
- * A quest the caller published and somebody else ran appears on both sides, and
- * that is correct: each side answers "what happened to me", not "which quests
- * exist".
- *
- * Every status is included, because the point of a history is what happened to
- * each quest — `open` is still in progress, `paid` finished, `cancelled` and
- * `expired` ended without a payout. The row prints the status rather than
- * filtering by it, and nothing here computes a total: the count is the server's.
+ * Both sides of the same history: quests published as Quest Giver (`mine`) and
+ * quests worked on as Adventurer (`assigned`), with urgent "Perlu Tindakan"
+ * items pinned to the top and equipped with direct quick actions.
  */
 export default function HistoryScreen() {
-  const [scope, setScope] = useState<QuestHistoryScope>("mine");
+  const params = useLocalSearchParams<{ scope?: string; filter?: string }>();
+  const paramScope: QuestHistoryScope =
+    params.scope === "assigned" ? "assigned" : "mine";
+  const paramFilter: StatusFilter =
+    params.filter === "action_required" ? "action_required" : "all";
+  const paramKey = `${params.scope ?? ""}:${params.filter ?? ""}`;
+
+  // Derive active tab/filter from URL params whenever a new deep link arrives,
+  // while letting user taps override within the same param key without an effect.
+  const [override, setOverride] = useState<{
+    key: string;
+    scope: QuestHistoryScope;
+    filter: StatusFilter;
+  } | null>(null);
+
+  const scope = override?.key === paramKey ? override.scope : paramScope;
+  const statusFilter =
+    override?.key === paramKey ? override.filter : paramFilter;
+
+  const setStatusFilter = (next: StatusFilter) =>
+    setOverride({ key: paramKey, scope, filter: next });
+
   const {
     data,
     isPending,
@@ -54,48 +75,156 @@ export default function HistoryScreen() {
     isFetchingNextPage,
   } = useQuestHistory(scope);
 
-  const quests = data?.pages.flatMap((page) => page.results) ?? [];
+  const quests = useMemo(
+    () => data?.pages.flatMap((page) => page.results) ?? [],
+    [data],
+  );
+  const sortedQuests = useMemo(
+    () => sortByActionPriority(quests, scope),
+    [quests, scope],
+  );
+  const actionRequiredCount = useMemo(
+    () =>
+      quests.filter((quest) => getQuestActionKind(quest, scope) !== null)
+        .length,
+    [quests, scope],
+  );
+  const filteredQuests = useMemo(() => {
+    if (statusFilter === "all") {
+      return sortedQuests;
+    }
+    if (statusFilter === "action_required") {
+      return sortedQuests.filter(
+        (quest) => getQuestActionKind(quest, scope) !== null,
+      );
+    }
+    return sortedQuests.filter(
+      (quest) => statusTone(quest.status) === statusFilter,
+    );
+  }, [scope, sortedQuests, statusFilter]);
+
   const total = data?.pages[0]?.count ?? 0;
   const copy = SCOPE_COPY[scope];
 
+  const statusFilters: { value: StatusFilter; label: string }[] = [
+    { value: "all", label: "Semua" },
+    {
+      value: "action_required",
+      label:
+        actionRequiredCount > 0
+          ? `Perlu Tindakan (${actionRequiredCount})`
+          : "Perlu Tindakan",
+    },
+    { value: "live", label: "Aktif" },
+    { value: "paid", label: "Selesai" },
+    { value: "ended", label: "Berakhir" },
+  ];
+
+  const handleScopeChange = (next: QuestHistoryScope) => {
+    setOverride({ key: paramKey, scope: next, filter: "all" });
+  };
+
   return (
     <Screen edges={["top"]} scroll={false}>
-      {/*
-        The header sits above the list rather than in its `ListHeaderComponent`:
-        the list is remounted per scope (`key={scope}`) to reset its scroll
-        position, and a header inside it would remount too — killing the
-        segmented thumb's spring slide on every switch.
-      */}
-      <VStack className="gap-3 px-5 pt-2 pb-3">
-        <TabHeader
-          inset={false}
-          title="Mission History"
-          subtitle={
-            total > 0 ? (total === 1 ? "1 quest" : `${total} quests`) : undefined
-          }
-        />
+      <TabHeader
+        title="Mission History"
+        subtitle={
+          total > 0
+            ? `${total} quest ${scope === "mine" ? "dibuat" : "dikerjakan"}`
+            : "Pantau seluruh riwayat quest kamu"
+        }
+        right={
+          <>
+            <NotificationBell />
+            <Pressable
+              className="flex-row items-center gap-1.5 rounded-2xl bg-primary px-3.5 py-2.5 active:opacity-85"
+              onPress={() => router.push("/publish")}
+              accessibilityRole="button"
+              accessibilityLabel="Buat quest baru"
+            >
+              <Ionicons name="add" size={18} color={colors.background} />
+              <Text size="sm" bold className="text-primary-foreground">
+                Publish
+              </Text>
+            </Pressable>
+          </>
+        }
+      />
+
+      <VStack className="gap-3 px-5 pb-2">
         <SegmentedControl
           value={scope}
-          onChange={setScope}
+          onChange={handleScopeChange}
           accessibilityLabel="History scope"
+          fullWidth
           options={SCOPES}
         />
+
+        <ScrollView
+          horizontal
+          showsHorizontalScrollIndicator={false}
+          contentContainerClassName="gap-2"
+          className="grow-0"
+        >
+          {statusFilters.map((item) => {
+            const active = statusFilter === item.value;
+            const isUrgentChip =
+              item.value === "action_required" && actionRequiredCount > 0;
+            return (
+              <Pressable
+                key={item.value}
+                onPress={() => setStatusFilter(item.value)}
+                className={
+                  active
+                    ? "flex-row items-center gap-1.5 rounded-full border border-primary bg-primary px-4 py-1.5 active:opacity-85"
+                    : isUrgentChip
+                      ? "flex-row items-center gap-1.5 rounded-full border border-primary/30 bg-accent px-4 py-1.5 active:opacity-75"
+                      : "flex-row items-center gap-1.5 rounded-full border border-border bg-background px-4 py-1.5 active:opacity-75"
+                }
+                accessibilityRole="button"
+                accessibilityState={{ selected: active }}
+              >
+                {isUrgentChip ? (
+                  <Box
+                    className={`h-1.5 w-1.5 rounded-full ${
+                      active ? "bg-primary-foreground" : "bg-primary"
+                    }`}
+                  />
+                ) : null}
+                <Text
+                  size="xs"
+                  bold
+                  className={
+                    active
+                      ? "text-primary-foreground"
+                      : isUrgentChip
+                        ? "text-primary"
+                        : "text-muted-foreground"
+                  }
+                >
+                  {item.label}
+                </Text>
+              </Pressable>
+            );
+          })}
+        </ScrollView>
       </VStack>
+
       <FlatList
         className="flex-1"
-        // Remounted per scope so the list does not open the other side at the
-        // scroll position the first one was left at.
         key={scope}
-        data={quests}
+        data={filteredQuests}
         keyExtractor={(quest) => quest.id}
         contentContainerClassName={
-          quests.length === 0 ? LAYOUT.listContentEmpty : LAYOUT.listContent
+          filteredQuests.length === 0
+            ? LAYOUT.listContentEmpty
+            : LAYOUT.listContent
         }
         showsVerticalScrollIndicator={false}
         renderItem={({ item }) => <QuestRow quest={item} scope={scope} />}
         ListEmptyComponent={
           isPending ? (
-            <StatusBlock variant="loading" />
+            <StatusBlock variant="loading" label="Memuat riwayat quest…" />
           ) : error ? (
             <StatusBlock
               variant="error"
@@ -103,12 +232,41 @@ export default function HistoryScreen() {
               title="Could not load your history"
               onRetry={() => void refetch()}
             />
+          ) : statusFilter !== "all" && quests.length > 0 ? (
+            <StatusBlock
+              variant="empty"
+              icon={
+                statusFilter === "action_required"
+                  ? "checkmark-done-outline"
+                  : "filter-outline"
+              }
+              title={
+                statusFilter === "action_required"
+                  ? "Tidak ada yang perlu tindakan"
+                  : "Tidak ada quest di status ini"
+              }
+              body={
+                statusFilter === "action_required"
+                  ? "Semua tugas pada tab ini sudah beres untuk saat ini."
+                  : "Coba pilih filter status lain untuk melihat seluruh riwayat quest kamu."
+              }
+              actionLabel="Tampilkan semua"
+              onAction={() => setStatusFilter("all")}
+            />
           ) : (
             <StatusBlock
               variant="empty"
-              icon="albums-outline"
+              icon={scope === "mine" ? "create-outline" : "compass-outline"}
               title={copy.emptyTitle}
               body={copy.emptyBody}
+              actionLabel={copy.emptyAction}
+              onAction={() => {
+                if (scope === "mine") {
+                  router.push("/publish");
+                } else {
+                  switchTab(router, "/(tabs)/explore");
+                }
+              }}
             />
           )
         }
@@ -116,25 +274,17 @@ export default function HistoryScreen() {
           isFetchingNextPage ? (
             <ActivityIndicator color={colors.primary} className="mt-4" />
           ) : error && quests.length > 0 ? (
-            /*
-              A page that failed after the first one left rows on screen, so the
-              empty-state error never renders. Without this line the list would
-              simply stop and look complete.
-            */
             <Text size="xs" className="mt-4 text-center text-destructive">
               {describeError(error)}
             </Text>
-          ) : !hasNextPage && quests.length > 0 ? (
-            <Text size="2xs" className="mt-5 text-center text-tertiary-foreground">
+          ) : !hasNextPage && filteredQuests.length > 0 ? (
+            <Text size="xs" className="mt-4 text-center text-muted-foreground">
               {copy.end}
             </Text>
           ) : undefined
         }
         onEndReachedThreshold={0.4}
         onEndReached={() => {
-          // Guarded because `onEndReached` fires again on every scroll frame
-          // near the end, and an unguarded call would request the same page
-          // repeatedly.
           if (hasNextPage && !isFetchingNextPage) {
             void fetchNextPage();
           }
@@ -152,86 +302,221 @@ export default function HistoryScreen() {
 }
 
 const SCOPES = [
-  { value: "mine", label: "Published" },
-  { value: "assigned", label: "Worked on" },
+  { value: "mine", label: "Sebagai Quest Giver" },
+  { value: "assigned", label: "Sebagai Adventurer" },
 ] as const;
 
-/**
- * The words each side uses.
- *
- * Kept together because the three sentences have to agree with the filter above
- * them: an empty "Worked on" tab that says "quests you publish will appear here"
- * is a screen telling a user their history is empty when it is not.
- */
 const SCOPE_COPY: Record<
   QuestHistoryScope,
-  { emptyTitle: string; emptyBody: string; end: string }
+  { emptyTitle: string; emptyBody: string; emptyAction: string; end: string }
 > = {
   mine: {
     emptyTitle: "No quests published",
     emptyBody:
-      "Quests you publish will appear here, with the status each one ended in.",
-    end: "That is every quest you have published.",
+      "Quest yang kamu buat akan muncul di sini beserta status dan riwayat pembayarannya.",
+    emptyAction: "Buat Quest",
+    end: "Semua quest yang pernah kamu buat sudah ditampilkan.",
   },
   assigned: {
     emptyTitle: "No quests worked on",
     emptyBody:
-      "Quests whose application you were accepted for will appear here, from acceptance to payout.",
-    end: "That is every quest you have worked on.",
+      "Quest yang lamaranmu diterima akan muncul di sini, dari proses pengerjaan hingga dibayar.",
+    emptyAction: "Jelajahi Quest",
+    end: "Semua quest yang pernah kamu kerjakan sudah ditampilkan.",
   },
 };
 
-/** One quest: what it was, what it paid, and how it ended. */
+function quickActionLabel(kind: ActionKind): string {
+  switch (kind) {
+    case "review_evidence":
+      return "Tinjau Bukti";
+    case "review_applicants":
+      return "Tinjau Pelamar";
+    case "upload_evidence":
+      return "Unggah Bukti";
+    case "start_quest":
+      return "Lihat Detail";
+  }
+}
+
+/** One quest: status, title, clean inline metadata, action bar when urgent, and reward. */
 function QuestRow({ quest, scope }: { quest: Quest; scope: QuestHistoryScope }) {
-  const tone = STATUS_TONE[statusTone(quest.status)];
+  const toneKey = statusTone(quest.status);
+  const tone = STATUS_TONE[toneKey];
+  const actionKind = getQuestActionKind(quest, scope);
+  const openQuest = () => router.push(`/quest/${quest.id}`);
+  const applicants = quest.application_count ?? 0;
 
   return (
     <Pressable
-      onPress={() => router.push(`/quest/${quest.id}`)}
+      onPress={openQuest}
+      className={`gap-3 rounded-3xl border p-4 active:opacity-85 ${
+        actionKind
+          ? "border-primary/30 bg-accent/35"
+          : "border-border bg-card"
+      }`}
       accessibilityRole="button"
       accessibilityLabel={`${quest.title}, ${STATUS_LABELS[quest.status]}`}
     >
-      <SurfaceCard>
-        <HStack className="items-center justify-between gap-3">
-          <Box className={`shrink-0 rounded-full px-2.5 py-1 ${tone.pill}`}>
-            <Text size="2xs" bold className={tone.text}>
+      {/* Top Row: Status Pill + Urgent Badge / Chevron */}
+      <HStack className="items-center justify-between gap-2">
+        <HStack className="items-center gap-2">
+          <HStack
+            className={`items-center gap-1.5 rounded-full px-3 py-1 ${tone.pill}`}
+          >
+            <Box className={`h-1.5 w-1.5 rounded-full ${tone.dot}`} />
+            <Text size="xs" bold className={tone.text}>
               {STATUS_LABELS[quest.status]}
             </Text>
-          </Box>
-          <Text size="sm" bold className="shrink-0 text-foreground">
-            {formatRupiah(quest.payment_amount)}
+          </HStack>
+
+          {actionKind ? (
+            <Box className="rounded-full bg-primary px-2.5 py-1">
+              <Text size="2xs" bold className="text-primary-foreground">
+                Perlu Tindakan
+              </Text>
+            </Box>
+          ) : null}
+        </HStack>
+
+        <Ionicons
+          name="chevron-forward"
+          size={16}
+          color={actionKind ? colors.primary : colors.textTertiary}
+        />
+      </HStack>
+
+      {/* Primary Anchor: Quest Title */}
+      <Text
+        size="lg"
+        bold
+        className="leading-snug tracking-tight text-foreground"
+        numberOfLines={2}
+      >
+        {quest.title}
+      </Text>
+
+      {/* Clean Inline Metadata */}
+      <HStack className="flex-wrap items-center gap-x-4 gap-y-1">
+        <HStack className="items-center gap-1.5">
+          <Ionicons
+            name="pricetag-outline"
+            size={13}
+            color={colors.textSecondary}
+          />
+          <Text size="xs" className="font-medium text-muted-foreground">
+            {CATEGORY_SHORT_LABELS[quest.category]}
           </Text>
         </HStack>
 
-        <Text size="md" className="text-foreground" numberOfLines={2}>
-          {quest.title}
+        <HStack className="items-center gap-1.5">
+          <Ionicons
+            name={actionKind === "upload_evidence" || actionKind === "start_quest" ? "time-outline" : "calendar-outline"}
+            size={13}
+            color={
+              actionKind === "upload_evidence" || actionKind === "start_quest"
+                ? colors.primary
+                : colors.textSecondary
+            }
+          />
+          <Text
+            size="xs"
+            bold={actionKind === "upload_evidence" || actionKind === "start_quest"}
+            className={
+              actionKind === "upload_evidence" || actionKind === "start_quest"
+                ? "text-primary"
+                : "text-muted-foreground"
+            }
+          >
+            {actionKind === "upload_evidence" || actionKind === "start_quest"
+              ? `Sisa ${formatRemaining(quest.expires_at)}`
+              : formatDate(quest.created_at)}
+          </Text>
+        </HStack>
+      </HStack>
+
+      {/* Role-specific Action Context & Quick CTA */}
+      {actionKind ? (
+        <HStack className="items-center justify-between gap-3 rounded-2xl border border-primary/20 bg-background px-3.5 py-2.5">
+          <HStack className="min-w-0 flex-1 items-center gap-2.5">
+            <Box className="h-8 w-8 shrink-0 items-center justify-center rounded-full bg-accent">
+              <Ionicons
+                name={
+                  actionKind === "review_applicants"
+                    ? "people-outline"
+                    : actionKind === "review_evidence"
+                      ? "checkmark-circle-outline"
+                      : "cloud-upload-outline"
+                }
+                size={16}
+                color={colors.primary}
+              />
+            </Box>
+            <Text
+              size="xs"
+              bold
+              className="min-w-0 flex-1 text-foreground"
+              numberOfLines={2}
+            >
+              {actionKind === "review_applicants"
+                ? applicants === 1
+                  ? "1 pelamar menunggu persetujuan Anda"
+                  : `${applicants} pelamar menunggu persetujuan Anda`
+                : actionKind === "review_evidence"
+                  ? "Bukti kerja siap diverifikasi"
+                  : actionKind === "upload_evidence"
+                    ? "Segera selesaikan & unggah bukti kerja"
+                    : "Lamaran diterima — siap dimulai"}
+            </Text>
+          </HStack>
+
+          <Pressable
+            onPress={openQuest}
+            className="shrink-0 rounded-full bg-primary px-3.5 py-1.5 active:opacity-85"
+            accessibilityRole="button"
+            accessibilityLabel={quickActionLabel(actionKind)}
+          >
+            <Text size="xs" bold className="text-primary-foreground">
+              {quickActionLabel(actionKind)}
+            </Text>
+          </Pressable>
+        </HStack>
+      ) : null}
+
+      {/* Footer: Context + Prominent Reward */}
+      <HStack className="items-center justify-between gap-3 border-t border-border pt-3">
+        <Text
+          size="xs"
+          className="min-w-0 flex-1 text-muted-foreground"
+          numberOfLines={1}
+        >
+          {scope === "assigned"
+            ? `Quest Giver: @${quest.quest_giver.username}`
+            : quest.application_count !== null
+              ? `${quest.application_count} pelamar`
+              : "Quest yang kamu buat"}
         </Text>
 
-        {/*
-          The date is the quest's, not the caller's: `created_at` is when it was
-          posted, which on the "Worked on" side is somebody else's date. Naming the
-          Quest Giver there is what makes the row readable as work taken on rather
-          than work published.
-        */}
-        <Text size="xs" className="text-muted-foreground" numberOfLines={2}>
-          {CATEGORY_LABELS[quest.category]} ·{" "}
-          {scope === "assigned"
-            ? `by @${quest.quest_giver.username} · ${formatDate(quest.created_at)}`
-            : `Published ${formatDate(quest.created_at)}`}
+        <Text
+          size="md"
+          bold
+          className={
+            toneKey === "ended"
+              ? "shrink-0 tracking-tight text-muted-foreground line-through"
+              : toneKey === "paid"
+                ? "shrink-0 tracking-tight text-success"
+                : "shrink-0 tracking-tight text-primary"
+          }
+        >
+          {formatRupiah(quest.payment_amount)}
         </Text>
-      </SurfaceCard>
+      </HStack>
     </Pressable>
   );
 }
 
 type Tone = "paid" | "ended" | "live";
 
-/**
- * How a status reads at a glance.
- *
- * Three tones, not eight: a payout that happened, an ending that paid nobody, and
- * everything still in flight. More shades would be a legend nobody asked for.
- */
 function statusTone(status: QuestStatus): Tone {
   if (status === "paid" || status === "completed") {
     return "paid";
@@ -242,14 +527,12 @@ function statusTone(status: QuestStatus): Tone {
   return "live";
 }
 
-/**
- * The three tones, as classNames rather than style objects.
- *
- * `ended` is `bg-muted` with a darker text token than `muted-foreground`: 11px
- * text on that grey needs more than the tertiary grey to stay readable.
- */
-const STATUS_TONE: Record<Tone, { pill: string; text: string }> = {
-  paid: { pill: "bg-success/15", text: "text-success" },
-  ended: { pill: "bg-muted", text: "text-secondary-foreground/80" },
-  live: { pill: "bg-accent", text: "text-primary" },
+const STATUS_TONE: Record<Tone, { pill: string; dot: string; text: string }> = {
+  paid: { pill: "bg-success/15", dot: "bg-success", text: "text-success" },
+  ended: {
+    pill: "bg-muted",
+    dot: "bg-muted-foreground",
+    text: "text-muted-foreground",
+  },
+  live: { pill: "bg-accent", dot: "bg-primary", text: "text-primary" },
 };

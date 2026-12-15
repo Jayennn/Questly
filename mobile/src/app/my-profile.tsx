@@ -2,7 +2,8 @@ import { Ionicons } from "@expo/vector-icons";
 import * as ImagePicker from "expo-image-picker";
 import { router } from "expo-router";
 import { useEffect, useRef, useState } from "react";
-import { ActivityIndicator, Platform } from "react-native";
+import { ActivityIndicator, Modal, Platform } from "react-native";
+import { useSafeAreaInsets } from "react-native-safe-area-context";
 
 import { SubmitError } from "@/components/feedback";
 import {
@@ -16,6 +17,7 @@ import { SuccessBanner } from "@/components/success-banner";
 import { Box } from "@/components/ui/box";
 import { Button, type ButtonStatus } from "@/components/ui/button";
 import { Heading } from "@/components/ui/heading";
+import { HStack } from "@/components/ui/hstack";
 import { Input } from "@/components/ui/input";
 import { StyledImage } from "@/components/ui/interop";
 import { MotionModal } from "@/components/ui/motion-modal";
@@ -26,6 +28,7 @@ import { colors, LAYOUT } from "@/constants/theme";
 import { describeError } from "@/lib/api";
 import { VERIFICATION_LABELS, formatDate } from "@/lib/format";
 import { maskEmail, maskPhone } from "@/lib/mask";
+import { goBackOrReplace, resetToRoot } from "@/lib/navigation";
 import {
   useDeactivateAccount,
   useDeleteAvatar,
@@ -44,18 +47,18 @@ const FIELD_RULES: Record<
 > = {
   username: {
     label: "Username",
-    placeholder: "Your display name",
+    placeholder: "Nama tampilan kamu",
     maxLength: 150,
   },
   bio: {
     label: "Bio",
-    placeholder: "A sentence about what you do",
+    placeholder: "Ceritakan singkat tentang dirimu",
     maxLength: 160,
     multiline: true,
   },
   social_media: {
     label: "Social Media Account",
-    placeholder: "@handle or a profile link",
+    placeholder: "@username atau tautan profil",
     maxLength: 100,
   },
 };
@@ -89,6 +92,8 @@ export default function MyProfileScreen() {
   const [privacyOpen, setPrivacyOpen] = useState(false);
   const [identityInfoOpen, setIdentityInfoOpen] = useState(false);
   const [avatarOpen, setAvatarOpen] = useState(false);
+  const [avatarPreviewOpen, setAvatarPreviewOpen] = useState(false);
+  const insets = useSafeAreaInsets();
   const [editing, setEditing] = useState<EditableField | null>(null);
   const [draft, setDraft] = useState("");
   const [saveStatus, setSaveStatus] = useState<ButtonStatus>("idle");
@@ -100,11 +105,7 @@ export default function MyProfileScreen() {
   useEffect(() => () => clearTimeout(saveTimer.current), []);
 
   const back = () => {
-    if (router.canGoBack()) {
-      router.back();
-    } else {
-      router.replace("/(tabs)/profile");
-    }
+    goBackOrReplace(router, "/(tabs)/profile");
   };
 
   const openEditor = (field: EditableField) => {
@@ -122,17 +123,17 @@ export default function MyProfileScreen() {
     const value = draft.trim();
     if (editing === "username") {
       if (value.length < 2) {
-        return "Username must be at least 2 characters.";
+        return "Username minimal 2 karakter.";
       }
       if (value.length > 150) {
-        return "Username must be at most 150 characters.";
+        return "Username maksimal 150 karakter.";
       }
     }
     if (editing === "bio" && value.length > 160) {
-      return "Bio must be at most 160 characters.";
+      return "Bio maksimal 160 karakter.";
     }
     if (editing === "social_media" && value.length > 100) {
-      return "This must be at most 100 characters.";
+      return "Maksimal 100 karakter.";
     }
     return null;
   })();
@@ -216,7 +217,7 @@ export default function MyProfileScreen() {
         // The server already refuses the token, so the local session is all
         // that is left to clear.
         await signOut();
-        router.replace("/welcome");
+        resetToRoot(router, "/welcome");
       },
     });
   };
@@ -224,7 +225,7 @@ export default function MyProfileScreen() {
   if (me.isPending) {
     return (
       <Screen edges={["top", "bottom"]} scroll={false}>
-        <StatusBlock variant="loading" label="Loading your profile…" />
+        <StatusBlock variant="loading" label="Memuat profil…" />
       </Screen>
     );
   }
@@ -237,7 +238,7 @@ export default function MyProfileScreen() {
             variant="error"
             inline
             title="Could not load your profile"
-            error={me.error ?? new Error("Your profile could not be loaded.")}
+            error={me.error ?? new Error("Profil kamu tidak dapat dimuat.")}
             onRetry={() => void me.refetch()}
           />
           <Box className="w-full max-w-60">
@@ -260,6 +261,7 @@ export default function MyProfileScreen() {
           onBack={back}
           right={
             <Pressable
+              className="h-10 w-10 items-center justify-center rounded-full bg-secondary active:opacity-70"
               onPress={() => setMasked((current) => !current)}
               hitSlop={8}
               accessibilityRole="button"
@@ -269,7 +271,7 @@ export default function MyProfileScreen() {
             >
               <Ionicons
                 name={masked ? "eye-off-outline" : "eye-outline"}
-                size={22}
+                size={20}
                 color={colors.textPrimary}
               />
             </Pressable>
@@ -284,13 +286,19 @@ export default function MyProfileScreen() {
         <Box className="items-center gap-2 py-1">
           <Box className="h-28 w-28">
             {user.photo_url ? (
-              <StyledImage
-                source={{ uri: user.photo_url }}
-                className="h-28 w-28 rounded-full bg-muted"
-                contentFit="cover"
-                transition={150}
-                accessibilityLabel="Your profile photo"
-              />
+              <Pressable
+                onPress={() => setAvatarPreviewOpen(true)}
+                accessibilityRole="button"
+                accessibilityLabel="Preview your profile photo"
+              >
+                <StyledImage
+                  source={{ uri: user.photo_url }}
+                  className="h-28 w-28 rounded-full bg-muted"
+                  contentFit="cover"
+                  transition={150}
+                  accessibilityLabel="Your profile photo"
+                />
+              </Pressable>
             ) : (
               <Box className="h-28 w-28 items-center justify-center rounded-full border-2 border-primary bg-accent">
                 <Text className="text-[42px] font-semibold text-primary">
@@ -300,7 +308,7 @@ export default function MyProfileScreen() {
             )}
 
             <Pressable
-              className="absolute right-0 bottom-0 h-8 w-8 items-center justify-center rounded-full border-[3px] border-background bg-primary"
+              className="absolute right-0 bottom-0 h-10 w-10 items-center justify-center rounded-full border-[3px] border-background bg-primary active:opacity-80"
               onPress={() => setAvatarOpen(true)}
               disabled={uploadAvatar.isPending}
               accessibilityRole="button"
@@ -309,10 +317,16 @@ export default function MyProfileScreen() {
               {uploadAvatar.isPending ? (
                 <ActivityIndicator size="small" color={colors.background} />
               ) : (
-                <Ionicons name="pencil" size={14} color={colors.background} />
+                <Ionicons name="pencil" size={16} color={colors.background} />
               )}
             </Pressable>
           </Box>
+
+          <Text size="xs" className="text-muted-foreground">
+            {user.photo_url
+              ? "Ketuk foto untuk pratinjau atau ikon pensil untuk mengganti"
+              : "Ketuk ikon pensil untuk menambahkan foto profil"}
+          </Text>
 
           {uploadAvatar.error ? (
             <Box className="w-full">
@@ -429,19 +443,19 @@ export default function MyProfileScreen() {
           ) : null}
           <Box className="h-px bg-border" />
           <Pressable
-            className="flex-row items-center justify-between py-3.5"
+            className="flex-row items-center justify-between py-4 active:opacity-70"
             onPress={() => router.push("/verification")}
             accessibilityRole="button"
             accessibilityLabel="Manage identity verification"
           >
-            <Text className="text-sm font-medium text-primary">
+            <Text className="text-base font-semibold text-primary">
               {user.verification_status === "verified"
                 ? "View verification"
                 : "Manage verification"}
             </Text>
             <Ionicons
               name="chevron-forward"
-              size={16}
+              size={18}
               color={colors.primary}
             />
           </Pressable>
@@ -458,8 +472,8 @@ export default function MyProfileScreen() {
           </Text>
         </Pressable>
         <Text className="-mt-2 text-center text-[11px] leading-4 text-tertiary-foreground">
-          Closing your account ends access to it. Quests, payouts and the identity
-          record are kept, because the platform is required to keep them.
+          Menutup akun akan menghentikan aksesmu. Riwayat quest, penarikan, dan
+          data verifikasi tetap disimpan sesuai ketentuan yang berlaku.
         </Text>
 
       {/* Field editor */}
@@ -491,7 +505,7 @@ export default function MyProfileScreen() {
               }
               inputContainerStyle={
                 editing && FIELD_RULES[editing].multiline
-                  ? { height: 96, alignItems: "flex-start", paddingVertical: 12 }
+                  ? { height: 124, alignItems: "flex-start", paddingVertical: 14 }
                   : undefined
               }
               style={
@@ -540,6 +554,16 @@ export default function MyProfileScreen() {
         <Heading size="lg" bold className="tracking-tight text-foreground">
           Profile photo
         </Heading>
+            {user.photo_url ? (
+              <Button
+                text="View photo"
+                variant="outline"
+                onPress={() => {
+                  setAvatarOpen(false);
+                  setAvatarPreviewOpen(true);
+                }}
+              />
+            ) : null}
             {Platform.OS !== "web" ? (
               <Button
                 text="Take a photo"
@@ -572,6 +596,65 @@ export default function MyProfileScreen() {
             </Pressable>
       </MotionModal>
 
+      {/* Full-screen profile photo preview */}
+      <Modal
+        visible={avatarPreviewOpen && Boolean(user.photo_url)}
+        animationType="fade"
+        presentationStyle="fullScreen"
+        onRequestClose={() => setAvatarPreviewOpen(false)}
+      >
+        {user.photo_url ? (
+          <VStack className="flex-1 bg-foreground">
+            <HStack
+              className="items-center justify-between px-4 pb-3"
+              style={{ paddingTop: Math.max(insets.top, 12) + 8 }}
+            >
+              <Text size="sm" bold className="text-background">
+                {user.username}
+              </Text>
+              <Pressable
+                onPress={() => setAvatarPreviewOpen(false)}
+                hitSlop={10}
+                accessibilityRole="button"
+                accessibilityLabel="Close profile photo preview"
+                className="h-10 w-10 items-center justify-center rounded-full bg-background/15"
+              >
+                <Ionicons name="close" size={22} color={colors.background} />
+              </Pressable>
+            </HStack>
+
+            <Box className="flex-1 items-center justify-center px-3">
+              <StyledImage
+                source={{ uri: user.photo_url }}
+                className="h-full w-full"
+                contentFit="contain"
+                accessibilityLabel="Full-screen profile photo"
+              />
+            </Box>
+
+            <Box
+              className="items-center px-5 pt-3"
+              style={{ paddingBottom: Math.max(insets.bottom, 16) + 8 }}
+            >
+              <Pressable
+                onPress={() => {
+                  setAvatarPreviewOpen(false);
+                  setAvatarOpen(true);
+                }}
+                accessibilityRole="button"
+                accessibilityLabel="Change profile photo"
+                className="flex-row items-center gap-2 rounded-full bg-background/15 px-5 py-2.5"
+              >
+                <Ionicons name="pencil" size={15} color={colors.background} />
+                <Text size="sm" bold className="text-background">
+                  Change photo
+                </Text>
+              </Pressable>
+            </Box>
+          </VStack>
+        ) : null}
+      </Modal>
+
       {/* Privacy explanation */}
       <MotionModal
         visible={privacyOpen}
@@ -582,9 +665,10 @@ export default function MyProfileScreen() {
           Private information
         </Heading>
             <Text className="text-[13px] leading-[19px] text-muted-foreground">
-              Your legal name, phone number and email are only shown to you. The
-              legal name comes from your approved identity verification and is
-              the name a payout must match, so it cannot be edited here.
+              Nama lengkap, nomor telepon, dan email hanya ditampilkan untukmu.
+              Nama lengkap berasal dari verifikasi identitas yang disetujui dan
+              harus sesuai dengan rekening penarikan, sehingga tidak dapat
+              diubah di sini.
             </Text>
         <Button text="Got it" onPress={() => setPrivacyOpen(false)} />
       </MotionModal>
@@ -599,9 +683,9 @@ export default function MyProfileScreen() {
           Identity verification
         </Heading>
             <Text className="text-[13px] leading-[19px] text-muted-foreground">
-              Your identity number is stored masked and is never shown in full.
-              Only a reviewer can open the document you submitted, and only while
-              they hold it for review.
+              Nomor identitasmu disimpan dalam bentuk tersamarkan dan tidak
+              pernah ditampilkan penuh. Hanya peninjau yang dapat membuka
+              dokumenmu selama proses peninjauan berlangsung.
             </Text>
         <Button text="Got it" onPress={() => setIdentityInfoOpen(false)} />
       </MotionModal>
@@ -621,9 +705,9 @@ export default function MyProfileScreen() {
                   Delete your account?
                 </Heading>
                 <Text className="text-[13px] leading-[19px] text-muted-foreground">
-                  You will be signed out and will not be able to sign in again.
-                  Your quests, wallet history and identity record are kept — the
-                  platform cannot delete them while they are referenced.
+                  Kamu akan keluar dan tidak dapat masuk kembali. Riwayat quest,
+                  transaksi dompet, dan data identitas tetap disimpan karena
+                  masih diperlukan oleh sistem.
                 </Text>
                 <Button text="Continue" onPress={() => setDeleteStep(2)} />
                 <Pressable
@@ -643,13 +727,13 @@ export default function MyProfileScreen() {
                   Confirm your password
                 </Heading>
                 <Text className="text-[13px] leading-[19px] text-muted-foreground">
-                  Enter your password to close the account. This cannot be undone
-                  by signing in again.
+                  Masukkan kata sandi untuk menutup akun. Tindakan ini tidak
+                  dapat dibatalkan.
                 </Text>
                 <Input
                   value={password}
                   onChangeText={setPassword}
-                  placeholder="Password"
+                  placeholder="Masukkan kata sandi"
                   secureTextEntry
                   autoFocus
                 />
@@ -692,24 +776,26 @@ function EditableRow({
 }) {
   return (
     <Pressable
-      className="flex-row items-center gap-3 py-3.5"
+      className="flex-row items-center gap-3 py-4 active:opacity-70"
       onPress={onPress}
       accessibilityRole="button"
       accessibilityLabel={`Edit ${label}`}
     >
       <Box className="flex-1 gap-1">
-        <Text className="text-[11px] tracking-[0.2px] text-tertiary-foreground">
+        <Text className="text-xs font-medium tracking-[0.2px] text-muted-foreground">
           {label}
         </Text>
         {value ? (
-          <Text className="text-[15px] leading-5 text-foreground" numberOfLines={2}>
+          <Text className="text-base leading-6 text-foreground" numberOfLines={2}>
             {value}
           </Text>
         ) : (
-          <Text className="text-[15px] font-semibold text-primary">Add Now</Text>
+          <Text className="text-base font-semibold text-primary">Add Now</Text>
         )}
       </Box>
-      <Ionicons name="pencil-outline" size={16} color={colors.textTertiary} />
+      <Box className="h-8 w-8 items-center justify-center rounded-full bg-secondary">
+        <Ionicons name="pencil-outline" size={16} color={colors.textSecondary} />
+      </Box>
     </Pressable>
   );
 }
@@ -726,15 +812,15 @@ function ReadOnlyRow({
   success?: boolean;
 }) {
   return (
-    <Box className="flex-row items-center gap-3 py-3.5">
+    <Box className="flex-row items-center gap-3 py-4">
       <Box className="flex-1 gap-1">
-        <Text className="text-[11px] tracking-[0.2px] text-tertiary-foreground">
+        <Text className="text-xs font-medium tracking-[0.2px] text-muted-foreground">
           {label}
         </Text>
         <Text
-          className={`text-[15px] leading-5 ${
+          className={`text-base leading-6 ${
             success
-              ? "text-success"
+              ? "font-semibold text-success"
               : muted
                 ? "text-muted-foreground"
                 : "text-foreground"

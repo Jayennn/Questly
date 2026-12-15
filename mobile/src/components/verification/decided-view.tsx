@@ -57,8 +57,8 @@ export function DecidedView({
         </Heading>
         <Text size="sm" className={descriptionClass}>
           {rejected
-            ? "Your last submission was not accepted. You can send a new one."
-            : "Your last submission expired before an administrator reviewed it. You can send a new one."}
+            ? "Pengajuan terakhirmu tidak dapat disetujui. Kamu dapat mengirim pengajuan baru."
+            : "Pengajuan terakhirmu kedaluwarsa sebelum sempat ditinjau admin. Kamu dapat mengirim pengajuan baru."}
         </Text>
       </VStack>
 
@@ -100,7 +100,7 @@ export function DecidedView({
           Your data stays confidential
         </Text>
         <Text size="sm" className={privacyBodyClass}>
-          {`Used only for verification, in accordance with legal regulations. Deleted ${submission.retention.retention_years} years after a decision.`}
+          {`Hanya digunakan untuk verifikasi sesuai ketentuan hukum yang berlaku. Dihapus ${submission.retention.retention_years} tahun setelah keputusan.`}
         </Text>
       </SurfaceCard>
 

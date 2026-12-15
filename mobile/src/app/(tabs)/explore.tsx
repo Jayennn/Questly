@@ -1,3 +1,4 @@
+import { ActionRequiredBanner } from "@/components/action-required-banner";
 import {
   Screen,
   StatusBlock,
@@ -15,14 +16,15 @@ import { Text } from "@/components/ui/text";
 import { colors, LAYOUT } from "@/constants/theme";
 import {
   CATEGORY_LABELS,
+  CATEGORY_SHORT_LABELS,
   formatRelative,
   formatRupiah,
   formatSchedule,
 } from "@/lib/format";
-import { CAMPUS_POSITION } from "@/lib/location";
 import { useMotionConfig } from "@/lib/motion";
 import { useGuild } from "@/lib/queries";
 import type { Quest, QuestCategory } from "@/lib/types";
+import { useActionRequired } from "@/lib/use-action-required";
 import { useCurrentLocation } from "@/lib/use-location";
 import { Ionicons } from "@expo/vector-icons";
 import { router } from "expo-router";
@@ -74,13 +76,13 @@ export default function ExploreScreen() {
 
   const { location, status, locating, notice, locate, dismissNotice } =
     useCurrentLocation();
+  const actionRequired = useActionRequired();
 
-  // `null` while locating: the query is disabled rather than measured from a
-  // guess, so the first page that renders is the one around the user.
-  const position = location ?? (status === "locating" ? null : CAMPUS_POSITION);
-  const onCampus = position !== null && location === null;
-
-  const guild = useGuild(position, category);
+  // Use the real device location only — never fall back to a hardcoded point.
+  const locationUnavailable = location === null && status !== "locating";
+  const guild = useGuild(location, category);
+  const guildLoading =
+    status === "locating" || (location !== null && guild.isPending);
 
   const visible = useMemo(() => {
     const results = guild.data?.results ?? [];
@@ -100,21 +102,23 @@ export default function ExploreScreen() {
   return (
     <Screen edges={["top"]} scroll={false}>
       <TabHeader
-        title="Guild"
-        subtitle={`Open quests within ${GUILD_RADIUS_KM} km${
-          onCampus ? " of campus" : ""
-        }`}
+        title="Explore"
+        subtitle={
+          !guildLoading && !locationUnavailable && !guild.error
+            ? `${visible.length} quest terbuka dalam radius ${GUILD_RADIUS_KM} km`
+            : `Temukan quest dalam radius ${GUILD_RADIUS_KM} km darimu`
+        }
         right={
           <>
             <NotificationBell />
             <Pressable
-              className="flex-row items-center gap-1 rounded-full bg-primary px-3 py-2"
+              className="flex-row items-center gap-1.5 rounded-2xl bg-primary px-3.5 py-2.5 active:opacity-85"
               onPress={() => router.push("/publish")}
               accessibilityRole="button"
               accessibilityLabel="Publish a quest"
             >
               <Ionicons name="add" size={18} color={colors.background} />
-              <Text size="xs" bold className="text-primary-foreground">
+              <Text size="sm" bold className="text-primary-foreground">
                 Publish
               </Text>
             </Pressable>
@@ -122,39 +126,70 @@ export default function ExploreScreen() {
         }
       />
 
-      <HStack className="items-center gap-3 px-5">
-        <SegmentedControl
-          value={mode}
-          onChange={setMode}
-          accessibilityLabel="Quest view"
-          options={[
-            { value: "list", label: "List", icon: "list" },
-            { value: "map", label: "Map", icon: "map" },
-          ]}
-        />
-
-        <HStack className="flex-1 items-center gap-2 rounded-full bg-secondary px-3 py-2">
-          <Ionicons name="search" size={15} color={colors.textSecondary} />
+      <Box className="gap-3 px-5">
+        <HStack className="h-12 items-center gap-2.5 rounded-2xl border-[1.5px] border-input bg-background px-3.5">
+          <Ionicons name="search" size={18} color={colors.primary} />
           <TextInput
-            className="flex-1 p-0 text-[13px] text-foreground"
+            className="flex-1 p-0 text-sm text-foreground"
             value={search}
             onChangeText={setSearch}
-            placeholder="Search on this page"
+            placeholder="Cari quest di sekitarmu…"
             placeholderTextColor={colors.textTertiary}
             returnKeyType="search"
-            accessibilityLabel="Search quests on this page"
+            accessibilityLabel="Search quests nearby"
           />
           {search ? (
             <Pressable onPress={() => setSearch("")} hitSlop={8}>
               <Ionicons
                 name="close-circle"
-                size={15}
+                size={18}
                 color={colors.textSecondary}
               />
             </Pressable>
           ) : null}
         </HStack>
-      </HStack>
+
+        <HStack className="items-center justify-between gap-3">
+          <SegmentedControl
+            value={mode}
+            onChange={setMode}
+            accessibilityLabel="Quest view"
+            options={[
+              { value: "list", label: "List", icon: "list" },
+              { value: "map", label: "Map", icon: "map" },
+            ]}
+          />
+
+          <HStack className="items-center gap-2">
+            {category !== null || search.trim().length > 0 ? (
+              <Pressable
+                onPress={() => {
+                  setCategory(null);
+                  setSearch("");
+                }}
+                hitSlop={6}
+                accessibilityRole="button"
+                accessibilityLabel="Clear filters"
+                className="rounded-full bg-secondary px-3 py-1.5 active:opacity-75"
+              >
+                <Text size="xs" bold className="text-muted-foreground">
+                  Reset
+                </Text>
+              </Pressable>
+            ) : null}
+
+            <HStack
+              className="items-center gap-1.5 rounded-full border border-primary/25 bg-accent px-3 py-1.5"
+              accessibilityLabel={`Search radius ${GUILD_RADIUS_KM} kilometers`}
+            >
+              <Ionicons name="locate-outline" size={14} color={colors.primary} />
+              <Text size="xs" bold className="text-primary">
+                {GUILD_RADIUS_KM} km
+              </Text>
+            </HStack>
+          </HStack>
+        </HStack>
+      </Box>
 
       <ScrollView
         horizontal
@@ -167,18 +202,18 @@ export default function ExploreScreen() {
             onPress={() => setCategory(null)}
             className={
               category === null
-                ? "rounded-full border border-primary bg-accent px-3 py-1.5"
-                : "rounded-full border border-border bg-background px-3 py-1.5"
+                ? "rounded-full border border-primary bg-primary px-4 py-2 active:opacity-85"
+                : "rounded-full border border-border bg-background px-4 py-2 active:opacity-75"
             }
           >
             <Text
               size="xs"
               bold
               className={
-                category === null ? "text-primary" : "text-tertiary-foreground"
+                category === null ? "text-primary-foreground" : "text-muted-foreground"
               }
             >
-              All
+              Semua
             </Text>
           </Pressable>
         </Animated.View>
@@ -188,8 +223,8 @@ export default function ExploreScreen() {
               onPress={() => setCategory(category === code ? null : code)}
               className={
                 category === code
-                  ? "rounded-full border border-primary bg-accent px-3 py-1.5"
-                  : "rounded-full border border-border bg-background px-3 py-1.5"
+                  ? "rounded-full border border-primary bg-primary px-4 py-2 active:opacity-85"
+                  : "rounded-full border border-border bg-background px-4 py-2 active:opacity-75"
               }
             >
               <Text
@@ -197,26 +232,30 @@ export default function ExploreScreen() {
                 bold
                 className={
                   category === code
-                    ? "text-primary"
-                    : "text-tertiary-foreground"
+                    ? "text-primary-foreground"
+                    : "text-muted-foreground"
                 }
               >
-                {CATEGORY_LABELS[code]}
+                {CATEGORY_SHORT_LABELS[code]}
               </Text>
             </Pressable>
           </Animated.View>
         ))}
       </ScrollView>
 
+      <ActionRequiredBanner
+        banner={actionRequired.banner}
+        className="mx-5 mb-2"
+      />
+
       {/*
         The list has no map to carry the location state, so it carries the same
-        notice itself. Without this a failed fix silently changed the centre to
-        campus and the only evidence was the subtitle's "of campus".
+        notice itself in the brand-blue accent palette.
       */}
-      {mode === "list" && notice ? (
-        <HStack className="mx-5 mb-1 items-center gap-2 rounded-2xl bg-foreground px-4 py-3">
-          <Ionicons name="information-circle" size={14} color={colors.background} />
-          <Text size="2xs" className="flex-1 text-background">
+      {mode === "list" && notice && !locationUnavailable ? (
+        <HStack className="mx-5 mb-2 items-center gap-2.5 rounded-2xl border border-primary/20 bg-accent px-4 py-3">
+          <Ionicons name="information-circle" size={18} color={colors.primary} />
+          <Text size="xs" className="flex-1 text-foreground">
             {notice}
           </Text>
           <Pressable
@@ -226,7 +265,7 @@ export default function ExploreScreen() {
             accessibilityRole="button"
             accessibilityLabel="Retry getting my location"
           >
-            <Text size="2xs" bold className="text-background">
+            <Text size="xs" bold className="text-primary">
               Retry
             </Text>
           </Pressable>
@@ -236,25 +275,39 @@ export default function ExploreScreen() {
             accessibilityRole="button"
             accessibilityLabel="Dismiss the location notice"
           >
-            <Ionicons name="close" size={13} color={colors.background} />
+            <Ionicons name="close" size={16} color={colors.textSecondary} />
           </Pressable>
         </HStack>
       ) : null}
 
-      {guild.isPending ? (
-        <StatusBlock variant="loading" label="Finding quests near you…" />
+      {guildLoading ? (
+        <StatusBlock variant="loading" label="Mencari quest di sekitarmu…" />
       ) : null}
 
-      {guild.error ? (
+      {!guildLoading && locationUnavailable && mode === "list" ? (
+        <StatusBlock
+          variant="empty"
+          icon="location-outline"
+          title="Location required"
+          body={
+            notice ??
+            "Aktifkan akses lokasi untuk melihat quest terbuka di sekitarmu."
+          }
+          actionLabel="Retry location"
+          onAction={() => void locate()}
+        />
+      ) : null}
+
+      {!locationUnavailable && guild.error ? (
         <StatusBlock
           variant="error"
-          title="Could not load the Guild"
+          title="Could not load nearby quests"
           error={guild.error}
           onRetry={() => void guild.refetch()}
         />
       ) : null}
 
-      {!guild.isPending && !guild.error && mode === "map" ? (
+      {!guildLoading && !guild.error && mode === "map" ? (
         <Box className="flex-1 gap-3 px-5 pt-2 pb-8">
           <QuestDiscoveryMap
             quests={visible}
@@ -269,10 +322,10 @@ export default function ExploreScreen() {
             onDismissNotice={dismissNotice}
             emptyMessage={
               search || category
-                ? "No quests match these filters."
-                : onCampus
-                  ? `No open quests within ${GUILD_RADIUS_KM} km of campus.`
-                  : `No open quests within ${GUILD_RADIUS_KM} km of you.`
+                ? "Tidak ada quest yang sesuai dengan filter ini."
+                : locationUnavailable
+                  ? "Aktifkan akses lokasi untuk menemukan quest di sekitarmu."
+                  : `Belum ada quest terbuka dalam radius ${GUILD_RADIUS_KM} km darimu.`
             }
           />
           {visible.length === 0 && (search || category) ? (
@@ -293,7 +346,7 @@ export default function ExploreScreen() {
         </Box>
       ) : null}
 
-      {!guild.isPending && !guild.error && mode === "list" ? (
+      {!guildLoading && !locationUnavailable && !guild.error && mode === "list" ? (
         <Animated.FlatList
           className="flex-1"
           data={visible}
@@ -303,8 +356,11 @@ export default function ExploreScreen() {
             visible.length === 0 ? LAYOUT.listContentEmpty : LAYOUT.listContent
           }
           showsVerticalScrollIndicator={false}
-          onRefresh={() => void guild.refetch()}
-          refreshing={guild.isFetching && !guild.isPending}
+          onRefresh={() => {
+            void locate();
+            void guild.refetch();
+          }}
+          refreshing={(guild.isFetching && !guild.isPending) || locating}
           /*
             A `View`, not a `Box`. VirtualizedList clones the empty component
             with `style={[inversionStyle, previous]}`, and on web the gluestack
@@ -317,7 +373,7 @@ export default function ExploreScreen() {
                 variant="empty"
                 icon="search-outline"
                 title="No matching quests"
-                body="No quests match these filters on this page."
+                body="Tidak ada quest yang sesuai dengan filter di halaman ini."
                 actionLabel="Clear filters"
                 onAction={() => {
                   setCategory(null);
@@ -329,11 +385,9 @@ export default function ExploreScreen() {
                 variant="empty"
                 icon="compass-outline"
                 title="No open quests nearby"
-                body={
-                  onCampus
-                    ? `No open quests within ${GUILD_RADIUS_KM} km of campus.`
-                    : `No open quests within ${GUILD_RADIUS_KM} km of you.`
-                }
+                body={`Belum ada quest terbuka dalam radius ${GUILD_RADIUS_KM} km darimu. Jadilah yang pertama membuat quest di sekitarmu.`}
+                actionLabel="Publish a quest"
+                onAction={() => router.push("/publish")}
               />
             )
           }
@@ -350,6 +404,7 @@ export default function ExploreScreen() {
                   name: item.quest_giver.username,
                   role: item.my_role === "quest_giver" ? "Your quest" : "Quest Giver",
                   level: `Lv.${item.quest_giver.level}`,
+                  avatar: item.quest_giver.photo_url ?? undefined,
                 },
                 location:
                   item.distance_km === undefined

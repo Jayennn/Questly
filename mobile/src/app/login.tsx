@@ -12,6 +12,7 @@ import { Text } from "@/components/ui/text";
 import { VStack } from "@/components/ui/vstack";
 import { colors, MaxContentWidth } from "@/constants/theme";
 import { ApiError, describeError } from "@/lib/api";
+import { goBackOrReplace, replaceAuthStep } from "@/lib/navigation";
 import { useSession } from "@/lib/session-provider";
 import { Ionicons } from "@expo/vector-icons";
 import { router } from "expo-router";
@@ -50,7 +51,7 @@ export default function Login() {
     } catch (error) {
       if (error instanceof ApiError && error.code === "EMAIL_NOT_VERIFIED") {
         setButtonStatus("idle");
-        router.push({
+        replaceAuthStep(router, {
           pathname: "/verify-otp",
           params: { email: data.email.trim() },
         });
@@ -62,11 +63,7 @@ export default function Login() {
   };
 
   const goBack = () => {
-    if (router.canGoBack()) {
-      router.back();
-      return;
-    }
-    router.replace("/welcome");
+    goBackOrReplace(router, "/welcome");
   };
 
   return (
@@ -125,7 +122,7 @@ export default function Login() {
                   Log In
                 </Heading>
                 <Text size="sm" className="leading-snug text-muted-foreground">
-                  Sign in to your campus Guild account.
+                  Masuk ke akun Questly kamu.
                 </Text>
               </VStack>
 
@@ -135,16 +132,16 @@ export default function Login() {
                     control={control}
                     name="email"
                   rules={{
-                    required: "Email is required",
+                    required: "Email wajib diisi",
                     pattern: {
                       value: /^[^\s@]+@[^\s@]+\.[^\s@]+$/,
-                      message: "Enter a valid email address",
+                      message: "Masukkan alamat email yang valid",
                     },
                   }}
                   render={({ field: { onChange, onBlur, value } }) => (
                     <Input
                       label="Email"
-                      placeholder="name@example.com"
+                      placeholder="nama@contoh.com"
                       keyboardType="email-address"
                       autoCapitalize="none"
                       autoCorrect={false}
@@ -170,10 +167,10 @@ export default function Login() {
                     control={control}
                     name="password"
                   rules={{
-                    required: "Password is required",
+                    required: "Kata sandi wajib diisi",
                     minLength: {
                       value: 8,
-                      message: "Password must be at least 8 characters",
+                      message: "Kata sandi minimal 8 karakter",
                     },
                   }}
                   render={({ field: { onChange, onBlur, value } }) => (
@@ -244,7 +241,7 @@ export default function Login() {
               */}
               <Pressable
                 className="mt-auto items-center pt-8 pb-1"
-                onPress={() => router.push("/register")}
+                onPress={() => replaceAuthStep(router, "/register")}
                 accessibilityRole="button"
                 accessibilityLabel="Create an account"
               >
@@ -252,7 +249,7 @@ export default function Login() {
                   size="xs"
                   className="text-center leading-snug text-tertiary-foreground"
                 >
-                  Don&apos;t have an account?{" "}
+                  Belum punya akun?{" "}
                   <Text size="xs" className="font-semibold text-primary">
                     Create Account
                   </Text>

@@ -67,10 +67,11 @@ export function Input({
   ...textInputProps
 }: InputProps) {
   const hasError = Boolean(error);
+  const isReadOnly = textInputProps.editable === false;
   const { reduced } = useMotionConfig();
 
   return (
-    <FormControl className="w-full gap-1.5" isInvalid={hasError}>
+    <FormControl className="w-full gap-2" isInvalid={hasError}>
       {label ? (
         <Text
           className="text-sm font-semibold tracking-tight text-foreground"
@@ -81,7 +82,9 @@ export function Input({
       ) : null}
 
       <GsInput
-        className="h-13 w-full flex-row items-center gap-2.5 rounded-full border border-input bg-background px-4 data-[focus=true]:border-primary data-[invalid=true]:border-destructive"
+        className={`h-14 w-full flex-row items-center gap-3 rounded-2xl border-[1.5px] border-input px-4 data-[focus=true]:border-primary data-[invalid=true]:border-destructive ${
+          isReadOnly ? "bg-secondary" : "bg-background"
+        }`}
         style={inputContainerStyle}
       >
         {leftAccessory ? <InputSlot>{leftAccessory}</InputSlot> : null}
@@ -101,7 +104,9 @@ export function Input({
         */}
         <InputField
           ref={ref as ComponentPropsWithRef<typeof InputField>["ref"]}
-          className="h-full flex-1 text-[15px] text-foreground"
+          className={`h-full flex-1 text-base ${
+            isReadOnly ? "text-muted-foreground" : "text-foreground"
+          }`}
           placeholderTextColor={colors.textTertiary}
           accessibilityLabel={label}
           {...textInputProps}
@@ -117,7 +122,7 @@ export function Input({
           exiting={exitFade(reduced)}
         >
           <Text
-            className="mt-0.5 text-xs text-destructive"
+            className="mt-0.5 text-[13px] leading-5 text-destructive"
             style={errorStyle}
             accessibilityRole="alert"
           >
@@ -130,7 +135,7 @@ export function Input({
           entering={enterFade(reduced)}
           exiting={exitFade(reduced)}
         >
-          <Text className="mt-0.5 text-xs text-muted-foreground">
+          <Text className="mt-0.5 text-[13px] leading-5 text-muted-foreground">
             {helperText}
           </Text>
         </Animated.View>

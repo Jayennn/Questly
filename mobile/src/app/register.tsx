@@ -11,6 +11,7 @@ import { Text } from "@/components/ui/text";
 import { VStack } from "@/components/ui/vstack";
 import { colors, MaxContentWidth } from "@/constants/theme";
 import { ApiError, describeError } from "@/lib/api";
+import { goBackOrReplace, replaceAuthStep } from "@/lib/navigation";
 import { useSession } from "@/lib/session-provider";
 import { Ionicons } from "@expo/vector-icons";
 import { router } from "expo-router";
@@ -153,7 +154,7 @@ export default function Register() {
       });
       // Registration issues no session until the emailed code is confirmed.
       setButtonStatus("success");
-      router.push({
+      replaceAuthStep(router, {
         pathname: "/verify-otp",
         params: { email: result.email },
       });
@@ -195,9 +196,7 @@ export default function Register() {
           >
             <Pressable
               className="h-10 w-10 items-center justify-center rounded-full border border-background/35 bg-background/20"
-              onPress={() =>
-                router.canGoBack() ? router.back() : router.replace("/welcome")
-              }
+              onPress={() => goBackOrReplace(router, "/welcome")}
               hitSlop={8}
               accessibilityRole="button"
               accessibilityLabel="Back to welcome"
@@ -226,7 +225,7 @@ export default function Register() {
                   Create Account
                 </Heading>
                 <Text size="sm" className="leading-snug text-muted-foreground">
-                  Join the campus Guild in a minute.
+                  Buat akun Questly kamu dalam sekejap.
                 </Text>
               </VStack>
 
@@ -235,7 +234,7 @@ export default function Register() {
                 control={control}
                 name="username"
                 rules={{
-                  required: "Username is required",
+                  required: "Username wajib diisi",
                   // Measured on the trimmed value, because that is what is
                   // submitted: "   " is three characters and no name at all,
                   // and `minLength` on the raw string would let it through to a
@@ -243,7 +242,7 @@ export default function Register() {
                   validate: (value) => {
                     const length = value.trim().length;
                     if (length < 2) {
-                      return "Username must be at least 2 characters";
+                      return "Username minimal 2 karakter";
                     }
                     return true;
                   },
@@ -251,7 +250,7 @@ export default function Register() {
                 render={({ field: { onChange, onBlur, value } }) => (
                   <Input
                     label="Username"
-                    placeholder="Your display name"
+                    placeholder="Nama tampilan kamu"
                     maxLength={150}
                     autoCapitalize="none"
                     autoCorrect={false}
@@ -259,7 +258,7 @@ export default function Register() {
                     onChangeText={onChange}
                     value={value}
                     error={errors.username?.message}
-                    helperText="Shown on your quests and applications"
+                    helperText="Ditampilkan pada quest dan lamaranmu"
                     leftAccessory={
                       <Ionicons
                         name="person-outline"
@@ -275,21 +274,21 @@ export default function Register() {
                 control={control}
                 name="email"
                 rules={{
-                  required: "Email is required",
+                  required: "Email wajib diisi",
                   pattern: {
                     value: EMAIL_PATTERN,
-                    message: "Enter a valid email address",
+                    message: "Masukkan alamat email yang valid",
                   },
                   // The pattern accepts `a@b..com`, which no mail server routes
                   // and the server refuses. The 254-character ceiling needs no
                   // check here: `maxLength` on the input already enforces it.
                   validate: (value) =>
-                    value.includes("..") ? "Enter a valid email address" : true,
+                    value.includes("..") ? "Masukkan alamat email yang valid" : true,
                 }}
                 render={({ field: { onChange, onBlur, value } }) => (
                   <Input
                     label="Email"
-                    placeholder="name@example.com"
+                    placeholder="nama@contoh.com"
                     keyboardType="email-address"
                     autoCapitalize="none"
                     autoCorrect={false}
@@ -314,14 +313,14 @@ export default function Register() {
                 control={control}
                 name="phone"
                 rules={{
-                  required: "Phone number is required",
+                  required: "Nomor HP wajib diisi",
                   // Validated in the form that is actually submitted, not the
                   // one typed: `0812…` and `+62 812-…` are both fine here, and
                   // the rule is the server's own.
                   validate: (value) =>
                     E164_INDONESIAN.test(toE164(value))
                       ? true
-                      : "Enter a valid Indonesian phone number",
+                      : "Masukkan nomor HP Indonesia yang valid",
                 }}
                 render={({ field: { onChange, onBlur, value } }) => (
                   <Input
@@ -333,7 +332,7 @@ export default function Register() {
                     onChangeText={onChange}
                     value={value}
                     error={errors.phone?.message}
-                    helperText="Saved as +62…; used to contact you about a quest"
+                    helperText="Disimpan sebagai +62…; digunakan untuk menghubungimu terkait quest"
                     leftAccessory={
                       <Ionicons
                         name="call-outline"
@@ -349,16 +348,16 @@ export default function Register() {
                 control={control}
                 name="password"
                 rules={{
-                  required: "Password is required",
+                  required: "Kata sandi wajib diisi",
                   validate: (value) => {
                     if (value.length < 8) {
-                      return "Password must be at least 8 characters";
+                      return "Kata sandi minimal 8 karakter";
                     }
                     if (utf8Length(value) > 72) {
-                      return "Password is too long";
+                      return "Kata sandi terlalu panjang";
                     }
                     if (!/[A-Za-z]/.test(value) || !/\d/.test(value)) {
-                      return "Password needs at least one letter and one digit";
+                      return "Kata sandi harus mengandung minimal satu huruf dan satu angka";
                     }
                     return true;
                   },
@@ -374,7 +373,7 @@ export default function Register() {
                     onChangeText={onChange}
                     value={value}
                     error={errors.password?.message}
-                    helperText="At least 8 characters, with a letter and a digit"
+                    helperText="Minimal 8 karakter, terdiri dari huruf dan angka"
                     leftAccessory={
                       <Ionicons
                         name="lock-closed-outline"
@@ -414,7 +413,7 @@ export default function Register() {
 
               <Pressable
                 className="mt-auto items-center pt-8 pb-1"
-                onPress={() => router.replace("/login")}
+                onPress={() => replaceAuthStep(router, "/login")}
                 accessibilityRole="button"
                 accessibilityLabel="Log in instead"
               >
@@ -422,7 +421,7 @@ export default function Register() {
                   size="xs"
                   className="text-center leading-snug text-tertiary-foreground"
                 >
-                  Already have an account?{" "}
+                  Sudah punya akun?{" "}
                   <Text size="xs" className="font-semibold text-primary">
                     Log in
                   </Text>

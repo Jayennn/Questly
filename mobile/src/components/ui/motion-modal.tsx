@@ -1,5 +1,5 @@
 import { useEffect, useState, type ReactNode } from "react";
-import { Modal, View } from "react-native";
+import { KeyboardAvoidingView, Modal, Platform } from "react-native";
 import Animated, {
   Easing,
   useAnimatedStyle,
@@ -28,7 +28,7 @@ export function MotionModal({
   visible,
   onRequestClose,
   children,
-  contentClassName = "w-full max-w-[420px] gap-3 rounded-3xl bg-background p-5",
+  contentClassName = "w-full max-w-[420px] gap-3 rounded-3xl border border-primary/15 bg-background p-5",
   closeOnBackdrop = false,
 }: {
   visible: boolean;
@@ -107,14 +107,18 @@ export function MotionModal({
       visible={rendered}
       transparent
       animationType="none"
+      statusBarTranslucent
       onRequestClose={onRequestClose}
     >
-      <View className="flex-1 items-center justify-center p-6">
+      <KeyboardAvoidingView
+        className="flex-1 items-center justify-center p-6"
+        behavior={Platform.OS === "ios" ? "padding" : "height"}
+      >
         <Animated.View
           pointerEvents="none"
           style={[ABSOLUTE_FILL, backdropStyle]}
         >
-          <Box className="flex-1 bg-foreground/35" />
+          <Box className="flex-1 bg-primary-dark/25" />
         </Animated.View>
 
         {closeOnBackdrop ? (
@@ -129,9 +133,11 @@ export function MotionModal({
         <Animated.View
           style={[{ width: "100%", alignItems: "center" }, contentStyle]}
         >
-          <Box className={contentClassName}>{children}</Box>
+          <Box className={`${contentClassName} border border-primary/15`}>
+            {children}
+          </Box>
         </Animated.View>
-      </View>
+      </KeyboardAvoidingView>
     </Modal>
   );
 }

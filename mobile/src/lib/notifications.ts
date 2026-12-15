@@ -4,19 +4,17 @@ import { formatRupiah } from "./format";
 import type { NotificationItem, NotificationType } from "./types";
 
 /**
- * What a notification looks like, and where tapping it goes.
+ * What a notification looks like, how items group, and where tapping goes.
  *
  * Pure on purpose: the inbox screen renders this and nothing else decides. The
- * mapping is total over the contract's enum — a type with no entry would be a
- * row the screen could not draw, and adding a type to `NotificationType` without
- * adding it here is a compile error rather than a blank card.
+ * mapping is total over the contract's enum — adding a type to
+ * `NotificationType` without adding it here is a compile error.
  */
 
 export type NotificationTone = "info" | "success" | "warning" | "danger";
 
 export interface NotificationPresentation {
-  /** The card's title. The payload usually carries a quest title too; this is
-   *  what happened, and that is what it happened to. */
+  /** Short Indonesian title for what happened. */
   label: string;
   /** An Ionicons glyph name. */
   icon: string;
@@ -28,93 +26,93 @@ export const NOTIFICATION_PRESENTATION: Record<
   NotificationPresentation
 > = {
   new_application: {
-    label: "New applicant",
+    label: "Pelamar Baru",
     icon: "person-add-outline",
     tone: "info",
   },
   application_approved: {
-    label: "Application approved",
+    label: "Lamaran Diterima",
     icon: "checkmark-circle-outline",
     tone: "success",
   },
   application_rejected: {
-    label: "Application rejected",
+    label: "Lamaran Ditolak",
     icon: "close-circle-outline",
     tone: "danger",
   },
   assignment_timed_out: {
-    label: "Assignment timed out",
+    label: "Penugasan Kedaluwarsa",
     icon: "time-outline",
     tone: "warning",
   },
   quest_cancelled: {
-    label: "Quest cancelled",
+    label: "Quest Dibatalkan",
     icon: "ban-outline",
     tone: "danger",
   },
   quest_reopened: {
-    label: "Quest reopened",
+    label: "Quest Dibuka Kembali",
     icon: "refresh-outline",
     tone: "info",
   },
   quest_expired: {
-    label: "Quest expired",
+    label: "Quest Kedaluwarsa",
     icon: "hourglass-outline",
     tone: "warning",
   },
   evidence_uploaded: {
-    label: "Proof uploaded",
+    label: "Bukti Kerja Diunggah",
     icon: "image-outline",
     tone: "info",
   },
   funds_released: {
-    label: "Payment released",
+    label: "Pembayaran Diterima",
     icon: "cash-outline",
     tone: "success",
   },
   new_rating: {
-    label: "New rating",
+    label: "Rating Baru",
     icon: "star-outline",
     tone: "info",
   },
   verification_approved: {
-    label: "Identity verified",
+    label: "Identitas Terverifikasi",
     icon: "shield-checkmark-outline",
     tone: "success",
   },
   verification_rejected: {
-    label: "Verification rejected",
+    label: "Verifikasi Ditolak",
     icon: "shield-outline",
     tone: "danger",
   },
   withdrawal_settled: {
-    label: "Withdrawal sent",
+    label: "Penarikan Dana Berhasil",
     icon: "arrow-up-circle-outline",
     tone: "success",
   },
   withdrawal_failed: {
-    label: "Withdrawal failed",
+    label: "Penarikan Dana Gagal",
     icon: "alert-circle-outline",
     tone: "danger",
   },
   sanction_lifted: {
-    label: "Account restored",
-    icon: "unlock-outline",
+    label: "Akun Dipulihkan",
+    icon: "lock-open-outline",
     tone: "success",
   },
   new_message: {
-    label: "New message",
+    label: "Pesan Baru",
     icon: "chatbubble-outline",
     tone: "info",
   },
   message_removed: {
-    label: "Message removed",
+    label: "Pesan Dihapus",
     icon: "chatbubble-ellipses-outline",
     tone: "warning",
   },
 };
 
-/** The colour a tone maps to, from the app's palette. */
+/** The colour a tone maps to, from the app's palette (used only for Ionicons `color=`). */
 export const TONE_COLORS: Record<NotificationTone, string> = {
   info: "#056dff",
   success: "#34c759",
@@ -124,10 +122,6 @@ export const TONE_COLORS: Record<NotificationTone, string> = {
 
 /**
  * The badge label: empty at zero, `99+` past the width a dot can show.
- *
- * `0` returns `""` rather than `"0"` so a caller can render the string and let
- * an empty one hide the badge — a badge that says "0" is a badge that says
- * nothing loudly.
  */
 export function unreadBadgeLabel(count: number): string {
   if (!Number.isFinite(count) || count <= 0) {
@@ -139,14 +133,6 @@ export function unreadBadgeLabel(count: number): string {
 
 /**
  * Where a notification points, or `null` when there is nowhere useful to go.
- *
- * The quest sheet is the destination for anything about a quest: it is the one
- * screen that shows the quest's state, the action available, and — for a
- * participant — the precise location. Wallet and identity notifications go to
- * the screen that explains them.
- *
- * A payload without the id it needs yields `null` rather than a broken link: a
- * notification written by an older emitter must not crash the inbox.
  */
 export function notificationTarget(
   notification: Pick<NotificationItem, "type" | "payload">,
@@ -173,130 +159,280 @@ export function notificationTarget(
 }
 
 /**
- * A one-line body for the card, from what the payload actually carries.
- *
- * Deliberately short and never invented: a field the emitter did not send is
- * omitted rather than replaced with a guess, so the card cannot claim an amount
- * or a title the server did not state.
+ * Natural Indonesian body copy from the structured notification payload.
  */
 export function notificationSummary(
   notification: Pick<NotificationItem, "type" | "payload">,
 ): string {
   const { payload, type } = notification;
-  const title = typeof payload.quest_title === "string" ? payload.quest_title : null;
+  const title =
+    typeof payload.quest_title === "string" && payload.quest_title.trim()
+      ? payload.quest_title.trim()
+      : null;
+  const applicant =
+    typeof payload.applicant_name === "string" && payload.applicant_name.trim()
+      ? payload.applicant_name.trim()
+      : typeof payload.username === "string" && payload.username.trim()
+        ? payload.username.trim()
+        : null;
 
   switch (type) {
     case "quest_cancelled": {
       const by = payload.cancelled_by;
       if (by === "system_expiry") {
         return title
-          ? `${title} — closed by the deadline.`
-          : "A quest you applied to was closed by the deadline.";
+          ? `Quest "${title}" ditutup otomatis karena batas waktu berakhir.`
+          : "Quest yang Anda lamar ditutup karena melewati batas waktu.";
       }
       if (by === "admin") {
         return title
-          ? `${title} — removed by moderation.`
-          : "A quest you applied to was removed by moderation.";
+          ? `Quest "${title}" dihapus oleh tim moderasi.`
+          : "Quest yang Anda lamar dihapus oleh tim moderasi.";
       }
       return title
-        ? `${title} — cancelled by the Quest Giver.`
-        : "A quest you applied to was cancelled.";
+        ? `Quest "${title}" dibatalkan oleh pembuat quest.`
+        : "Quest yang Anda lamar dibatalkan oleh pembuat quest.";
     }
     case "application_approved":
       return title
-        ? `You were accepted for “${title}”.`
-        : "You were accepted for a quest.";
+        ? `Selamat! Lamaran Anda untuk quest "${title}" telah diterima.`
+        : "Selamat! Lamaran Anda untuk sebuah quest telah diterima.";
     case "application_rejected":
       return title
-        ? `“${title}” went to another Adventurer.`
-        : "A quest you applied to went to another Adventurer.";
+        ? `Quest "${title}" telah diberikan kepada Adventurer lain.`
+        : "Quest yang Anda lamar telah diberikan kepada Adventurer lain.";
     case "new_application":
-      return title
-        ? `Someone applied to “${title}”.`
-        : "Someone applied to your quest.";
+      if (applicant && title) {
+        return `${applicant} melamar pada quest "${title}".`;
+      }
+      if (title) {
+        return `Ada pelamar baru pada quest "${title}".`;
+      }
+      return "Ada pelamar baru pada quest Anda.";
     case "assignment_timed_out":
       return title
-        ? `“${title}” was not started in time.`
-        : "An assignment was not started in time.";
+        ? `Quest "${title}" tidak dimulai tepat waktu.`
+        : "Penugasan quest tidak dimulai tepat waktu.";
     case "quest_reopened":
-      return title ? `“${title}” is open again.` : "A quest is open again.";
+      return title
+        ? `Quest "${title}" kembali dibuka untuk pelamar.`
+        : "Sebuah quest kembali dibuka untuk pelamar.";
     case "quest_expired": {
       const refunded = payload.refunded_amount;
       return typeof refunded === "number"
-        ? `The deadline passed. ${formatRupiah(refunded)} was returned.`
-        : "The deadline passed and the hold was returned.";
+        ? `Batas waktu berakhir. Dana ${formatRupiah(refunded)} telah dikembalikan ke saldo Anda.`
+        : "Batas waktu berakhir dan dana escrow telah dikembalikan.";
     }
     case "evidence_uploaded":
       return title
-        ? `Proof was uploaded for “${title}”.`
-        : "Proof was uploaded for your quest.";
+        ? `Bukti pekerjaan telah diunggah untuk quest "${title}".`
+        : "Bukti pekerjaan telah diunggah untuk quest Anda.";
     case "funds_released": {
       const net = payload.adventurer_net;
       return typeof net === "number"
-        ? `${formatRupiah(net)} was paid to your wallet.`
-        : "Your payout reached your wallet.";
+        ? `${formatRupiah(net)} telah masuk ke saldo dompet Anda.`
+        : "Pembayaran quest telah masuk ke saldo dompet Anda.";
     }
     case "new_rating": {
       const score = payload.score;
       return typeof score === "number"
-        ? `You received ${score}/5.`
-        : "You received a rating.";
+        ? `Anda menerima penilaian ${score}/5 dari pembuat quest.`
+        : "Anda menerima penilaian baru.";
     }
     case "verification_approved": {
       const suspended = payload.account_status !== "active";
       return suspended
-        ? "Your identity was approved. Your suspension is still in force."
-        : "Your identity was approved. You can publish and withdraw.";
+        ? "Identitas Anda disetujui, namun pembatasan akun masih berlaku."
+        : "Akun Anda siap digunakan untuk mengambil quest, membuat quest, dan menarik dana.";
     }
     case "verification_rejected": {
       const reason = payload.rejection_reason;
       return typeof reason === "string" && reason.length > 0
-        ? `Refused: ${reason}`
-        : "Your identity submission was refused.";
+        ? `Ditolak: ${reason}`
+        : "Pengajuan verifikasi identitas Anda ditolak. Silakan ajukan ulang.";
     }
     case "withdrawal_settled": {
       const amount = payload.amount;
       return typeof amount === "number"
-        ? `${formatRupiah(amount)} left for your bank account.`
-        : "Your withdrawal was sent.";
+        ? `${formatRupiah(amount)} sedang diproses ke rekening bank Anda.`
+        : "Penarikan dana Anda telah berhasil diproses ke rekening bank.";
     }
     case "withdrawal_failed": {
       const amount = payload.amount;
       return typeof amount === "number"
-        ? `${formatRupiah(amount)} was returned to your wallet.`
-        : "Your withdrawal failed and the funds were returned.";
+        ? `${formatRupiah(amount)} gagal dikirim dan telah dikembalikan ke saldo Anda.`
+        : "Penarikan dana gagal diproses dan dana telah dikembalikan ke saldo Anda.";
     }
     case "sanction_lifted":
-      return "Your account can transact again.";
+      return "Akun Anda kembali aktif dan dapat bertransaksi seperti biasa.";
     case "new_message":
-      return "You have a new message.";
+      return "Anda menerima pesan baru.";
     case "message_removed":
-      return "A message was removed by moderation.";
+      return "Sebuah pesan telah dihapus oleh tim moderasi.";
   }
 }
 
 /**
- * How long ago, in the app's short form: `Just now`, `5m`, `3h`, `2d`.
- *
- * Takes `now` so a test can pin the clock rather than race it. A timestamp in
- * the future — a device whose clock is behind the server's — reads as "Just now"
- * instead of a negative age.
+ * Short Indonesian relative age: `Baru saja`, `5 mnt`, `3 jam`, `2 hr`.
  */
-export function formatNotificationAge(iso: string, now: number = Date.now()): string {
+export function formatNotificationAge(
+  iso: string,
+  now: number = Date.now(),
+): string {
   const then = new Date(iso).getTime();
   if (Number.isNaN(then)) {
     return "";
   }
   const minutes = Math.floor((now - then) / 60_000);
   if (minutes < 1) {
-    return "Just now";
+    return "Baru saja";
   }
   if (minutes < 60) {
-    return `${minutes}m`;
+    return `${minutes} mnt`;
   }
   const hours = Math.floor(minutes / 60);
   if (hours < 24) {
-    return `${hours}h`;
+    return `${hours} jam`;
   }
-  return `${Math.floor(hours / 24)}d`;
+  return `${Math.floor(hours / 24)} hr`;
+}
+
+export type TimeBucketKey = "today" | "yesterday" | "earlier";
+
+export const TIME_BUCKET_LABELS: Record<TimeBucketKey, string> = {
+  today: "Hari Ini",
+  yesterday: "Kemarin",
+  earlier: "Sebelumnya",
+};
+
+/** Classify an ISO timestamp into Today / Yesterday / Earlier in local time. */
+export function notificationTimeBucket(
+  iso: string,
+  now: number = Date.now(),
+): TimeBucketKey {
+  const then = new Date(iso);
+  if (Number.isNaN(then.getTime())) {
+    return "earlier";
+  }
+  const ref = new Date(now);
+  const startOfToday = new Date(
+    ref.getFullYear(),
+    ref.getMonth(),
+    ref.getDate(),
+  ).getTime();
+  const startOfYesterday = startOfToday - 86_400_000;
+  const ts = then.getTime();
+  if (ts >= startOfToday) {
+    return "today";
+  }
+  if (ts >= startOfYesterday) {
+    return "yesterday";
+  }
+  return "earlier";
+}
+
+export interface NotificationDisplayEntry {
+  /** Stable key for lists (lead notification's id). */
+  key: string;
+  /** Newest notification in this row (or the only one). */
+  primary: NotificationItem;
+  /** Number of collapsed notifications (1 when ungrouped). */
+  count: number;
+  /** IDs of unread notifications represented by this row. */
+  unreadIds: string[];
+  /** Human-readable body copy (smart summary when `count > 1`). */
+  summary: string;
+}
+
+export interface NotificationSection {
+  key: TimeBucketKey;
+  title: string;
+  data: NotificationDisplayEntry[];
+}
+
+/**
+ * Group notifications into Today / Yesterday / Earlier sections and collapse
+ * repeated `new_application` rows for the same quest within the same day bucket
+ * so the inbox stays scannable instead of repeating identical lines.
+ */
+export function buildNotificationSections(
+  items: NotificationItem[],
+  now: number = Date.now(),
+): NotificationSection[] {
+  const buckets: Record<TimeBucketKey, NotificationDisplayEntry[]> = {
+    today: [],
+    yesterday: [],
+    earlier: [],
+  };
+
+  for (const item of items) {
+    const bucketKey = notificationTimeBucket(item.created_at, now);
+    const list = buckets[bucketKey];
+    const questId =
+      item.type === "new_application" &&
+      typeof item.payload.quest_id === "string" &&
+      item.payload.quest_id.length > 0
+        ? item.payload.quest_id
+        : null;
+
+    if (questId) {
+      const existing = list.find(
+        (entry) =>
+          entry.primary.type === "new_application" &&
+          entry.primary.payload.quest_id === questId,
+      );
+      if (existing) {
+        existing.count += 1;
+        if (item.read_at === null) {
+          existing.unreadIds.push(item.id);
+        }
+        const questTitle =
+          typeof existing.primary.payload.quest_title === "string" &&
+          existing.primary.payload.quest_title.trim()
+            ? existing.primary.payload.quest_title.trim()
+            : null;
+        existing.summary = questTitle
+          ? `${existing.count} pelamar baru melamar pada quest "${questTitle}".`
+          : `${existing.count} pelamar baru melamar pada quest Anda.`;
+        continue;
+      }
+    }
+
+    list.push({
+      key: item.id,
+      primary: item,
+      count: 1,
+      unreadIds: item.read_at === null ? [item.id] : [],
+      summary: notificationSummary(item),
+    });
+  }
+
+  const order: TimeBucketKey[] = ["today", "yesterday", "earlier"];
+  return order
+    .filter((key) => buckets[key].length > 0)
+    .map((key) => ({
+      key,
+      title: TIME_BUCKET_LABELS[key],
+      data: buckets[key],
+    }));
+}
+
+/**
+ * Handle tapping a notification row: mark all unread IDs in the row as read
+ * immediately and navigate to its deep-link target when one exists.
+ */
+export function openNotificationEntry(
+  entry: NotificationDisplayEntry,
+  actions: {
+    markRead: (id: string) => void;
+    navigate: (target: Href) => void;
+  },
+): void {
+  for (const id of entry.unreadIds) {
+    actions.markRead(id);
+  }
+  const target = notificationTarget(entry.primary);
+  if (target) {
+    actions.navigate(target);
+  }
 }

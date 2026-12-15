@@ -59,23 +59,12 @@ function rating(reviewerId: string, score = 5): QuestRating {
 }
 
 describe("ratingTarget", () => {
-  it("names the counterparty each side rates", () => {
-    // The reviewee is implied by who is calling, so the label has to be too.
+  it("only lets the Quest Giver rate the Adventurer", () => {
     expect(ratingTarget(quest("paid", "quest_giver"))?.label).toBe(
       "Rate your Adventurer",
     );
-    expect(
-      ratingTarget(quest("in_progress", "accepted_adventurer"))?.label,
-    ).toBe("Rate your Quest Giver");
-  });
-
-  it("finds the Adventurer by their accepted application on a paid quest", () => {
-    // The regression this pins: the server reports `accepted_adventurer` only
-    // while the work is live, and a quest becomes rateable exactly when it stops
-    // being live. Reading `my_role` alone would show the Adventurer no form.
-    expect(ratingTarget(quest("paid", "applicant", "accepted"))?.label).toBe(
-      "Rate your Quest Giver",
-    );
+    expect(ratingTarget(quest("in_progress", "accepted_adventurer"))).toBeNull();
+    expect(ratingTarget(quest("paid", "applicant", "accepted"))).toBeNull();
   });
 
   it("has nobody for a non-participant", () => {
@@ -86,11 +75,11 @@ describe("ratingTarget", () => {
 });
 
 describe("canRateQuest", () => {
-  it("offers the form to a participant on a paid quest with an open window", () => {
+  it("offers the form only to the Quest Giver on a paid quest with an open window", () => {
     expect(canRateQuest(quest("paid", "quest_giver"), openWindow)).toBe(true);
     expect(
       canRateQuest(quest("paid", "applicant", "accepted"), openWindow),
-    ).toBe(true);
+    ).toBe(false);
   });
 
   it("does not offer it before the payout", () => {

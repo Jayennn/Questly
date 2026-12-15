@@ -112,14 +112,27 @@ export function useGuild(
  * that carries the caller's own application, and because it needs no position —
  * so a screen opened from a link still has something to show.
  */
+const LIVE_QUEST_STATUSES = new Set([
+  "open",
+  "applied",
+  "accepted",
+  "in_progress",
+  "completed",
+]);
+
 export function useQuest(id: string | undefined) {
   return useQuery({
     queryKey: queryKeys.quest(id ?? ""),
     queryFn: () => request<Quest>(`/quests/${id}/`),
     enabled: Boolean(id),
-    // Short, because the row moves through its lifecycle while the screen is
-    // open and a stale status would offer an action the server has retired.
-    staleTime: 15_000,
+    staleTime: 10_000,
+    // Poll every 5s while the quest is live so both Quest Giver and Adventurer
+    // see status transitions (apply, approve, start, complete, pay) without
+    // having to close and reopen the sheet; stops automatically once terminal.
+    refetchInterval: (query) => {
+      const status = query.state.data?.status;
+      return status && LIVE_QUEST_STATUSES.has(status) ? 5000 : false;
+    },
   });
 }
 
@@ -256,7 +269,10 @@ export function useQuestEvidence(questId: string | undefined) {
     queryKey: queryKeys.evidence(questId ?? ""),
     queryFn: () => request<QuestEvidenceList>(`/quests/${questId}/evidence/`),
     enabled: Boolean(questId),
-    staleTime: 5 * 60_000,
+    staleTime: 15_000,
+    // Poll every 5s while the evidence section is mounted so the Quest Giver
+    // sees newly uploaded proof photos without reopening the quest sheet.
+    refetchInterval: 5000,
   });
 }
 
@@ -364,8 +380,16 @@ export function useQuestRatings(questId: string | undefined) {
     queryKey: queryKeys.questRatings(questId ?? ""),
     queryFn: () => request<QuestRatings>(`/quests/${questId}/ratings/`),
     enabled: Boolean(questId),
-    // Immutable once submitted: one rating per reviewer per quest, no editing.
-    staleTime: 5 * 60_000,
+    staleTime: 30_000,
+    // Poll while the rating window is open and no rating has arrived yet, then
+    // stop automatically once submitted or closed.
+    refetchInterval: (query) => {
+      const data = query.state.data;
+      if (!data?.window?.is_open) {
+        return false;
+      }
+      return data.results.length === 0 ? 10_000 : false;
+    },
   });
 }
 
@@ -429,7 +453,10 @@ export function useQuestApplicants(
     queryKey: queryKeys.questApplicants(questId ?? ""),
     queryFn: () => request<QuestApplicantList>(`/quests/${questId}/applicants/`),
     enabled: Boolean(questId) && enabled,
-    staleTime: 15_000,
+    staleTime: 10_000,
+    // Already gated on `enabled` (Quest Giver while quest is `open`/`applied`),
+    // so polling stops automatically once someone is accepted.
+    refetchInterval: 5000,
   });
 }
 
@@ -503,6 +530,129 @@ export function useRejectApplicant(questId: string | undefined) {
         queryKey: queryKeys.questApplicants(questId ?? ""),
       });
       void queryClient.invalidateQueries({ queryKey: ["quests"] });
+      void queryClient.invalidateQueries({ queryKey: ["notifications"] });
+    },
+  });
+}
+
+export type ReportCategory =
+  | "fraud"
+  | "harassment"
+  | "prohibited_content"
+  | "spam"
+  | "false_information"
+  | "other";
+
+export interface ReportQuestInput {
+  category: ReportCategory;
+  reason: string;
+}
+
+/**
+ * File a moderation report on a quest (E-41: `POST /api/v1/reports/`).
+ *
+ * Available to any non-owner who can see the quest. The report enters the
+ * Admin moderation queue without notifying the Quest Giver.
+ */
+export function useReportQuest(questId: string | undefined) {
+  return useMutation({
+    mutationFn: ({ category, reason }: ReportQuestInput) =>
+      request<{ report: { id: string; status: string } }>("/reports/", {
+        method: "POST",
+        body: {
+          target_type: "quest",
+          target_id: questId,
+          category,
+          reason,
+        },
+      }),
+  });
+}
+
+/**
+ * Cancel a quest before any Adventurer is accepted (E-25).
+ *
+ * Refunds the held escrow back to the Quest Giver's available balance, so the
+ * ledger cache is invalidated alongside the quest and applicant caches.
+ */
+export function useCancelQuest(questId: string | undefined) {
+  const queryClient = useQueryClient();
+
+  return useMutation({
+    mutationFn: (reason: string) =>
+      request<{
+        quest: { id: string; status: string; cancelled_at: string | null };
+        closed_applications: number;
+      }>(`/quests/${questId}/cancel/`, {
+        method: "POST",
+        body: { reason },
+      }),
+    onSuccess: () => {
+      void queryClient.invalidateQueries({
+        queryKey: queryKeys.quest(questId ?? ""),
+        refetchType: "all",
+      });
+      void queryClient.invalidateQueries({
+        queryKey: queryKeys.questApplicants(questId ?? ""),
+        refetchType: "all",
+      });
+      void queryClient.invalidateQueries({
+        queryKey: ["quests"],
+        refetchType: "all",
+      });
+      void queryClient.invalidateQueries({ queryKey: ["notifications"] });
+      invalidateLedger(queryClient);
+    },
+  });
+}
+
+/**
+ * Withdraw from an accepted quest assignment (E-30).
+ *
+ * Reopens the quest for the Quest Giver and recomputes the Adventurer's
+ * completion rate / Trust Score, so gamification and `me` are invalidated too.
+ */
+export function useWithdrawAssignment(questId: string | undefined) {
+  const queryClient = useQueryClient();
+
+  return useMutation({
+    mutationFn: (reason: string) =>
+      request<{
+        quest: { id: string; status: string };
+      }>(`/quests/${questId}/application/cancel/`, {
+        method: "POST",
+        body: { reason },
+      }),
+    onSuccess: () => {
+      // Remove the withdrawn quest from the assigned-history cache immediately
+      // so Home's Running Mission card clears without waiting for a refocus.
+      if (questId) {
+        queryClient.setQueryData<{
+          pages: QuestPage[];
+          pageParams: unknown[];
+        }>(queryKeys.questHistory("assigned"), (current) => {
+          if (!current) {
+            return current;
+          }
+          return {
+            ...current,
+            pages: current.pages.map((page) => ({
+              ...page,
+              results: page.results.filter((q) => q.id !== questId),
+            })),
+          };
+        });
+      }
+      void queryClient.invalidateQueries({
+        queryKey: queryKeys.quest(questId ?? ""),
+        refetchType: "all",
+      });
+      void queryClient.invalidateQueries({
+        queryKey: ["quests"],
+        refetchType: "all",
+      });
+      void queryClient.invalidateQueries({ queryKey: queryKeys.gamification });
+      void queryClient.invalidateQueries({ queryKey: queryKeys.me });
       void queryClient.invalidateQueries({ queryKey: ["notifications"] });
     },
   });

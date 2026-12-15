@@ -9,8 +9,10 @@ dependencies = [
     "djangorestframework>=3.18.3",
     "djangorestframework-simplejwt>=5.5.1",
     "gunicorn>=27.0.1",
+    "onnxruntime>=1.32.0",
     "pillow>=11",
     "psycopg[binary]>=3.3.8",
+    "rapidocr>=3.10.1",
     "segno>=1.6.6",
     "whitenoise>=6.9",
 ]

@@ -1,6 +1,10 @@
+from collections import Counter
+from typing import Any
+
 from rest_framework import serializers
 
-from apps.users.enums import VerificationDecision
+from apps.gamification.services import trust
+from apps.users.enums import VerificationDecision, VerificationStatus
 from apps.users.models import User, VerificationSubmission
 
 
@@ -78,18 +82,24 @@ class ProfileSerializer(serializers.ModelSerializer):
 
 
 class PublicProfileSerializer(serializers.ModelSerializer):
-    """Another account's profile.
+    """Another account's public profile, trust metrics, work history, and reviews.
 
-    Email, phone number, legal name, account status and verification status are
-    absent on purpose: they are identifiers or moderation state, and another user
-    has no reason to read them. Avatar, bio and social handle are here because
-    they are what an applicant list is for — deciding who to accept.
-
-    The avatar is a signed URL, so it expires; a client caches the response, not
-    the image path.
+    Email, phone number, legal name, account status, and raw verification status
+    are absent on purpose: they are identifiers or moderation state, and another
+    user has no reason to read them. A boolean `is_verified` badge plus public
+    trust metrics, completed work history, and Quest Giver reviews are what a
+    Quest Giver needs to decide whom to approve.
     """
 
     photo_url = serializers.SerializerMethodField()
+    is_verified = serializers.SerializerMethodField()
+    average_rating = serializers.SerializerMethodField()
+    reviews_count = serializers.SerializerMethodField()
+    completed_quests_count = serializers.SerializerMethodField()
+    completion_rate = serializers.SerializerMethodField()
+    top_category = serializers.SerializerMethodField()
+    work_history = serializers.SerializerMethodField()
+    reviews = serializers.SerializerMethodField()
 
     class Meta:
         model = User
@@ -101,11 +111,113 @@ class PublicProfileSerializer(serializers.ModelSerializer):
             "social_media",
             "level",
             "trust_score",
+            "is_verified",
+            "average_rating",
+            "reviews_count",
+            "completed_quests_count",
+            "completion_rate",
+            "top_category",
+            "work_history",
+            "reviews",
             "created_at",
         ]
 
+    def _trust_bundle(self, user: User) -> tuple[trust.TrustInputs, trust.TrustScore]:
+        cache: dict[Any, tuple[trust.TrustInputs, trust.TrustScore]] = getattr(
+            self, "_trust_cache", {}
+        )
+        if user.id not in cache:
+            inputs = trust.inputs_for(user)
+            cache[user.id] = (inputs, trust.compute_trust(inputs))
+            self._trust_cache = cache
+        return cache[user.id]
+
+    def _completed_quests(self, user: User) -> list[Any]:
+        cache: dict[Any, list[Any]] = getattr(self, "_work_cache", {})
+        if user.id not in cache:
+            from apps.quests.enums import ApplicationStatus, QuestStatus
+            from apps.quests.models import Quest
+
+            rows = list(
+                Quest.objects.filter(
+                    status__in=(QuestStatus.COMPLETED, QuestStatus.PAID),
+                    applications__adventurer=user,
+                    applications__status=ApplicationStatus.ACCEPTED,
+                )
+                .distinct()
+                .order_by("-updated_at", "-created_at")[:10]
+            )
+            cache[user.id] = rows
+            self._work_cache = cache
+        return cache[user.id]
+
     def get_photo_url(self, user: User) -> str | None:
         return _photo_url(user)
+
+    def get_is_verified(self, user: User) -> bool:
+        return user.verification_status == VerificationStatus.VERIFIED
+
+    def get_average_rating(self, user: User) -> str:
+        _, computed = self._trust_bundle(user)
+        return str(computed.rating_average)
+
+    def get_reviews_count(self, user: User) -> int:
+        from apps.ratings.models import Rating
+
+        return Rating.objects.filter(reviewee=user).count()
+
+    def get_completed_quests_count(self, user: User) -> int:
+        inputs, _ = self._trust_bundle(user)
+        return inputs.completed_paid
+
+    def get_completion_rate(self, user: User) -> str:
+        _, computed = self._trust_bundle(user)
+        return str(computed.completion_rate)
+
+    def get_top_category(self, user: User) -> str | None:
+        quests = self._completed_quests(user)
+        if not quests:
+            return None
+        counts = Counter(q.category for q in quests)
+        return counts.most_common(1)[0][0]
+
+    def get_work_history(self, user: User) -> list[dict[str, Any]]:
+        quests = self._completed_quests(user)
+        return [
+            {
+                "id": str(quest.id),
+                "title": quest.title,
+                "category": quest.category,
+                "completed_at": quest.updated_at.isoformat(),
+            }
+            for quest in quests
+        ]
+
+    def get_reviews(self, user: User) -> list[dict[str, Any]]:
+        from apps.ratings.models import Rating
+
+        rows = (
+            Rating.objects.filter(reviewee=user)
+            .select_related("reviewer", "quest")
+            .order_by("-created_at", "-id")[:10]
+        )
+        return [
+            {
+                "id": str(row.id),
+                "score": row.score,
+                "review": row.review,
+                "created_at": row.created_at.isoformat(),
+                "quest_id": str(row.quest.id),
+                "quest_title": row.quest.title,
+                "quest_category": row.quest.category,
+                "reviewer": {
+                    "id": str(row.reviewer.id),
+                    "username": row.reviewer.username,
+                    "photo_url": _photo_url(row.reviewer),
+                },
+            }
+            for row in rows
+        ]
 
 
 class AdminAccountSerializer(serializers.ModelSerializer):

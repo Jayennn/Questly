@@ -93,8 +93,19 @@ class PublishQuestTests(QuestApiMixin):
         self.assertIn("title", self.body(response)["error"]["details"])
         self.assertEqual(self.body(response)["error"]["code"], ErrorCode.QUEST_INVALID)
 
-    def test_rejects_a_short_description(self) -> None:
-        response = self.post("/api/v1/quests/", publish_body(description="too short"))
+    def test_allows_blank_or_omitted_description(self) -> None:
+        blank = self.post("/api/v1/quests/", publish_body(description=""))
+        self.assertEqual(blank.status_code, 201)
+        self.assertEqual(self.body(blank)["data"]["description"], "")
+
+        body = publish_body()
+        body.pop("description")
+        omitted = self.post("/api/v1/quests/", body)
+        self.assertEqual(omitted.status_code, 201)
+        self.assertEqual(self.body(omitted)["data"]["description"], "")
+
+    def test_rejects_an_overlong_description(self) -> None:
+        response = self.post("/api/v1/quests/", publish_body(description="x" * 2001))
 
         self.assertEqual(response.status_code, 400)
         self.assertIn("description", self.body(response)["error"]["details"])

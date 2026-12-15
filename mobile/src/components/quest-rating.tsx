@@ -10,6 +10,7 @@ import { describeError } from "@/lib/api";
 import {
   canRateQuest,
   formatScore,
+  isRatingParticipant,
   myRating,
   ratingFormError,
   ratingTarget,
@@ -47,8 +48,9 @@ export function QuestRatingSection({ quest }: { quest: Quest }) {
   const [score, setScore] = useState(0);
   const [review, setReview] = useState("");
 
+  const participant = isRatingParticipant(quest);
   const target = ratingTarget(quest);
-  if (quest.status !== "paid" || target === null) {
+  if (quest.status !== "paid" || !participant) {
     return null;
   }
 
@@ -61,10 +63,16 @@ export function QuestRatingSection({ quest }: { quest: Quest }) {
   const length = reviewLength(review);
   const formError = formOpen ? ratingFormError(score, review) : null;
 
+  // Adventurers do not submit ratings; only render when they have received one
+  // from the Quest Giver (or while loading).
+  if (target === null && !ratings.isPending && !ratings.error && !theirs) {
+    return null;
+  }
+
   return (
     <VStack className="gap-2">
       <Text size="sm" bold className="text-foreground">
-        {target.label}
+        {target ? target.label : "Performance rating"}
       </Text>
 
       {ratings.isPending ? (
@@ -79,94 +87,91 @@ export function QuestRatingSection({ quest }: { quest: Quest }) {
         null
       ) : (
         <>
-          {formOpen ? (
-            <VStack className="gap-2">
-              <HStack
-                className="items-center gap-1.5"
-                accessibilityRole="radiogroup"
-                accessibilityLabel={`Rating from 1 to ${RATING_SCORES.length}`}
-              >
-                {RATING_SCORES.map((value) => {
-                  const selected = value <= score;
-                  return (
-                    <Pressable
-                      key={value}
-                      onPress={() => setScore(value)}
-                      disabled={submit.isPending}
-                      accessibilityRole="radio"
-                      accessibilityState={{ selected: score === value }}
-                      accessibilityLabel={`${value} of ${RATING_SCORES.length} stars`}
-                      hitSlop={6}
-                    >
-                      <Ionicons
-                        name={selected ? "star" : "star-outline"}
-                        size={30}
-                        color={selected ? colors.warning : colors.border}
-                      />
-                    </Pressable>
-                  );
-                })}
-                <Text size="xs" className="ml-1 text-muted-foreground">
-                  {score === 0 ? "Belum dipilih" : formatScore(score)}
-                </Text>
-              </HStack>
+          {target ? (
+            formOpen ? (
+              <VStack className="gap-2">
+                <HStack
+                  className="items-center gap-1.5"
+                  accessibilityRole="radiogroup"
+                  accessibilityLabel={`Rating from 1 to ${RATING_SCORES.length}`}
+                >
+                  {RATING_SCORES.map((value) => {
+                    const selected = value <= score;
+                    return (
+                      <Pressable
+                        key={value}
+                        onPress={() => setScore(value)}
+                        disabled={submit.isPending}
+                        accessibilityRole="radio"
+                        accessibilityState={{ selected: score === value }}
+                        accessibilityLabel={`${value} of ${RATING_SCORES.length} stars`}
+                        hitSlop={6}
+                      >
+                        <Ionicons
+                          name={selected ? "star" : "star-outline"}
+                          size={30}
+                          color={selected ? colors.warning : colors.border}
+                        />
+                      </Pressable>
+                    );
+                  })}
+                  <Text size="xs" className="ml-1 text-muted-foreground">
+                    {score === 0 ? "Belum dipilih" : formatScore(score)}
+                  </Text>
+                </HStack>
 
-              <Input
-                value={review}
-                onChangeText={setReview}
-                placeholder={`Ceritakan pengalamanmu (opsional, maks. ${length.max} karakter)`}
-                multiline
-                maxLength={length.max}
-                editable={!submit.isPending}
-                accessibilityLabel="Review"
-                textAlignVertical="top"
-                className="flex-1 text-[13px] leading-snug text-foreground placeholder:text-muted-foreground"
-                inputContainerStyle={{
-                  minHeight: 72,
-                  height: "auto",
-                  alignItems: "flex-start",
-                  borderRadius: 16,
-                  paddingVertical: 12,
-                }}
-              />
-              <Text size="2xs" className="self-end text-tertiary-foreground">
-                {length.length}/{length.max}
+                <Input
+                  value={review}
+                  onChangeText={setReview}
+                  placeholder={`Ceritakan performa kerja Adventurer (opsional, maks. ${length.max} karakter)`}
+                  multiline
+                  maxLength={length.max}
+                  editable={!submit.isPending}
+                  accessibilityLabel="Review"
+                  textAlignVertical="top"
+                  className="flex-1 text-[13px] leading-snug text-foreground placeholder:text-muted-foreground"
+                  inputContainerStyle={{
+                    minHeight: 72,
+                    height: "auto",
+                    alignItems: "flex-start",
+                    borderRadius: 16,
+                    paddingVertical: 12,
+                  }}
+                />
+                <Text size="2xs" className="self-end text-tertiary-foreground">
+                  {length.length}/{length.max}
+                </Text>
+
+                <Button
+                  onPress={() => submit.mutate({ score, review: review.trim() })}
+                  disabled={formError !== null || submit.isPending}
+                  accessibilityLabel="Submit rating"
+                  icon={
+                    submit.isPending ? (
+                      <ActivityIndicator color={colors.background} />
+                    ) : undefined
+                  }
+                  text={submit.isPending ? undefined : "Kirim penilaian"}
+                />
+
+                {score === 0 ? (
+                  <Text size="2xs" className="leading-snug text-tertiary-foreground">
+                    Pilih 1–5 bintang untuk memberi penilaian.
+                  </Text>
+                ) : formError ? (
+                  <Text size="2xs" className="leading-snug text-tertiary-foreground">
+                    {formError}
+                  </Text>
+                ) : null}
+              </VStack>
+            ) : mine ? (
+              <SubmittedCard rating={mine} subject={target.subject} />
+            ) : (
+              <Text size="sm" className="leading-snug text-tertiary-foreground">
+                Waktu penilaian sudah berakhir. Penilaian tidak bisa lagi dikirim.
               </Text>
-
-              <Button
-                onPress={() => submit.mutate({ score, review: review.trim() })}
-                disabled={formError !== null || submit.isPending}
-                accessibilityLabel="Submit rating"
-                icon={
-                  submit.isPending ? (
-                    <ActivityIndicator color={colors.background} />
-                  ) : undefined
-                }
-                text={submit.isPending ? undefined : "Kirim penilaian"}
-              />
-
-              {/*
-                Guidance before the first tap, a refusal after it: printing
-                "pick a score" as an error on a form nobody has touched reads as
-                a mistake the user made.
-              */}
-              {score === 0 ? (
-                <Text size="2xs" className="leading-snug text-tertiary-foreground">
-                  Pilih 1–5 bintang untuk memberi penilaian.
-                </Text>
-              ) : formError ? (
-                <Text size="2xs" className="leading-snug text-tertiary-foreground">
-                  {formError}
-                </Text>
-              ) : null}
-            </VStack>
-          ) : mine ? (
-            <SubmittedCard rating={mine} subject={target.subject} />
-          ) : (
-            <Text size="sm" className="leading-snug text-tertiary-foreground">
-              Waktu penilaian sudah berakhir. Penilaian tidak bisa lagi dikirim.
-            </Text>
-          )}
+            )
+          ) : null}
 
           {theirs ? (
             <VStack className="gap-1 rounded-2xl border border-border p-4">

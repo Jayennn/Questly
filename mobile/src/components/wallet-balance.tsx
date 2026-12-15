@@ -19,6 +19,7 @@ export interface WalletBalanceProps {
   label?: string;
   onTopUp?: () => void;
   onWithdraw?: () => void;
+  onHistory?: () => void;
 }
 
 /**
@@ -34,9 +35,10 @@ export interface WalletBalanceProps {
 export function WalletBalance({
   balance,
   balanceValue,
-  label = "Balance",
+  label = "Available Balance",
   onTopUp,
   onWithdraw,
+  onHistory,
 }: WalletBalanceProps) {
   return (
     <StyledLinearGradient
@@ -44,14 +46,30 @@ export function WalletBalance({
       locations={[0, 0.55, 1]}
       start={{ x: 0, y: 1 }}
       end={{ x: 0, y: 0 }}
-      className="w-full gap-4 rounded-2xl p-5"
+      className="w-full gap-4 rounded-3xl p-5"
     >
-      {/* Header: Label & Wallet Icon */}
+      {/* Header: Label & History/Wallet shortcut */}
       <HStack className="items-center justify-between">
-        <Text size="xs" className="text-primary-foreground/80">
-          {label}
-        </Text>
-        <Ionicons name="wallet-outline" size={18} color={colors.background} />
+        <HStack className="items-center gap-2">
+          <Ionicons name="wallet-outline" size={16} color={colors.background} />
+          <Text size="sm" className="font-medium text-primary-foreground/85">
+            {label}
+          </Text>
+        </HStack>
+        {onHistory ? (
+          <Pressable
+            onPress={onHistory}
+            hitSlop={8}
+            accessibilityRole="button"
+            accessibilityLabel="Transaction history"
+            className="flex-row items-center gap-1 rounded-full bg-background/15 px-3 py-1 active:opacity-75"
+          >
+            <Ionicons name="receipt-outline" size={13} color={colors.background} />
+            <Text size="2xs" bold className="text-primary-foreground">
+              Riwayat
+            </Text>
+          </Pressable>
+        ) : null}
       </HStack>
 
       {/* Main Balance Display */}
@@ -60,7 +78,7 @@ export function WalletBalance({
           value={balanceValue}
           format={formatRupiah}
           placeholder={balance}
-          size="2xl"
+          size="3xl"
           bold
           className="tracking-tight text-primary-foreground"
           accessibilityLabel={
@@ -71,7 +89,7 @@ export function WalletBalance({
         />
       ) : (
         <Text
-          size="2xl"
+          size="3xl"
           bold
           className="tracking-tight text-primary-foreground"
           numberOfLines={1}
@@ -83,33 +101,33 @@ export function WalletBalance({
       )}
 
       {/* Actions Row: Isi Saldo & Tarik Dana */}
-      <HStack className="flex-wrap items-center gap-2.5">
+      <HStack className="items-center gap-3 pt-1">
         <Pressable
-          className="flex-row items-center gap-1.5 rounded-full border border-background/35 bg-background/20 px-3.5 py-1.5"
+          className="flex-1 flex-row items-center justify-center gap-2 rounded-2xl bg-background px-4 py-3 active:opacity-85"
           onPress={onTopUp}
           hitSlop={4}
           accessibilityRole="button"
           accessibilityLabel="Isi Saldo"
         >
           <Ionicons
-            name="add-circle-outline"
-            size={14}
-            color={colors.background}
+            name="add-circle"
+            size={18}
+            color={colors.primary}
           />
-          <Text size="xs" className="text-primary-foreground">
+          <Text size="sm" bold className="text-primary">
             Isi Saldo
           </Text>
         </Pressable>
 
         <Pressable
-          className="flex-row items-center gap-1.5 rounded-full border border-background/35 bg-background/20 px-3.5 py-1.5"
+          className="flex-1 flex-row items-center justify-center gap-2 rounded-2xl border border-background/40 bg-background/20 px-4 py-3 active:opacity-80"
           onPress={onWithdraw}
           hitSlop={4}
           accessibilityRole="button"
           accessibilityLabel="Tarik Dana"
         >
-          <Ionicons name="arrow-up-outline" size={14} color={colors.background} />
-          <Text size="xs" className="text-primary-foreground">
+          <Ionicons name="arrow-up-circle-outline" size={18} color={colors.background} />
+          <Text size="sm" bold className="text-primary-foreground">
             Tarik Dana
           </Text>
         </Pressable>

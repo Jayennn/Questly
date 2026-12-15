@@ -8,6 +8,7 @@ import { Heading } from "@/components/ui/heading";
 import { Text } from "@/components/ui/text";
 import { VStack } from "@/components/ui/vstack";
 import { colors } from "@/constants/theme";
+import { continueFromBankAccountIntro } from "@/lib/bankAccountNavigation";
 
 /**
  * What the user reads before typing an account number.
@@ -37,7 +38,7 @@ export default function BankAccountIntroScreen() {
         <VStack className="gap-2 bg-background px-5 pt-3 pb-2">
           <Button
             text="Continue"
-            onPress={() => router.push("/bank-accounts/new")}
+            onPress={() => continueFromBankAccountIntro(router)}
           />
           <Button text="Maybe later" variant="outline" onPress={back} />
         </VStack>
@@ -54,8 +55,7 @@ export default function BankAccountIntroScreen() {
           Add Bank Account
         </Heading>
         <Text size="sm" className="text-center leading-relaxed text-muted-foreground">
-          Please make sure the name on the bank account matches with your
-          registered or KTP name.
+          Pastikan nama pemilik rekening sesuai dengan nama pada e-KTP kamu.
         </Text>
       </VStack>
     </Screen>

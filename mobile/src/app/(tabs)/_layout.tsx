@@ -1,5 +1,9 @@
-import { colors } from "@/constants/theme";
+import { Box } from "@/components/ui/box";
 import { StyledImage } from "@/components/ui/interop";
+import { Text } from "@/components/ui/text";
+import { colors } from "@/constants/theme";
+import { unreadBadgeLabel } from "@/lib/notifications";
+import { useActionRequired } from "@/lib/use-action-required";
 import { Tabs } from "expo-router";
 import { Platform } from "react-native";
 
@@ -18,6 +22,9 @@ import { Platform } from "react-native";
  * `className` it does not read and render at zero size.
  */
 export default function TabsLayout() {
+  const { totalCount } = useActionRequired();
+  const actionBadge = unreadBadgeLabel(totalCount);
+
   return (
     <Tabs
       screenOptions={{
@@ -73,11 +80,23 @@ export default function TabsLayout() {
         options={{
           title: "History",
           tabBarIcon: ({ focused }) => (
-            <StyledImage
-              source={require("@/assets/images/tabIcons/tab-quests.png")}
-              className={focused ? "h-10.5 w-11" : "h-10.5 w-11 opacity-45"}
-              contentFit="contain"
-            />
+            <Box className="relative h-10.5 w-11 items-center justify-center">
+              <StyledImage
+                source={require("@/assets/images/tabIcons/tab-quests.png")}
+                className={focused ? "h-10.5 w-11" : "h-10.5 w-11 opacity-45"}
+                contentFit="contain"
+              />
+              {actionBadge ? (
+                <Box
+                  className="absolute -top-0.5 -right-1 min-w-[18px] items-center justify-center rounded-full border-2 border-background bg-destructive px-1 py-px"
+                  accessibilityLabel={`${totalCount} tugas perlu tindakan`}
+                >
+                  <Text size="2xs" bold className="text-[10px] leading-tight text-primary-foreground">
+                    {actionBadge}
+                  </Text>
+                </Box>
+              ) : null}
+            </Box>
           ),
         }}
       />

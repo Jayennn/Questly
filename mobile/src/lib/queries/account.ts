@@ -1,7 +1,7 @@
 import { useMutation, useQuery, useQueryClient } from "@tanstack/react-query";
 
 import { request } from "../api";
-import type { User } from "../types";
+import type { PublicProfile, User } from "../types";
 import { queryKeys } from "./keys";
 
 /**
@@ -18,8 +18,24 @@ export function useMe() {
     queryKey: queryKeys.me,
     queryFn: () => request<User>("/users/me/"),
     // The session provider seeds this on sign-in, and nothing else in the app
-    // changes it, so a refetch on every mount would be waste.
+    // changes it, so a refetch on every mount would be waste — except while an
+    // identity review is pending, where an admin approves it out-of-band.
     staleTime: 60_000,
+    refetchInterval: (query) =>
+      query.state.data?.verification_status === "pending_review" ? 5000 : false,
+  });
+}
+
+/**
+ * Another user's public profile, trust metrics, completed work history, and
+ * Quest Giver reviews (`GET /users/<id>/`).
+ */
+export function usePublicProfile(userId: string | null | undefined) {
+  return useQuery({
+    queryKey: queryKeys.publicProfile(userId ?? ""),
+    queryFn: () => request<PublicProfile>(`/users/${userId}/`),
+    enabled: Boolean(userId),
+    staleTime: 30_000,
   });
 }
 
@@ -88,6 +104,7 @@ export function useUploadAvatar() {
     },
     onSuccess: (user) => {
       queryClient.setQueryData(queryKeys.me, user);
+      void queryClient.invalidateQueries({ queryKey: ["quests"] });
     },
   });
 }
@@ -101,6 +118,7 @@ export function useDeleteAvatar() {
       request<User>("/users/me/avatar/", { method: "DELETE" }),
     onSuccess: (user) => {
       queryClient.setQueryData(queryKeys.me, user);
+      void queryClient.invalidateQueries({ queryKey: ["quests"] });
     },
   });
 }

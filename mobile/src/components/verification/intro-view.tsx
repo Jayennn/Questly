@@ -1,6 +1,7 @@
 import { SurfaceCard } from "@/components/layout";
 import { Box } from "@/components/ui/box";
 import { Heading } from "@/components/ui/heading";
+import { HStack } from "@/components/ui/hstack";
 import { StyledImage } from "@/components/ui/interop";
 import { Pressable } from "@/components/ui/pressable";
 import { Text } from "@/components/ui/text";
@@ -12,6 +13,7 @@ import { ScrollView } from "react-native";
 import {
   CORNER_ROTATIONS,
   cardFrameClass,
+  cardFrameFilledClass,
   cardPreviewClass,
   cornerBLClass,
   cornerBRClass,
@@ -55,11 +57,11 @@ export function IntroView({ retentionYears }: { retentionYears?: number }) {
         </Box>
         <VStack className={heroTextClass}>
           <Heading size="2xl" bold className={`${heroHeadingClass} tracking-tight`}>
-            Verify your identity
+            Verifikasi identitas kamu
           </Heading>
           <Text size="sm" className={heroBodyClass}>
-            Complete verification to unlock full access to quests. Most checks
-            finish in 1-2 business days.
+            Selesaikan verifikasi untuk membuka akses penuh ke semua quest.
+            Proses peninjauan umumnya selesai dalam 1–2 hari kerja.
           </Text>
         </VStack>
       </VStack>
@@ -70,12 +72,12 @@ export function IntroView({ retentionYears }: { retentionYears?: number }) {
             [
               1,
               "Foto e-KTP",
-              "Use your original card. All four corners visible, no glare, not expired.",
+              "Gunakan e-KTP asli. Pastikan keempat sudut terlihat jelas, tidak silau, dan masih berlaku.",
             ],
             [
               2,
               "Lengkapi data diri",
-              "Full name, NIK and birth date exactly as printed on the card.",
+              "Nama lengkap, NIK, dan tanggal lahir persis seperti yang tertera di kartu.",
             ],
           ] as const
         ).map(([number, title, body]) => (
@@ -99,12 +101,12 @@ export function IntroView({ retentionYears }: { retentionYears?: number }) {
 
       <SurfaceCard variant="accent">
         <Text size="md" bold className={privacyHeadingClass}>
-          Your data stays confidential
+          Data kamu tetap rahasia
         </Text>
         <Text size="sm" className={privacyBodyClass}>
           {retentionYears === undefined
-            ? "Used only for verification, in accordance with legal regulations."
-            : `Used only for verification, in accordance with legal regulations. Deleted ${retentionYears} years after a decision.`}
+            ? "Hanya digunakan untuk verifikasi sesuai ketentuan hukum yang berlaku."
+            : `Hanya digunakan untuk verifikasi sesuai ketentuan hukum yang berlaku. Dihapus ${retentionYears} tahun setelah keputusan.`}
         </Text>
       </SurfaceCard>
     </ScrollView>
@@ -119,29 +121,55 @@ export function IntroView({ retentionYears }: { retentionYears?: number }) {
  */
 export function CardFrame({
   uri,
+  scanning = false,
   onPress,
 }: {
   uri?: string;
+  scanning?: boolean;
   onPress: () => void;
 }) {
   return (
     <Pressable
-      className={cardFrameClass}
+      className={uri ? cardFrameFilledClass : cardFrameClass}
       onPress={onPress}
+      disabled={scanning}
       accessibilityRole="button"
-      accessibilityLabel="Take an e-KTP photo"
+      accessibilityLabel={uri ? "Ganti foto e-KTP" : "Ambil foto e-KTP"}
     >
       {uri ? (
-        <StyledImage
-          source={{ uri }}
-          className={cardPreviewClass}
-          contentFit="cover"
-        />
-      ) : null}
-      <Corner className={cornerTLClass} />
-      <Corner className={cornerTRClass} rotation={CORNER_ROTATIONS.tr} />
-      <Corner className={cornerBRClass} rotation={CORNER_ROTATIONS.br} />
-      <Corner className={cornerBLClass} rotation={CORNER_ROTATIONS.bl} />
+        <>
+          <StyledImage
+            source={{ uri }}
+            className={cardPreviewClass}
+            contentFit="cover"
+          />
+          {scanning ? (
+            <Box className="absolute inset-0 bg-primary/10" />
+          ) : (
+            <HStack className="absolute top-2.5 right-2.5 items-center gap-1.5 rounded-full bg-background/90 px-3 py-1.5">
+              <Ionicons name="camera-reverse-outline" size={14} color={colors.primary} />
+              <Text size="xs" className="font-semibold text-primary">
+                Ganti foto
+              </Text>
+            </HStack>
+          )}
+        </>
+      ) : (
+        <>
+          <VStack className="absolute inset-0 items-center justify-center gap-2">
+            <Box className="h-12 w-12 items-center justify-center rounded-full bg-background">
+              <Ionicons name="camera" size={22} color={colors.primary} />
+            </Box>
+            <Text size="sm" className="font-medium text-primary">
+              Ketuk untuk memotret e-KTP
+            </Text>
+          </VStack>
+          <Corner className={cornerTLClass} />
+          <Corner className={cornerTRClass} rotation={CORNER_ROTATIONS.tr} />
+          <Corner className={cornerBRClass} rotation={CORNER_ROTATIONS.br} />
+          <Corner className={cornerBLClass} rotation={CORNER_ROTATIONS.bl} />
+        </>
+      )}
     </Pressable>
   );
 }

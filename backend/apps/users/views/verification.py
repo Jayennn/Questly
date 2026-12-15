@@ -66,3 +66,20 @@ def my_verification(request: Request) -> Response:
         data=services.payload(submission),
         status_code=status.HTTP_201_CREATED,
     )
+
+
+@api_view(["POST"])
+@parser_classes([MultiPartParser, FormParser])
+@permission_classes([IsAuthenticated])
+def extract_ktp(request: Request) -> Response:
+    """Extract e-KTP fields locally via RapidOCR to auto-fill the mobile KYC form."""
+    uploaded = cast(dict[str, Any], request.data).get("file")
+    try:
+        extracted = services.extract_ktp_preview(uploaded)
+    except ServiceError as exc:
+        return serviceErrorResponse(exc)
+
+    return successResponse(
+        message="KTP extracted successfully",
+        data=extracted,
+    )

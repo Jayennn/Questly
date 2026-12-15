@@ -396,14 +396,19 @@ DEFAULT_AUTO_FIELD = "django.db.models.BigAutoField"
 # the environment variables below are read here and handed to the default
 # mailer's `OPTIONS` rather than assigned as module settings.
 #
-# Transactional mail (OTP verification, password reset) goes through Resend's
-# HTTPS API (`https://api.resend.com/emails`) when `RESEND_API_KEY` is set —
-# HTTPS works on every Railway tier, whereas outbound SMTP ports (25/465/587)
-# are blocked on non-Pro plans. When `RESEND_API_KEY` is unset, the console
-# backend is used instead: messages print to stdout, which is right locally and
-# wrong in a deployment (`check --deploy` reports it as `mail.E001`).
+# Transactional mail (OTP verification, password reset) goes through an HTTPS
+# API — Brevo (`BREVO_API_KEY`) or Resend (`RESEND_API_KEY`) — because HTTPS
+# works on every Railway tier, whereas outbound SMTP ports (25/465/587) are
+# blocked on non-Pro plans. When neither key is set, the console backend is
+# used instead: messages print to stdout, which is right locally and wrong in
+# a deployment (`check --deploy` reports it as `mail.E001`).
+_BREVO_EMAIL_BACKEND = "config.mail.BrevoEmailBackend"
 _RESEND_EMAIL_BACKEND = "config.mail.ResendEmailBackend"
 _CONSOLE_EMAIL_BACKEND = "django.core.mail.backends.console.EmailBackend"
+_BREVO_API_KEY = os.environ.get("BREVO_API_KEY", "").strip()
+_BREVO_API_URL = os.environ.get(
+    "BREVO_API_URL", "https://api.brevo.com/v3/smtp/email"
+).strip()
 _RESEND_API_KEY = os.environ.get("RESEND_API_KEY", "").strip()
 _RESEND_API_URL = os.environ.get(
     "RESEND_API_URL", "https://api.resend.com/emails"
@@ -416,13 +421,26 @@ except ValueError as exc:
 
 
 def _email_mailer() -> dict[str, object]:
-    """The default mailer: Resend HTTPS when configured, console otherwise.
+    """The default mailer: Brevo HTTPS, Resend HTTPS, or console.
 
     Django 6 hands `OPTIONS` straight to the backend constructor, and the
     console backend rejects unknown options — so a local run with the console
-    backend must not carry transport keys. `RESEND_API_KEY` is the switch:
-    without it the app falls back to the console backend.
+    backend must not carry transport keys. `BREVO_API_KEY` takes precedence
+    when set, then `RESEND_API_KEY`, then the console backend.
     """
+    if _BREVO_API_KEY:
+        if not _BREVO_API_URL:
+            raise ImproperlyConfigured(
+                "BREVO_API_KEY is set but BREVO_API_URL is empty."
+            )
+        return {
+            "BACKEND": _BREVO_EMAIL_BACKEND,
+            "OPTIONS": {
+                "api_key": _BREVO_API_KEY,
+                "api_url": _BREVO_API_URL,
+                "timeout": _EMAIL_TIMEOUT,
+            },
+        }
     if not _RESEND_API_KEY:
         return {"BACKEND": _CONSOLE_EMAIL_BACKEND}
     if not _RESEND_API_URL:
@@ -439,9 +457,9 @@ def _email_mailer() -> dict[str, object]:
 
 MAILERS = {"default": _email_mailer()}
 
-# Resend allows sending from `onboarding@resend.dev` to the account owner's
-# email before a custom domain is verified; set `DEFAULT_FROM_EMAIL` to an
-# address on a verified domain to deliver to arbitrary recipients.
+# For Brevo, set `DEFAULT_FROM_EMAIL` to your verified Sender address (e.g.
+# `Questly <you@gmail.com>`). For Resend without a verified domain, this
+# defaults to `Questly <onboarding@resend.dev>`.
 DEFAULT_FROM_EMAIL = os.environ.get("DEFAULT_FROM_EMAIL", "").strip() or (
     "Questly <onboarding@resend.dev>" if _RESEND_API_KEY else "webmaster@localhost"
 )

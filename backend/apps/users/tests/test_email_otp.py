@@ -25,7 +25,12 @@ from apps.users.services.email_otp import (
     issue_otp,
 )
 from config.errors import ErrorCode
-from config.mail import ResendDeliveryError, ResendEmailBackend
+from config.mail import (
+    BrevoDeliveryError,
+    BrevoEmailBackend,
+    ResendDeliveryError,
+    ResendEmailBackend,
+)
 
 from .helpers import PASSWORD, ApiTestMixin
 
@@ -314,3 +319,84 @@ class ResendEmailBackendTests(SimpleTestCase):
 
         self.assertIn("HTTP 403", str(ctx.exception))
         self.assertIn("only send testing emails", str(ctx.exception))
+
+
+class BrevoEmailBackendTests(SimpleTestCase):
+    def test_requires_non_empty_api_key(self) -> None:
+        with self.assertRaises(ImproperlyConfigured):
+            BrevoEmailBackend(api_key="   ")
+
+    def test_sends_multipart_message_to_brevo_https_api(self) -> None:
+        captured: dict[str, object] = {}
+
+        class _FakeResponse:
+            status = 201
+
+            def __enter__(self) -> "_FakeResponse":
+                return self
+
+            def __exit__(self, *args: object) -> None:
+                return None
+
+            def read(self) -> bytes:
+                return b'{"messageId": "<msg@brevo>"}'
+
+        def fake_urlopen(request: object, timeout: float = 10) -> _FakeResponse:
+            captured["request"] = request
+            captured["timeout"] = timeout
+            return _FakeResponse()
+
+        backend = BrevoEmailBackend(api_key="xkeysib-test-key", timeout=8)
+        msg = EmailMultiAlternatives(
+            subject="Your Questly verification code",
+            body="Your Questly verification code is 654321.",
+            from_email="Questly <gianalharitz232@gmail.com>",
+            to=["anyone@example.com"],
+        )
+        msg.attach_alternative("<p>Code: <strong>654321</strong></p>", "text/html")
+
+        with mock.patch("config.mail.urllib.request.urlopen", side_effect=fake_urlopen):
+            sent = backend.send_messages([msg])
+
+        self.assertEqual(sent, 1)
+        self.assertEqual(captured["timeout"], 8)
+        req = captured["request"]
+        assert isinstance(req, urllib.request.Request)
+        self.assertEqual(req.full_url, "https://api.brevo.com/v3/smtp/email")
+        self.assertEqual(req.get_header("Api-key"), "xkeysib-test-key")
+        assert isinstance(req.data, bytes)
+        payload = json.loads(req.data.decode("utf-8"))
+        self.assertEqual(
+            payload,
+            {
+                "sender": {"name": "Questly", "email": "gianalharitz232@gmail.com"},
+                "to": [{"email": "anyone@example.com"}],
+                "subject": "Your Questly verification code",
+                "textContent": "Your Questly verification code is 654321.",
+                "htmlContent": "<p>Code: <strong>654321</strong></p>",
+            },
+        )
+
+    def test_http_error_raises_brevo_delivery_error(self) -> None:
+        http_error = urllib.error.HTTPError(
+            url="https://api.brevo.com/v3/smtp/email",
+            code=401,
+            msg="Unauthorized",
+            hdrs=Message(),
+            fp=io.BytesIO(b'{"message":"Key not found"}'),
+        )
+        backend = BrevoEmailBackend(api_key="xkeysib-bad")
+        msg = EmailMultiAlternatives(
+            subject="Code",
+            body="654321",
+            from_email="Questly <gianalharitz232@gmail.com>",
+            to=["anyone@example.com"],
+        )
+
+        with (
+            mock.patch("config.mail.urllib.request.urlopen", side_effect=http_error),
+            self.assertRaises(BrevoDeliveryError) as ctx,
+        ):
+            backend.send_messages([msg])
+
+        self.assertIn("HTTP 401", str(ctx.exception))

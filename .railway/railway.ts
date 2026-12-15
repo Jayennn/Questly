@@ -141,14 +141,19 @@ export default defineRailway(() => {
       // `RAILWAY_PUBLIC_DOMAIN`, and a custom domain goes in this variable.
       DJANGO_ALLOWED_HOSTS: "healthcheck.railway.app",
 
-      // Transactional email over Resend's HTTPS API (`https://api.resend.com/emails`).
-      // HTTPS works on every Railway tier (outbound SMTP ports 25/465/587 are
-      // blocked on non-Pro plans). Only the API sends mail; the scheduled
-      // commands keep the console backend because RESEND_API_KEY is unset there.
-      // Both variables are `preserve()`d so a later `apply` never prunes the
-      // values set in Railway Variables.
+      // Transactional email over HTTPS (Brevo `BREVO_API_KEY` takes precedence
+      // over Resend `RESEND_API_KEY`). HTTPS works on every Railway tier
+      // (outbound SMTP ports 25/465/587 are blocked on non-Pro plans). Only the
+      // API sends mail; the scheduled commands keep the console backend.
+      BREVO_API_KEY: preserve(),
       RESEND_API_KEY: preserve(),
       DEFAULT_FROM_EMAIL: preserve(),
+
+      // Cross-origin Web Admin (Vercel) origins. Preserved so dashboard values
+      // survive `railway config apply`.
+      CORS_ALLOWED_ORIGINS: preserve(),
+      CORS_ALLOWED_ORIGIN_REGEXES: preserve(),
+      CSRF_TRUSTED_ORIGINS: preserve(),
     },
   });
 

@@ -25,11 +25,25 @@
   color: #ffffff;
   font: 700 11px/1 system-ui, sans-serif;
   white-space: nowrap;
-  /* The anchor is the pin's own centre, so it sits on the coordinate. */
-  transform: translate(-50%, -50%);
+  /* Float the badge cleanly above the pin point so it never overlaps the blue dot. */
+  position: relative;
+  transform: translate(-50%, calc(-100% - 14px));
   transition:
     transform 120ms ease-out,
     background-color 120ms ease-out;
+}
+
+.questly-pin::after {
+  content: "";
+  position: absolute;
+  left: 50%;
+  bottom: -6px;
+  width: 8px;
+  height: 8px;
+  background: inherit;
+  border-right: 2px solid #ffffff;
+  border-bottom: 2px solid #ffffff;
+  transform: translateX(-50%) rotate(45deg);
 }
 
 .questly-pin--approximate {
@@ -41,7 +55,7 @@
 
 .questly-pin--selected {
   background: #045ede;
-  transform: translate(-50%, -50%) scale(1.12);
+  transform: translate(-50%, calc(-100% - 14px)) scale(1.08);
 }
 
 .questly-pin--approximate.questly-pin--selected {

@@ -108,6 +108,10 @@ export interface VerificationDetail {
   status: string;
   rejection_reason: string;
   name_matches_document: boolean | null;
+  ocr_nik: string;
+  ocr_full_name: string;
+  ocr_confidence: number | null;
+  ocr_flags: string[];
   retention_until: string | null;
   submitted_at: string;
   reviewed_at: string | null;

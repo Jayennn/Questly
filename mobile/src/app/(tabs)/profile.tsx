@@ -91,7 +91,7 @@ export default function ProfileScreen() {
           variant="error"
           inline
           title="Your profile could not be loaded"
-          body="Your profile could not be loaded."
+          body="Profil kamu tidak dapat dimuat."
           retryLabel="Try again"
           onRetry={refresh}
         />
@@ -197,19 +197,6 @@ export default function ProfileScreen() {
                     accessibilityLabel={`Trust score ${user.trust_score}`}
                   />
                 </HStack>
-                <HStack className="items-center gap-1.5 rounded-full border border-background/35 bg-background/20 px-3 py-1.5">
-                  <Ionicons name="flash-outline" size={14} color={colors.background} />
-                  <RollingNumber
-                    value={standing.data?.xp}
-                    format={(xp) => `${xp.toLocaleString("id-ID")} XP`}
-                    placeholder="— XP"
-                    size="xs"
-                    className="text-primary-foreground"
-                    accessibilityLabel={
-                      standing.data ? `${standing.data.xp} XP` : "XP unavailable"
-                    }
-                  />
-                </HStack>
                 {/*
                   The average of the ratings received (E-38), from the same
                   recomputation that produces the Trust Score. Hidden at `0.00`:
@@ -228,53 +215,7 @@ export default function ProfileScreen() {
               </StyledLinearGradient>
             </Stagger>
 
-            {/*
-              Hidden while the read is in flight or has failed. Rendering the
-              section empty in either case would state "no achievements" on the
-              strength of a response the screen never got — and an empty state
-              that is really a failed request is the one thing a user cannot tell
-              apart from a genuine one.
-            */}
-            {standing.isPending || standing.error ? null : (
-              <Stagger index={1}>
-                <SurfaceCard>
-                <SectionHeader title="Achievements" />
-
-                {standing.data && standing.data.badges.length > 0 ? (
-                  <HStack space="sm" className="flex-wrap">
-                    {standing.data.badges.map((badge) => (
-                      <HStack
-                        key={badge}
-                        space="sm"
-                        className="items-center rounded-full bg-accent px-3 py-2"
-                      >
-                        <Ionicons
-                          name="checkmark-circle-outline"
-                          size={14}
-                          color={colors.primary}
-                        />
-                        <Text size="2xs" bold className="text-accent-foreground">
-                          {badge}
-                        </Text>
-                      </HStack>
-                    ))}
-                  </HStack>
-                ) : (
-                  /*
-                    No badge catalogue exists yet — the API answers `badges: []`
-                    rather than inventing awards, so the section states what is
-                    actually true instead of drawing locked pills for criteria
-                    nobody has defined.
-                  */
-                  <Text size="sm" className="leading-relaxed text-tertiary-foreground">
-                    No achievements yet. Complete your first quest to earn one.
-                  </Text>
-                )}
-                </SurfaceCard>
-              </Stagger>
-            )}
-
-            <Stagger index={2}>
+            <Stagger index={1}>
               <VStack className="gap-3">
               <SectionHeader title="Account navigation" />
 
@@ -286,28 +227,36 @@ export default function ProfileScreen() {
                 <NavRow
                   icon="person-outline"
                   title="My Profile"
-                  subtitle="Edit account information"
+                  subtitle="Ubah informasi akun"
                   onPress={() => router.push("/my-profile")}
                 />
                 <Box className="h-px bg-border" />
                 <NavRow
                   icon="id-card-outline"
                   title="Identity Verification"
-                  subtitle={VERIFICATION_LABELS[user.verification_status]}
+                  subtitle="Status verifikasi e-KTP"
+                  badge={VERIFICATION_LABELS[user.verification_status]}
+                  badgeTone={
+                    user.verification_status === "verified"
+                      ? "success"
+                      : user.verification_status === "pending_review"
+                        ? "warning"
+                        : "muted"
+                  }
                   onPress={() => router.push("/verification")}
                 />
                 <Box className="h-px bg-border" />
                 <NavRow
                   icon="receipt-outline"
                   title="Transaction History"
-                  subtitle="Your transaction details"
+                  subtitle="Rincian transaksi kamu"
                   onPress={() => router.push("/statement")}
                 />
                 <Box className="h-px bg-border" />
                 <NavRow
                   icon="business-outline"
                   title="Withdrawal Bank Account"
-                  subtitle="Your withdrawal bank account details"
+                  subtitle="Daftar rekening penarikan dana"
                   onPress={() => router.push("/bank-accounts")}
                 />
                 </SurfaceCard>
@@ -338,21 +287,52 @@ export default function ProfileScreen() {
 
             {user.verification_status !== "verified" ? (
               <Stagger index={4}>
-                <Text size="sm" className="leading-relaxed text-tertiary-foreground">
-                  Publishing and applying require a verified account. Verification
-                  is performed by an administrator.
-                </Text>
+                <Pressable
+                  onPress={() => router.push("/verification")}
+                  accessibilityRole="button"
+                  accessibilityLabel="Go to identity verification"
+                  className="active:opacity-80"
+                >
+                  <SurfaceCard
+                    variant="accent"
+                    className="flex-row items-center gap-3"
+                  >
+                    <Box className="h-10 w-10 items-center justify-center rounded-full bg-background">
+                      <Ionicons
+                        name="shield-checkmark-outline"
+                        size={20}
+                        color={colors.primary}
+                      />
+                    </Box>
+                    <VStack className="flex-1 gap-0.5">
+                      <Text size="sm" bold className="text-foreground">
+                        Verify your identity
+                      </Text>
+                      <Text
+                        size="xs"
+                        className="leading-relaxed text-accent-foreground"
+                      >
+                        Membuat atau melamar quest memerlukan e-KTP terverifikasi.
+                      </Text>
+                    </VStack>
+                    <Ionicons
+                      name="chevron-forward"
+                      size={18}
+                      color={colors.primary}
+                    />
+                  </SurfaceCard>
+                </Pressable>
               </Stagger>
             ) : null}
 
             <Pressable
-              className="flex-row items-center justify-center gap-2 rounded-full border border-border bg-card py-3.5"
+              className="flex-row items-center justify-center gap-2 rounded-2xl border border-destructive/25 bg-destructive/5 py-4 active:opacity-75"
               onPress={() => void signOut()}
               accessibilityRole="button"
               accessibilityLabel="Sign out"
             >
-              <Ionicons name="log-out-outline" size={18} color={colors.error} />
-              <Text size="sm" bold className="text-destructive">
+              <Ionicons name="log-out-outline" size={19} color={colors.error} />
+              <Text size="md" bold className="text-destructive">
                 Sign out
               </Text>
             </Pressable>
@@ -366,40 +346,64 @@ function NavRow({
   icon,
   title,
   subtitle,
+  badge,
+  badgeTone = "muted",
   onPress,
 }: {
   icon: keyof typeof Ionicons.glyphMap;
   title: string;
   subtitle: string;
+  badge?: string;
+  badgeTone?: "success" | "warning" | "muted";
   /** Omitted when the row is informational: no handler, no chevron. */
   onPress?: () => void;
 }) {
+  const badgeBoxClass =
+    badgeTone === "success"
+      ? "rounded-full bg-success/15 px-2.5 py-1"
+      : badgeTone === "warning"
+        ? "rounded-full bg-warning/15 px-2.5 py-1"
+        : "rounded-full bg-secondary px-2.5 py-1";
+  const badgeTextClass =
+    badgeTone === "success"
+      ? "text-success"
+      : badgeTone === "warning"
+        ? "text-warning"
+        : "text-muted-foreground";
+
   const body = (
     <>
-      <Box className="h-10 w-10 items-center justify-center rounded-full bg-accent">
-        <Ionicons name={icon} size={20} color={colors.primary} />
+      <Box className="h-11 w-11 items-center justify-center rounded-2xl bg-accent">
+        <Ionicons name={icon} size={21} color={colors.primary} />
       </Box>
-      <VStack space="xs" className="flex-1 px-1">
-        <Text size="sm" bold className="tracking-tight text-foreground">
+      <VStack className="flex-1 gap-0.5 px-1">
+        <Text size="md" bold className="tracking-tight text-foreground">
           {title}
         </Text>
-        <Text size="2xs" className="text-tertiary-foreground" numberOfLines={1}>
+        <Text size="xs" className="text-muted-foreground" numberOfLines={1}>
           {subtitle}
         </Text>
       </VStack>
+      {badge ? (
+        <Box className={badgeBoxClass}>
+          <Text size="2xs" bold className={badgeTextClass}>
+            {badge}
+          </Text>
+        </Box>
+      ) : null}
       {onPress ? (
-        <Ionicons name="chevron-forward" size={16} color={colors.textTertiary} />
+        <Ionicons name="chevron-forward" size={18} color={colors.textTertiary} />
       ) : null}
     </>
   );
 
   if (!onPress) {
-    return <HStack className="items-center gap-3 py-3.5">{body}</HStack>;
+    return <HStack className="items-center gap-3 py-4">{body}</HStack>;
   }
 
   return (
     <Pressable
-      className="flex-row items-center gap-3 py-3.5"
+      className="flex-row items-center gap-3 py-4 active:opacity-70"
       onPress={onPress}
       accessibilityRole="button"
       accessibilityLabel={title}
@@ -411,7 +415,7 @@ function NavRow({
 
 function Fact({ label, value }: { label: string; value: string }) {
   return (
-    <HStack className="justify-between gap-4">
+    <HStack className="items-center justify-between gap-4 py-1">
       <Text size="sm" className="text-muted-foreground">
         {label}
       </Text>

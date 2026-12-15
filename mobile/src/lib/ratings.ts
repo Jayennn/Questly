@@ -19,29 +19,31 @@ export const RATING_SCORES = [1, 2, 3, 4, 5] as const;
 export const MAX_REVIEW_LENGTH = 500;
 
 /**
+ * Whether this viewer is one of the two participants who may read ratings on
+ * a paid quest (Quest Giver or the accepted Adventurer).
+ */
+export function isRatingParticipant(
+  quest: Pick<Quest, "my_role" | "my_application">,
+): boolean {
+  return (
+    quest.my_role === "quest_giver" ||
+    quest.my_role === "accepted_adventurer" ||
+    quest.my_application?.status === "accepted"
+  );
+}
+
+/**
  * Whose work this viewer is rating, and what to call them.
  *
- * `null` for a non-participant: there is nobody for them to rate, and a label
- * with no reviewee behind it would be a form that cannot be submitted.
- *
- * The Adventurer is identified by their **application**, not by `my_role`. The
- * server reports `accepted_adventurer` only while the work is live (`accepted`
- * or `in_progress`), and a quest becomes rateable exactly when it stops being
- * live — so on a `paid` quest the Adventurer's `my_role` is `applicant`, and
- * reading only the role would show them no form at all. Their accepted
- * application is what survives the payout.
+ * One-way performance rating: only the Quest Giver rates the Adventurer's work.
+ * Adventurers use the quest report form (E-41) if something is wrong with a
+ * quest, and still see the rating they received from the Quest Giver.
  */
 export function ratingTarget(
   quest: Pick<Quest, "my_role" | "my_application">,
 ): { label: string; subject: string } | null {
   if (quest.my_role === "quest_giver") {
     return { label: "Rate your Adventurer", subject: "Adventurer" };
-  }
-  if (
-    quest.my_role === "accepted_adventurer" ||
-    quest.my_application?.status === "accepted"
-  ) {
-    return { label: "Rate your Quest Giver", subject: "Quest Giver" };
   }
   return null;
 }

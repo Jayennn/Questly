@@ -1,17 +1,14 @@
 import { DecidedView } from "@/components/verification/decided-view";
 import { DetailsStep } from "@/components/verification/details-step";
-import { CardFrame, IntroView } from "@/components/verification/intro-view";
+import { IntroView } from "@/components/verification/intro-view";
+import { PhotoStep } from "@/components/verification/photo-step";
 import { SettledView } from "@/components/verification/settled-view";
 import {
-  hintBodyClass,
-  hintClass,
-  hintTitleClass,
   progressClass,
   segmentActiveClass,
   segmentClass,
   stepLabelClass,
   titlesClass,
-  cameraClass,
 } from "@/components/verification/styles";
 import { AppHeader, Screen, StatusBlock } from "@/components/layout";
 import { WizardFooter } from "@/components/verification/wizard-footer";
@@ -20,7 +17,17 @@ import { HStack } from "@/components/ui/hstack";
 import { Text } from "@/components/ui/text";
 import { VStack } from "@/components/ui/vstack";
 import { describeError } from "@/lib/api";
-import { useSubmitVerification, useVerification } from "@/lib/queries";
+import {
+  useExtractKtp,
+  useSubmitVerification,
+  useVerification,
+} from "@/lib/queries";
+import {
+  canLeavePhotoStep,
+  ktpScanState,
+  ktpStepAction,
+  ocrFormValues,
+} from "@/lib/ktpScan";
 import {
   MAX_LEGAL_NAME,
   MIN_LEGAL_NAME,
@@ -62,6 +69,7 @@ export default function VerificationScreen() {
     isRefetching,
   } = useVerification();
   const submit = useSubmitVerification();
+  const extractKtp = useExtractKtp();
   const insets = useSafeAreaInsets();
 
   const [started, setStarted] = useState(false);
@@ -72,6 +80,14 @@ export default function VerificationScreen() {
   const [legalName, setLegalName] = useState("");
   const [idNumber, setIdNumber] = useState("");
   const [birthDate, setBirthDate] = useState("");
+
+  const scan = ktpScanState({
+    hasDocument: document !== undefined,
+    isPending: extractKtp.isPending,
+    isError: extractKtp.isError,
+    data: extractKtp.data,
+  });
+  const ocrValues = ocrFormValues(extractKtp.data);
 
   const trimmedName = legalName.trim();
   const isoBirthDate = toIsoDate(birthDate);
@@ -145,13 +161,28 @@ export default function VerificationScreen() {
       return;
     }
     const asset = result.assets[0];
-    setDocument({
+    const picked = {
       uri: asset.uri,
       name: asset.fileName ?? `ktp.${asset.mimeType?.split("/")[1] ?? "jpg"}`,
       type: asset.mimeType ?? "image/jpeg",
       file: asset.file,
-    });
+    };
+    setDocument(picked);
     setCameraError(null);
+    // A new photo is judged on step one, where its scan result is drawn — also
+    // when the retake was started from the confirmation step.
+    setStep(1);
+
+    // Run local RapidOCR on the backend to pre-fill NIK, name and birth date.
+    // Only fields the read produced are overwritten; all stay editable.
+    extractKtp.mutate(picked, {
+      onSuccess: (extracted) => {
+        const values = ocrFormValues(extracted);
+        if (values.idNumber) setIdNumber(values.idNumber);
+        if (values.legalName) setLegalName(values.legalName);
+        if (values.birthDate) setBirthDate(values.birthDate);
+      },
+    });
   };
 
   const options: ImagePicker.ImagePickerOptions = {
@@ -226,6 +257,7 @@ export default function VerificationScreen() {
     setBirthDate("");
     setCameraError(null);
     submit.reset();
+    extractKtp.reset();
   };
 
   const goBack = () => {
@@ -258,8 +290,8 @@ export default function VerificationScreen() {
         <AppHeader
           align="left"
           onBack={goBack}
-          backLabel={step === 2 ? "Back to the photo step" : "Go back"}
-          title={showWizard && !started ? "Identity Verification" : undefined}
+          backLabel={step === 2 ? "Kembali ke langkah foto" : "Kembali"}
+          title={showWizard && !started ? "Verifikasi Identitas" : undefined}
           /*
             The header carries a step counter only while the wizard is running. A
             decision notice and a settled submission draw their own heading, so
@@ -269,7 +301,7 @@ export default function VerificationScreen() {
             showWizard && started ? (
               <VStack className={titlesClass}>
                 <Text size="xs" className={stepLabelClass}>
-                  Step {step} of 2
+                  Langkah {step} dari 2
                 </Text>
                 {/*
                   One segment per step, filled up to the current one. The design
@@ -295,7 +327,7 @@ export default function VerificationScreen() {
       }
     >
         {isPending ? (
-          <StatusBlock variant="loading" label="Loading your verification…" />
+          <StatusBlock variant="loading" label="Memuat status verifikasi…" />
         ) : null}
 
         {/*
@@ -310,9 +342,9 @@ export default function VerificationScreen() {
           <StatusBlock
             variant="error"
             error={error}
-            title="We could not load your verification status"
+            title="Gagal memuat status verifikasi"
             onRetry={() => void refetch()}
-            retryLabel={isRefetching ? "Loading…" : "Coba lagi"}
+            retryLabel={isRefetching ? "Memuat…" : "Coba lagi"}
           />
         ) : null}
 
@@ -329,22 +361,11 @@ export default function VerificationScreen() {
         ) : null}
 
         {showWizard && !isPending && !error && started && step === 1 ? (
-          <VStack className={cameraClass}>
-            <CardFrame
-              uri={document?.uri}
-              onPress={() => void captureDocument()}
-            />
-
-            <VStack className={hintClass}>
-              <Text size="sm" className={hintTitleClass}>
-                Place your e-KTP inside the frame
-              </Text>
-              <Text size="sm" className={hintBodyClass}>
-                Use the physical card. Make sure all four corners and the NIK are
-                readable.
-              </Text>
-            </VStack>
-          </VStack>
+          <PhotoStep
+            uri={document?.uri}
+            scan={scan}
+            onCapture={() => void captureDocument()}
+          />
         ) : null}
 
         {showWizard && !isPending && !error && started && step === 2 ? (
@@ -359,6 +380,7 @@ export default function VerificationScreen() {
             onLegalNameChange={setLegalName}
             onIdNumberChange={setIdNumber}
             onBirthDateChange={setBirthDate}
+            ocrValues={ocrValues}
           />
         ) : null}
 
@@ -366,7 +388,7 @@ export default function VerificationScreen() {
           <WizardFooter
             started={started}
             step={step}
-            hasDocument={document !== undefined}
+            photoAction={ktpStepAction(scan)}
             canSubmit={canSubmit}
             submitting={submit.isPending}
             cameraError={cameraError}
@@ -375,7 +397,9 @@ export default function VerificationScreen() {
             onStart={() => setStarted(true)}
             onCapture={() => void captureDocument()}
             onPickFromLibrary={() => void pickFromLibrary()}
-            onContinue={() => setStep(2)}
+            onContinue={() => {
+              if (canLeavePhotoStep(scan)) setStep(2);
+            }}
             onSubmit={handleSubmit}
           />
         ) : null}

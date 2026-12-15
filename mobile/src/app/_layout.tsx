@@ -1,13 +1,19 @@
-import { QueryClient, QueryClientProvider } from "@tanstack/react-query";
+import {
+  focusManager,
+  QueryClient,
+  QueryClientProvider,
+} from "@tanstack/react-query";
 import { useFonts } from "expo-font";
-import { Stack, useRouter, useSegments } from "expo-router";
+import { Stack, usePathname, useRouter, useSegments } from "expo-router";
 import * as SplashScreen from "expo-splash-screen";
-import { useEffect } from "react";
+import { useEffect, useRef } from "react";
+import { AppState, Platform, type AppStateStatus } from "react-native";
 
 import { AnimatedSplashOverlay } from "@/components/animated-icon";
 import { HeroTransitionProvider } from "@/components/motion/hero-transition";
 import { GluestackUIProvider } from "@/components/ui/gluestack-ui-provider";
 import { ApiError } from "@/lib/api";
+import { resetToRoot } from "@/lib/navigation";
 import { SessionProvider, useSession } from "@/lib/session-provider";
 
 import "@/global.css";
@@ -127,6 +133,7 @@ export default function RootLayout() {
               edited and closed, which is a task, not a place to live.
             */}
             <Stack.Screen name="my-profile" />
+            <Stack.Screen name="users/[id]" />
             {/*
               The inbox. A pushed screen rather than a tab: the bell in each
               header is the entry point, and a notification is read once and
@@ -140,6 +147,10 @@ export default function RootLayout() {
             */}
             <Stack.Screen name="publish" />
             <Stack.Screen name="quest/[id]/route" />
+            <Stack.Screen
+              name="quest/[id]/evidence"
+              options={{ animation: "fade" }}
+            />
             {/*
               The quest sheet is a transparent modal: the screen that opened it
               stays visible behind the scrim, which is what makes it read as a
@@ -147,7 +158,7 @@ export default function RootLayout() {
             */}
             <Stack.Screen
               name="quest/[id]"
-              options={{ presentation: "transparentModal", animation: "fade" }}
+              options={{ presentation: "transparentModal", animation: "none" }}
             />
             </Stack>
           </HeroTransitionProvider>
@@ -167,7 +178,37 @@ export default function RootLayout() {
 function AuthGate() {
   const { status } = useSession();
   const segments = useSegments();
+  const pathname = usePathname();
   const router = useRouter();
+  const lastPathname = useRef(pathname);
+
+  // Wire React Native's AppState into TanStack Query's focusManager so
+  // returning from another app refetches active queries on iOS/Android.
+  useEffect(() => {
+    if (Platform.OS === "web") {
+      return;
+    }
+    const subscription = AppState.addEventListener(
+      "change",
+      (next: AppStateStatus) => {
+        focusManager.setFocused(next === "active");
+      },
+    );
+    return () => subscription.remove();
+  }, []);
+
+  // On native, Stack screens stay mounted underneath, so pressing Back reveals
+  // the previous screen without remounting it. Refetch active queries on every
+  // route transition while signed in so Back never shows stale state.
+  useEffect(() => {
+    if (lastPathname.current === pathname) {
+      return;
+    }
+    lastPathname.current = pathname;
+    if (status === "signedIn") {
+      void queryClient.refetchQueries({ type: "active" });
+    }
+  }, [pathname, status]);
 
   useEffect(() => {
     if (status === "loading") {
@@ -178,9 +219,9 @@ function AuthGate() {
     const isPublic = PUBLIC_ROUTES[current] === true;
 
     if (status === "signedOut" && !isPublic) {
-      router.replace("/welcome");
+      resetToRoot(router, "/welcome");
     } else if (status === "signedIn" && isPublic) {
-      router.replace("/(tabs)");
+      resetToRoot(router, "/(tabs)");
     }
   }, [status, segments, router]);
 

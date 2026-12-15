@@ -31,6 +31,20 @@ export const CATEGORY_LABELS: Record<QuestCategory, string> = {
   light_technical_assistance: "Light technical help",
 };
 
+/**
+ * Concise 1–2 word localized labels for horizontal filter pills so 3.5–4 pills
+ * fit comfortably on standard portrait phones with a clear scroll peek.
+ */
+export const CATEGORY_SHORT_LABELS: Record<QuestCategory, string> = {
+  deliver_or_collect: "Antar",
+  buy_on_behalf: "Titip Beli",
+  light_physical_assistance: "Bantu Fisik",
+  queue_or_wait: "Antri",
+  tutoring: "Les",
+  cleaning: "Bersih-bersih",
+  light_technical_assistance: "Teknis",
+};
+
 export const STATUS_LABELS: Record<QuestStatus, string> = {
   open: "Open",
   applied: "Applied",

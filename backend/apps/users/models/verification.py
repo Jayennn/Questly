@@ -105,6 +105,14 @@ class VerificationSubmission(models.Model):
     # `False` and must not be read as either. The withdrawal's name-match rule
     # rests on this being `True`.
     name_matches_document = models.BooleanField(null=True, blank=True)
+
+    # Local RapidOCR extraction metadata recorded at submission time to assist
+    # Admin reviewers. Empty/null on legacy rows or when OCR could not read.
+    ocr_nik = models.CharField(max_length=32, blank=True, default="")
+    ocr_full_name = models.CharField(max_length=150, blank=True, default="")
+    ocr_confidence = models.FloatField(null=True, blank=True)
+    ocr_flags = models.JSONField(default=list, blank=True)
+
     status = models.CharField(
         max_length=16,
         choices=VerificationDecision.choices,

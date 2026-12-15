@@ -1,27 +1,18 @@
 import { AmountPanel, FEE, MAX_AMOUNT, MIN_AMOUNT } from "@/components/withdraw/amount-panel";
-import {
-  addToggleClass,
-  balanceLineClass,
-  destinationNumberClass,
-  fieldGroupClass,
-  fieldHintClass,
-  labelClass,
-} from "@/components/withdraw/styles";
+import { balanceLineClass } from "@/components/withdraw/styles";
 import { WithdrawalStatusView } from "@/components/withdraw/withdrawal-status";
 import { SubmitError } from "@/components/feedback";
 import {
   AppHeader,
   Screen,
   StatusBlock,
-  SurfaceCard,
 } from "@/components/layout";
 import { Button } from "@/components/ui/button";
-import { Pressable } from "@/components/ui/pressable";
 import { Text } from "@/components/ui/text";
-import { VStack } from "@/components/ui/vstack";
 import { colors } from "@/constants/theme";
 import { describeError } from "@/lib/api";
 import { VERIFICATION_LABELS, formatRupiah } from "@/lib/format";
+import { goBackOrReplace, returnToHomeTab } from "@/lib/navigation";
 import {
   useBankAccounts,
   useCreateWithdrawal,
@@ -84,7 +75,7 @@ export default function WithdrawScreen() {
     (accounts?.results.length === 1 ? accounts.results[0] : undefined);
 
   const canSubmit =
-    isInRange && isCovered && selected !== undefined && !createWithdrawal.isPending;
+    isInRange && isCovered && accounts !== undefined && !createWithdrawal.isPending;
 
   // Poll only while a row is in flight and still unresolved.
   const { data: polled } = useWithdrawalStatus(
@@ -134,7 +125,7 @@ export default function WithdrawScreen() {
           title="Verification required"
           body={`Hanya akun terverifikasi yang bisa menarik dana, dan nama pemilik rekening harus sama dengan identitas yang sudah disetujui. Status kamu: ${VERIFICATION_LABELS[me.verification_status]}.`}
           actionLabel="Kembali"
-          onAction={() => router.back()}
+          onAction={() => goBackOrReplace(router, "/(tabs)")}
         />
       </Screen>
     );
@@ -163,7 +154,7 @@ export default function WithdrawScreen() {
             )
           }
           onReset={reset}
-          onHome={() => router.replace("/(tabs)")}
+          onHome={() => returnToHomeTab(router)}
         />
       </Screen>
     );
@@ -177,7 +168,7 @@ export default function WithdrawScreen() {
         <AppHeader
           align="left"
           title="Tarik Dana"
-          onBack={() => router.back()}
+          onBack={() => goBackOrReplace(router, "/(tabs)")}
         />
       }
     >
@@ -192,61 +183,6 @@ export default function WithdrawScreen() {
         onChange={setAmount}
       />
 
-      <VStack className={fieldGroupClass}>
-        <Text size="xs" className={labelClass}>
-          Rekening tujuan
-        </Text>
-        {accounts === undefined ? (
-          <ActivityIndicator color={colors.primary} />
-        ) : selected ? (
-          <SurfaceCard className="flex-row items-center justify-between gap-3">
-            <Text
-              size="sm"
-              bold
-              className={destinationNumberClass}
-              numberOfLines={1}
-            >
-              {selected.account_number_full}
-            </Text>
-            <Pressable
-              onPress={() => router.push("/bank-accounts")}
-              accessibilityRole="button"
-              accessibilityLabel="Manage bank accounts"
-              className="rounded-full bg-accent px-3.5 py-2"
-            >
-              <Text size="sm" className={addToggleClass}>
-                Kelola rekening
-              </Text>
-            </Pressable>
-          </SurfaceCard>
-        ) : (
-          <>
-            <Text size="xs" className={fieldHintClass}>
-              {accounts.results.length === 0
-                ? "Belum ada rekening tersimpan. Tambahkan satu — nama pemiliknya harus sama dengan identitas yang sudah diverifikasi."
-                : "Belum ada rekening default. Pilih salah satu di halaman rekening."}
-            </Text>
-            <Pressable
-              onPress={() =>
-                router.push(
-                  accounts.results.length === 0
-                    ? "/bank-accounts/intro"
-                    : "/bank-accounts",
-                )
-              }
-              accessibilityRole="button"
-              className="self-start rounded-full bg-accent px-3.5 py-2"
-            >
-              <Text size="sm" className={addToggleClass}>
-                {accounts.results.length === 0
-                  ? "+ Tambah rekening"
-                  : "Kelola rekening"}
-              </Text>
-            </Pressable>
-          </>
-        )}
-      </VStack>
-
       {createWithdrawal.isError ? (
         <SubmitError message={describeError(createWithdrawal.error)} />
       ) : null}
@@ -254,17 +190,23 @@ export default function WithdrawScreen() {
       <Button
         text={createWithdrawal.isPending ? undefined : "Tarik Dana"}
         disabled={!canSubmit}
-        onPress={() =>
+        onPress={() => {
+          if (!selected) {
+            router.push(
+              accounts && accounts.results.length === 0
+                ? "/bank-accounts/intro"
+                : "/bank-accounts",
+            );
+            return;
+          }
           createWithdrawal.mutate(
             {
               amount: numericAmount,
-              // The id, never the details: the destination was checked when
-              // it was saved, and a body typed here could not be.
-              bank_account_id: selected?.id ?? "",
+              bank_account_id: selected.id,
             },
             { onSuccess: setCreated },
-          )
-        }
+          );
+        }}
         icon={
           createWithdrawal.isPending ? (
             <ActivityIndicator color={colors.background} />

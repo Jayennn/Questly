@@ -1,3 +1,4 @@
+import { ActionRequiredBanner } from "@/components/action-required-banner";
 import {
   SectionHeader,
   Screen,
@@ -14,8 +15,11 @@ import { NotificationBell } from "@/components/notification-bell";
 import { QuestCard } from "@/components/quest-card";
 import { RunningMissionCard } from "@/components/running-mission-card";
 import { WalletBalance } from "@/components/wallet-balance";
+import { Ionicons } from "@expo/vector-icons";
 import { Box } from "@/components/ui/box";
+import { HStack } from "@/components/ui/hstack";
 import { StyledImage } from "@/components/ui/interop";
+import { Pressable } from "@/components/ui/pressable";
 import { RollingNumber } from "@/components/ui/rolling-number";
 import { Text } from "@/components/ui/text";
 import { VStack } from "@/components/ui/vstack";
@@ -29,12 +33,14 @@ import {
   formatRupiah,
   formatSchedule,
 } from "@/lib/format";
-import { currentPosition } from "@/lib/location";
 import { useMotionConfig } from "@/lib/motion";
+import { switchTab } from "@/lib/navigation";
 import { useGuild, useMe, useQuestHistory, useWallet } from "@/lib/queries";
-import { router } from "expo-router";
-import { useEffect, useState } from "react";
-import { ActivityIndicator } from "react-native";
+import { useActionRequired } from "@/lib/use-action-required";
+import { useCurrentLocation } from "@/lib/use-location";
+import { router, useFocusEffect } from "expo-router";
+import { useCallback, useEffect, useRef } from "react";
+import { ActivityIndicator, RefreshControl } from "react-native";
 import Animated from "react-native-reanimated";
 
 /**
@@ -49,31 +55,51 @@ export default function HomeScreen() {
   const me = useMe();
   const working = useQuestHistory("assigned");
   const wallet = useWallet();
+  const actionRequired = useActionRequired();
   const { reduced } = useMotionConfig();
   const { data: user } = me;
   const { data: walletData } = wallet;
 
-  const [position, setPosition] = useState<{
-    latitude: number;
-    longitude: number;
-    source: "device" | "fallback";
-  } | null>(null);
+  const { location, status, locating, notice, locate } = useCurrentLocation();
 
-  // The Guild answers 400 without coordinates, so the query waits for a position
-  // rather than firing and failing once.
+  // Keep latest location/status in a ref so the focus callback only fires when
+  // Home actually regains focus (never looping if permission stays denied).
+  const locationStateRef = useRef({ location, status });
   useEffect(() => {
-    let cancelled = false;
-    void currentPosition().then((next) => {
-      if (!cancelled) {
-        setPosition(next);
-      }
-    });
-    return () => {
-      cancelled = true;
-    };
-  }, []);
+    locationStateRef.current = { location, status };
+  }, [location, status]);
 
-  const guild = useGuild(position);
+  // If Home mounted before location permission was granted or before GPS warmed
+  // up, retry once when returning to Home so it picks up the real device fix.
+  useFocusEffect(
+    useCallback(() => {
+      const latest = locationStateRef.current;
+      if (latest.location === null && latest.status !== "locating") {
+        void locate();
+      }
+    }, [locate]),
+  );
+
+  // Use the real current location only: never query around a hardcoded fallback.
+  const locationUnavailable = location === null && status !== "locating";
+  const guild = useGuild(location);
+  const guildLoading =
+    status === "locating" || (location !== null && guild.isPending);
+
+  const isRefreshing =
+    me.isRefetching ||
+    wallet.isRefetching ||
+    working.isRefetching ||
+    guild.isRefetching ||
+    locating;
+
+  const refresh = () => {
+    void locate();
+    void me.refetch();
+    void wallet.refetch();
+    void working.refetch();
+    void guild.refetch();
+  };
 
   /*
     A quest is "running" while it is accepted or in progress *and* its deadline has
@@ -95,11 +121,25 @@ export default function HomeScreen() {
   const nearby = guild.data?.results ?? [];
 
   return (
-    <Screen edges={["top"]}>
+    <Screen
+      edges={["top"]}
+      refreshControl={
+        <RefreshControl
+          refreshing={isRefreshing}
+          onRefresh={refresh}
+          tintColor={colors.primary}
+        />
+      }
+    >
       <TabHeader
         inset={false}
         leading={
-          <Box className="h-13 w-13">
+          <Pressable
+            onPress={() => switchTab(router, "/(tabs)/profile")}
+            accessibilityRole="button"
+            accessibilityLabel="Open your profile"
+            className="h-13 w-13 active:opacity-80"
+          >
             {/*
               The photo when there is one, the initial otherwise — the same
               rule the Profile tab follows. The initial alone would mean an
@@ -133,7 +173,7 @@ export default function HomeScreen() {
                 />
               </Box>
             ) : null}
-          </Box>
+          </Pressable>
         }
         title={
           user?.username ??
@@ -179,13 +219,48 @@ export default function HomeScreen() {
           }
           onTopUp={() => router.push("/top-up")}
           onWithdraw={() => router.push("/withdraw")}
+          onHistory={() => router.push("/statement")}
         />
+
+        <ActionRequiredBanner banner={actionRequired.banner} />
+
+        {user && user.verification_status !== "verified" ? (
+          <Pressable
+            onPress={() => router.push("/verification")}
+            accessibilityRole="button"
+            accessibilityLabel="Verify your identity"
+            className="active:opacity-80"
+          >
+            <SurfaceCard variant="accent" className="flex-row items-center gap-3">
+              <Box className="h-10 w-10 items-center justify-center rounded-full bg-background">
+                <Ionicons
+                  name="shield-checkmark-outline"
+                  size={20}
+                  color={colors.primary}
+                />
+              </Box>
+              <VStack className="flex-1 gap-0.5">
+                <Text size="sm" bold className="text-foreground">
+                  Verify your e-KTP
+                </Text>
+                <Text size="xs" className="text-accent-foreground">
+                  Diperlukan sebelum membuat atau melamar quest.
+                </Text>
+              </VStack>
+              <Ionicons
+                name="chevron-forward"
+                size={18}
+                color={colors.primary}
+              />
+            </SurfaceCard>
+          </Pressable>
+        ) : null}
 
         <VStack className="gap-3">
           <SectionHeader
             title="Running Mission"
             actionLabel="History"
-            onAction={() => router.push("/history")}
+            onAction={() => switchTab(router, "/(tabs)/history")}
           />
 
           {running ? (
@@ -203,7 +278,40 @@ export default function HomeScreen() {
               <ActivityIndicator color={colors.primary} />
             </EmptyCard>
           ) : (
-            <EmptyCard text="Nothing running right now." />
+            <Pressable
+              onPress={() => switchTab(router, "/(tabs)/explore")}
+              accessibilityRole="button"
+              accessibilityLabel="Explore nearby quests"
+              className="active:opacity-80"
+            >
+              <SurfaceCard variant="muted" className="flex-row items-center gap-3.5 py-4">
+                <Box className="h-11 w-11 items-center justify-center rounded-2xl bg-background">
+                  <Ionicons
+                    name="compass-outline"
+                    size={22}
+                    color={colors.primary}
+                  />
+                </Box>
+                <VStack className="flex-1 gap-0.5">
+                  <Text size="sm" bold className="text-foreground">
+                    No active mission
+                  </Text>
+                  <Text size="xs" className="text-muted-foreground">
+                    Jelajahi quest terbuka di sekitarmu untuk mulai menghasilkan.
+                  </Text>
+                </VStack>
+                <HStack className="items-center gap-0.5">
+                  <Text size="xs" bold className="text-primary">
+                    Explore
+                  </Text>
+                  <Ionicons
+                    name="chevron-forward"
+                    size={15}
+                    color={colors.primary}
+                  />
+                </HStack>
+              </SurfaceCard>
+            </Pressable>
           )}
         </VStack>
 
@@ -211,16 +319,31 @@ export default function HomeScreen() {
           <SectionHeader
             title="Quest Nearby"
             actionLabel="See all"
-            onAction={() => router.push("/explore")}
+            onAction={() => switchTab(router, "/(tabs)/explore")}
           />
 
-          {guild.isPending ? (
+          {guildLoading ? (
             <EmptyCard>
               <ActivityIndicator color={colors.primary} />
             </EmptyCard>
           ) : null}
 
-          {guild.error ? (
+          {locationUnavailable ? (
+            <StatusBlock
+              variant="empty"
+              inline
+              icon="location-outline"
+              title="Location required"
+              body={
+                notice ??
+                "Aktifkan akses lokasi untuk melihat quest terbuka di sekitarmu."
+              }
+              actionLabel="Retry location"
+              onAction={() => void locate()}
+            />
+          ) : null}
+
+          {!locationUnavailable && guild.error ? (
             <StatusBlock
               variant="error"
               inline
@@ -231,14 +354,11 @@ export default function HomeScreen() {
             />
           ) : null}
 
-          {!guild.isPending && !guild.error && nearby.length === 0 ? (
-            <EmptyCard
-              text={
-                position?.source === "fallback"
-                  ? "No open quests within 2 km of campus."
-                  : "No open quests within 2 km of you."
-              }
-            />
+          {!guildLoading &&
+          !locationUnavailable &&
+          !guild.error &&
+          nearby.length === 0 ? (
+            <EmptyCard text="Belum ada quest terbuka dalam radius 2 km darimu." />
           ) : null}
 
           {nearby.map((quest, index) => (
@@ -255,6 +375,7 @@ export default function HomeScreen() {
                   name: quest.quest_giver.username,
                   role: quest.my_role === "quest_giver" ? "Your quest" : "Quest Giver",
                   level: `Lv.${quest.quest_giver.level}`,
+                  avatar: quest.quest_giver.photo_url ?? undefined,
                 },
                 // "0.0 km away" reads as a precise fix, but on the campus
                 // fallback it only means "same point as the seed data". Below

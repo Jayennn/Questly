@@ -29,7 +29,7 @@ from apps.users.serializers import (
     VerificationSubmissionSerializer,
     VerificationSubmitSerializer,
 )
-from apps.users.services import documents
+from apps.users.services import documents, ktp_ocr
 from config.errors import ErrorCode, ServiceError
 
 # A submission is a queue, not a stream: the page size is small because a
@@ -93,6 +93,14 @@ def submit(user: User, data: Mapping[str, Any]) -> VerificationSubmission:
     # lock across it would serialize every submission behind the slowest one.
     documents.store_document(key, document)
 
+    # Local RapidOCR runs outside the DB transaction so OCR latency never holds
+    # row locks, and any OCR error degrades gracefully to empty/flagged fields.
+    ocr = ktp_ocr.extract_ktp(
+        document.data,
+        expected_name=cleaned["legal_name"],
+        expected_birth_date=cleaned.get("birth_date"),
+    )
+
     try:
         with db_transaction.atomic():
             submission = VerificationSubmission.objects.create(
@@ -103,6 +111,10 @@ def submit(user: User, data: Mapping[str, Any]) -> VerificationSubmission:
                 birth_date=cleaned.get("birth_date"),
                 document_type=cleaned["document_type"],
                 object_key=key,
+                ocr_nik=ocr.nik or "",
+                ocr_full_name=ocr.full_name or "",
+                ocr_confidence=ocr.ocr_confidence,
+                ocr_flags=ocr.ocr_flags,
             )
 
             # The account's standing follows the submission, in the same
@@ -117,6 +129,17 @@ def submit(user: User, data: Mapping[str, Any]) -> VerificationSubmission:
         raise
 
     return submission
+
+
+def extract_ktp_preview(uploaded_file: Any) -> dict[str, Any]:
+    """Validate an uploaded KTP image and run RapidOCR for mobile auto-fill.
+
+    Nothing is stored in object storage or the database here: the image is only
+    validated for size/type and read in memory.
+    """
+    document = documents.validate_document(uploaded_file)
+    result = ktp_ocr.extract_ktp(document.data)
+    return result.to_payload()
 
 
 def _locked(submission_id: Any) -> VerificationSubmission:

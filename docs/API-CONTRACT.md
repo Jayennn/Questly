@@ -1855,7 +1855,7 @@ Performs transition **T1 (draft → open)**: validation, moderation, balance che
 | Field | Type | Required | Rules |
 |---|---|---|---|
 | `title` | string | Yes | 5 to 100 characters (100 is the locked maximum in Spec §13.1); trimmed; moderated |
-| `description` | string | Yes | 20 to 2000 characters; moderated |
+| `description` | string | No | Optional; up to 2000 characters (defaults to `""`); trimmed; moderated |
 | `category` | enum | Yes | One of the seven `quest_category` values |
 | `location.latitude` | number | Yes | −90 to 90, six decimals |
 | `location.longitude` | number | Yes | −180 to 180, six decimals |
@@ -3857,7 +3857,7 @@ These are decisions this contract had to make in order to be implementable. None
 | Refresh token lifetime | 30 days | Supports user story 8 (session continues on another device) |
 | Password policy | 8 to 72 UTF-8 bytes, letter and digit | Derived from the bcrypt 12-round NFR, whose input limit is byte-based; the boundary is rejected rather than truncated (§4.1, R-19) |
 | `full_name` at registration | Required, 2 to 80 characters | FR-001 and SD-001 name only email, phone, and password; every participant-facing screen needs a display name, so the field is required and recorded here as an addition (R-19) |
-| Quest description length | 20 to 2000 characters | Prevents an empty or unbounded description |
+| Quest description length | Optional, up to 2000 characters | Allows quick quest creation without forcing a long description while bounding payload size |
 | Payment range | 10 000 to 5 000 000 rupiah | Guards the sandbox gateway and the escrow ledger against nonsense values |
 | Expiry window | 1 hour to 14 days after publication | The spec requires an expiry but sets no bounds |
 | Upload ceiling | 5 MB, JPEG/PNG/WebP | Not specified; keeps moderation latency and storage bounded |
