@@ -597,15 +597,18 @@ CSRF_TRUSTED_ORIGINS = [
 # The app sends its JWT in a header, not a cookie, so credentials stay off.
 CORS_ALLOW_CREDENTIALS = False
 
-# `X-Request-ID` is not in django-cors-headers' defaults on either side, so both
-# halves have to be listed for a browser client to use it:
+# `X-Request-ID` and `Cache-Control` are not in django-cors-headers' defaults,
+# so they have to be listed for a cross-origin browser client to use them:
 #
-# - **Allow** it, or the preflight rejects a request that sends the header — the
-#   "preserve an incoming id" path would then only work for `curl`.
-# - **Expose** it, or a cross-origin caller cannot read it back. Both clients
-#   carry the id on the error they build (`ApiError.requestId`); the error body
-#   carries the same value, so a client that never reads headers still has it.
-CORS_ALLOW_HEADERS = [*default_headers, "x-request-id"]
+# - **Allow** `x-request-id`, or the preflight rejects a request that sends it —
+#   the "preserve an incoming id" path would then only work for `curl`.
+# - **Allow** `cache-control`, because the admin console sends
+#   `Cache-Control: no-store` when reading verification detail / e-KTP URLs.
+# - **Expose** `X-Request-ID`, or a cross-origin caller cannot read it back.
+#   Both clients carry the id on the error they build (`ApiError.requestId`);
+#   the error body carries the same value, so a client that never reads headers
+#   still has it.
+CORS_ALLOW_HEADERS = [*default_headers, "x-request-id", "cache-control"]
 CORS_EXPOSE_HEADERS = ["X-Request-ID"]
 
 # Quest timing
