@@ -54,6 +54,14 @@
         {
           "locationWhenInUsePermission": "Questly memakai lokasi kamu untuk menampilkan quest di sekitar dan menggambar rute. Lokasi tidak dilacak terus-menerus."
         }
+      ],
+      [
+        "expo-build-properties",
+        {
+          "android": {
+            "extraProguardRules": "-keep class * extends androidx.room.RoomDatabase { <init>(); }\n-keep class * extends androidx.work.InputMerger { <init>(); }"
+          }
+        }
       ]
     ],
     "experiments": {
