@@ -192,8 +192,8 @@ uv run gunicorn config.wsgi:application \
 
 ### The admin console
 
-`admin/` is a Vite build, not a Django app. It talks to the API through
-`/api/v1/` on its own origin, so the deployment serves it from the same host:
+`admin/` is a Vite build, not a Django app. It can be served from the same host
+as the API, or from a separate static host such as Vercel:
 
 ```bash
 cd /srv/questly/admin
@@ -203,8 +203,10 @@ bun run build          # tsc -b && vite build -> dist/
 
 Serve `dist/` as static files from the reverse proxy, with a fallback to
 `index.html` for the client-side routes (`/verifications`, `/moderation`, …). The
-console's `src/lib/api.ts` uses a relative `/api/v1` prefix precisely so it needs
-no build-time URL: one origin, one proxy, no CORS preflight.
+console's `src/lib/api.ts` uses a relative `/api/v1` prefix when `VITE_API_URL`
+is unset (one origin, one proxy, no CORS preflight), and that full API base URL
+when set — required for a cross-origin deployment such as Vercel. On Vercel the
+repo-root `admin/vercel.json` supplies the SPA rewrite.
 
 ### Health and readiness
 
@@ -301,6 +303,8 @@ the test suite is unaffected. A deployment sets them, and `manage.py check
 | `EMAIL_HOST_PASSWORD` | a Google app password | SMTP password; kept as `preserve()` in `.railway/railway.ts` and never committed |
 | `DEFAULT_FROM_EMAIL` | `Questly <you@gmail.com>` | Sender header; falls back to `EMAIL_HOST_USER` when unset |
 | `CORS_ALLOWED_ORIGINS` | the console's origin(s) | Defaults are `localhost:8081` for the dev server |
+| `CORS_ALLOWED_ORIGIN_REGEXES` | `^https://[a-z0-9-]+\.vercel\.app$` | Allows Vercel production and preview deployments without listing each preview hostname |
+| `CSRF_TRUSTED_ORIGINS` | `https://*.vercel.app` | Trusts Vercel origins for cookie-backed CSRF views |
 | `DATABASE_URL` | `postgresql://…` | One URL instead of `POSTGRES_*`, which is what a managed platform hands over. It wins when both are set; `sslmode` in its query string is passed to psycopg |
 | `RAILWAY_PUBLIC_DOMAIN` | set by Railway | Appended to `ALLOWED_HOSTS`, because the generated `*.up.railway.app` host does not exist when the deployment is configured |
 

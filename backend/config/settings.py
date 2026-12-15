@@ -594,12 +594,33 @@ REST_FRAMEWORK = {
 # this is deployed.
 
 CORS_ALLOWED_ORIGINS = [
-    origin
+    origin.strip()
     for origin in os.environ.get(
         "CORS_ALLOWED_ORIGINS",
         "http://localhost:8081,http://127.0.0.1:8081",
     ).split(",")
-    if origin
+    if origin.strip()
+]
+
+# Origin patterns, for deployments whose origins are not known ahead of time —
+# Vercel preview deployments get a fresh `<project>-<hash>-<scope>.vercel.app`
+# hostname per build. Kept separate from the exact-origin list so a deployment
+# can allow its own fixed origins plus the preview pattern without listing every
+# preview URL. Comma-separated regular expressions.
+CORS_ALLOWED_ORIGIN_REGEXES = [
+    pattern.strip()
+    for pattern in os.environ.get("CORS_ALLOWED_ORIGIN_REGEXES", "").split(",")
+    if pattern.strip()
+]
+
+# Origins trusted for unsafe requests carrying a CSRF token. The API itself
+# authenticates with a bearer token rather than a cookie, so this guards the
+# Django admin and any cookie-backed views; Django accepts a `https://*.host`
+# wildcard entry for subdomains. Comma-separated origins.
+CSRF_TRUSTED_ORIGINS = [
+    origin.strip()
+    for origin in os.environ.get("CSRF_TRUSTED_ORIGINS", "").split(",")
+    if origin.strip()
 ]
 
 # The app sends its JWT in a header, not a cookie, so credentials stay off.

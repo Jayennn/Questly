@@ -175,13 +175,33 @@ src/
   by field name.
 - **Query keys go through `queryKeys`.** Invalidation matches by prefix, so a key
   written inline at a call site is a list that silently stops refreshing.
-- **No absolute API URLs.** The proxy makes them unnecessary, and a hardcoded
-  origin is how a build ends up pointing at localhost.
+- **No hardcoded API URLs.** Every request goes through `src/lib/api.ts`, whose
+  base is `VITE_API_URL` when set and the relative `/api/v1` otherwise. The dev
+  proxy needs no variable; a cross-origin deployment sets it at build time.
 - **Every failure is an `ApiError`.** `AxiosError`, timeouts and network faults
   are normalised by the response interceptor, so a screen handles one class:
   `status` (0 when nothing answered), `code`, `details`, `fieldError(field)`,
   `isUnauthenticated`, `isUnreachable`. A cancellation is re-thrown untouched, so
   TanStack Query still sees an abort rather than an error.
+
+## Deploying to Vercel
+
+`vercel.json` rewrites every path to `index.html`, so refreshing a nested route
+(`/verifications`, `/moderation`, …) is handled by React Router rather than a
+`404`. The API is on Railway, so the build needs its base URL:
+
+| Vercel setting | Value |
+|---|---|
+| Root Directory | `admin` |
+| Framework Preset | Vite |
+| Build Command | `bun run build` |
+| Output Directory | `dist` |
+| Environment Variable | `VITE_API_URL=https://api-production-bfdcdb3a.up.railway.app/api/v1` |
+
+Set `VITE_API_URL` for Production, Preview and Development (or leave it unset in
+Development to keep the Vite proxy). The backend must allow the console's origin
+through `CORS_ALLOWED_ORIGINS` / `CORS_ALLOWED_ORIGIN_REGEXES`; see
+`deploy/README.md`.
 
 ## Checks
 

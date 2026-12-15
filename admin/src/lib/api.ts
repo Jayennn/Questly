@@ -25,6 +25,18 @@ import axios, {
 
 export const API_PREFIX = "/api/v1";
 
+/**
+ * The base URL every request is resolved against.
+ *
+ * Unset (development, or a same-origin deployment behind a proxy) means the
+ * relative `/api/v1` prefix, so the Vite dev proxy keeps working unchanged.
+ * A cross-origin deployment such as Vercel sets `VITE_API_URL` at build time to
+ * the full API base, for example
+ * `https://api-production-bfdcdb3a.up.railway.app/api/v1`.
+ */
+const API_BASE_URL =
+  import.meta.env.VITE_API_URL?.trim().replace(/\/+$/, "") || API_PREFIX;
+
 /** How long a request may take before it is treated as unreachable. */
 const TIMEOUT_MS = 15_000;
 
@@ -215,10 +227,10 @@ function toApiError(error: AxiosError): ApiError {
 }
 
 export const http = axios.create({
-  // Relative, so the browser resolves it against whatever origin serves the
-  // console. In development the Vite proxy forwards `/api`; in production both
-  // are behind one host. No absolute URL to get wrong per environment.
-  baseURL: API_PREFIX,
+  // Relative by default, so the browser resolves it against whatever origin
+  // serves the console and the dev proxy forwards `/api`. A deployment where
+  // the console and API are on different origins sets `VITE_API_URL`.
+  baseURL: API_BASE_URL,
   timeout: TIMEOUT_MS,
   headers: { Accept: "application/json" },
 });
