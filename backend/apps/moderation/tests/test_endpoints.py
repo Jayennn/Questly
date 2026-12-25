@@ -65,8 +65,6 @@ class ReportEndpointTests(QuestApiMixin):
         data = self.body(response)["data"]
         self.assertEqual(data["report"]["status"], "open")
         self.assertEqual(data["report"]["target_id"], str(self.quest.id))
-        # The reporter is not echoed back: they know it is theirs, and the field
-        # exists for Admin reads only.
         self.assertNotIn("reporter", data["report"])
 
     def test_a_duplicate_is_a_conflict(self) -> None:

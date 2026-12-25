@@ -24,9 +24,6 @@ from config.errors import ErrorCode, ServiceError
 DEFAULT_PAGE_SIZE = 20
 MAX_PAGE_SIZE = 100
 
-# How long a reason has to be. A report and a decision both quote the reporter's
-# or the Admin's words back to a client, so the bounds are part of the contract
-# rather than an implementation detail.
 MIN_REASON_LENGTH = 10
 MAX_REPORT_REASON = 1000
 MAX_DECISION_REASON = 500

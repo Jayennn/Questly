@@ -40,7 +40,6 @@ class ReassignGracePeriodTests(QuestApiMixin):
         app_b_resp = self.post(f"/api/v1/quests/{self.quest.id}/apply/", {})
         self.app_b_id = self.body(app_b_resp)["data"]["application"]["id"]
 
-        # Giver accidentally accepts adv_a, auto-rejecting adv_b.
         self.authenticate(self.giver)
         approve_resp = self.post(
             f"/api/v1/quests/{self.quest.id}/approve/",
@@ -55,7 +54,6 @@ class ReassignGracePeriodTests(QuestApiMixin):
         initial_held = held_balance(self.giver)
         self.assertEqual(initial_held, Decimal("50000"))
 
-        # Quest detail exposes the selected executor (`assigned_applicant`) to giver.
         detail_resp = self.get(f"/api/v1/quests/{self.quest.id}/")
         self.assertEqual(detail_resp.status_code, 200)
         detail_data = self.body(detail_resp)["data"]
@@ -76,17 +74,14 @@ class ReassignGracePeriodTests(QuestApiMixin):
         )
         self.assertEqual(data["restored_applications"], 1)
 
-        # Auto-rejected peer is back to `applied` so the giver can pick them.
         app_b = QuestApplication.objects.get(id=self.app_b_id)
         self.assertEqual(app_b.status, ApplicationStatus.APPLIED)
         self.assertIsNone(app_b.decided_at)
 
-        # Escrow stays held untouched; unassigned adventurer takes no penalty.
         self.assertEqual(held_balance(self.giver), Decimal("50000"))
         self.adv_a.refresh_from_db()
         self.assertEqual(self.adv_a.trust_score, initial_trust)
 
-        # Re-accepting adv_b works, and a second reassign is refused (max 1x).
         second_approve = self.post(
             f"/api/v1/quests/{self.quest.id}/approve/",
             {"application_id": self.app_b_id},
@@ -137,7 +132,6 @@ class WithdrawAndReapplyRuleTests(QuestApiMixin):
         initial_trust = self.adventurer.trust_score
         self.authenticate(self.adventurer)
 
-        # 1st apply -> pending withdraw
         self.assertEqual(
             self.post(f"/api/v1/quests/{self.quest.id}/apply/", {}).status_code, 201
         )
@@ -152,14 +146,12 @@ class WithdrawAndReapplyRuleTests(QuestApiMixin):
         self.adventurer.refresh_from_db()
         self.assertEqual(self.adventurer.trust_score, initial_trust)
 
-        # Re-apply (1x allowed) -> withdraw again
         self.assertEqual(
             self.post(f"/api/v1/quests/{self.quest.id}/apply/", {}).status_code, 201
         )
         w2 = self.post(f"/api/v1/quests/{self.quest.id}/application/cancel/", {})
         self.assertEqual(w2.status_code, 200)
 
-        # 3rd apply blocked (max 1x re-apply reached)
         third = self.post(f"/api/v1/quests/{self.quest.id}/apply/", {})
         self.assertEqual(third.status_code, 400)
         self.assertEqual(
@@ -169,7 +161,6 @@ class WithdrawAndReapplyRuleTests(QuestApiMixin):
     def test_post_accept_withdraw_reopens_penalizes_trust_and_blocks_reapply(
         self,
     ) -> None:
-        # Give adventurer an initial trust score so penalty is observable.
         self.adventurer.trust_score = Decimal("100.00")
         self.adventurer.save(update_fields=["trust_score"])
 
@@ -186,7 +177,6 @@ class WithdrawAndReapplyRuleTests(QuestApiMixin):
             200,
         )
 
-        # Adventurer withdraws after acceptance.
         self.authenticate(self.adventurer)
         w_resp = self.post(
             f"/api/v1/quests/{self.quest.id}/application/cancel/",
@@ -200,7 +190,6 @@ class WithdrawAndReapplyRuleTests(QuestApiMixin):
         self.adventurer.refresh_from_db()
         self.assertLess(self.adventurer.trust_score, Decimal("100.00"))
 
-        # Re-applying to the same quest is permanently blocked.
         reapply = self.post(f"/api/v1/quests/{self.quest.id}/apply/", {})
         self.assertEqual(reapply.status_code, 400)
         self.assertEqual(
@@ -251,7 +240,6 @@ class QuestCancellationProtectionTests(QuestApiMixin):
         )
         self.assertEqual(held_balance(self.giver), Decimal("50000"))
 
-        # Move to in_progress and verify cancel is still blocked.
         self.authenticate(self.adventurer)
         self.assertEqual(
             self.post(f"/api/v1/quests/{self.quest.id}/start/", {}).status_code, 200

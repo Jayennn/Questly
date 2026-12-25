@@ -23,11 +23,6 @@ class Command(BaseCommand):
         )
 
     def handle(self, *args: Any, **options: Any) -> None:
-        # Every paid quest with an accepted adventurer is a quest that owes XP.
-        # The award is idempotent, so the set can be "all of them" without
-        # needing to know which ones already have a row — but the report counts
-        # only the missing ones, because that is the number an operator cares
-        # about.
         assignments = QuestApplication.objects.filter(
             status=ApplicationStatus.ACCEPTED,
             quest__status=QuestStatus.PAID,
@@ -62,10 +57,6 @@ class Command(BaseCommand):
                 award_quest_xp(application.quest, application.adventurer)
                 users.add(application.adventurer)
 
-        # Recompute after the awards, not during: a level depends on the total,
-        # so recomputing per award would recompute the same account repeatedly
-        # and still be correct — but doing it once per account is what the
-        # numbers deserve.
         for user in users:
             recalculate(user)
 

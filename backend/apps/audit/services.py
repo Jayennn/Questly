@@ -156,9 +156,6 @@ def _positive(raw: Any, default: int) -> int:
     return value
 
 
-# The object types an entry may name. A closed list for the same reason the
-# actions are: a filter value that matches nothing because the writer spelled the
-# type differently is a query that silently lies.
 OBJECT_TYPES = frozenset(
     {
         "quest",

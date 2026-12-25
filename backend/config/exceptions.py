@@ -26,9 +26,6 @@ from rest_framework.views import exception_handler as drf_exception_handler
 from config.errors import ErrorCode
 from config.responses import errorResponse
 
-# Every status DRF's own exceptions carry. A missing entry would be a gap in this
-# table rather than a case to guess at, which is why the test below asserts the
-# map covers each of them.
 _CODE_BY_STATUS: dict[int, ErrorCode] = {
     400: ErrorCode.VALIDATION_ERROR,
     401: ErrorCode.AUTHENTICATION_REQUIRED,
@@ -56,8 +53,6 @@ def envelope_exception_handler(
         return None
 
     if isinstance(exc, exceptions.ValidationError):
-        # Field details belong in `details`, not flattened into the message: a
-        # client renders them beside the input that caused them.
         return errorResponse(
             code=ErrorCode.VALIDATION_ERROR,
             message="One or more fields are invalid.",
@@ -67,8 +62,6 @@ def envelope_exception_handler(
 
     code = _CODE_BY_STATUS.get(response.status_code)
     if code is None:
-        # Unreachable while the table covers DRF's exceptions; if it ever is
-        # reached, a 500 naming the gap is better than a fabricated code.
         return None
 
     return errorResponse(
@@ -86,7 +79,6 @@ def _message(data: Any) -> str | None:
         detail = data.get("detail")
         if isinstance(detail, str):
             return detail
-        # simplejwt reports per-token-type problems in a list of objects.
         messages = data.get("messages")
         if isinstance(messages, list) and messages:
             first = messages[0]

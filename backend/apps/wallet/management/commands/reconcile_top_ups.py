@@ -25,8 +25,6 @@ from apps.wallet.services import topup as topup_service
 from apps.wallet.services import xendit
 from config.errors import ServiceError
 
-# How far back to look. A pending top-up older than its code can never settle,
-# and an unbounded scan would re-check ancient rows forever.
 DEFAULT_WINDOW_HOURS = 48
 
 
@@ -71,17 +69,12 @@ class Command(BaseCommand):
             try:
                 request = xendit.fetch_payment_request(top_up.provider_ref)
             except ServiceError as exc:
-                # One unreachable request should not stop the sweep: the rest may
-                # still be settleable, and the next run will retry this one.
                 self.stderr.write(f"{top_up.external_id}: {exc.message}")
                 continue
 
             status = str(request.get("status", "")).upper()
 
             if status in (xendit.EXPIRED, xendit.FAILED):
-                # The expiry callback is as losable as the paid one. Leaving the
-                # row pending would show a code that can still be scanned long
-                # after it stopped being payable.
                 if not dry_run:
                     topup_service.expire(top_up.id)
                 expired += 1

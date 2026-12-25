@@ -100,8 +100,6 @@ from ._showcase_data import (
     UserSpec,
 )
 
-# ------------------------------------------------------------- synthetic media
-
 
 def _make_avatar_png(rgb: tuple[int, int, int]) -> bytes:
     """Create a clean 256x256 geometric avatar PNG in memory."""
@@ -144,21 +142,16 @@ def _make_ktp_png(variant: int) -> bytes:
     draw = ImageDraw.Draw(img)
     draw.rounded_rectangle((24, 24, 776, 476), radius=24, fill=(191, 219, 254))
     draw.rectangle((48, 56, 752, 112), fill=(30, 64, 175))
-    # Redacted text bars
     for i in range(6):
         y = 148 + i * 44
         width = 320 + ((variant * 37 + i * 53) % 140)
         draw.rounded_rectangle((64, y, 64 + width, y + 22), radius=6, fill=(51, 65, 85))
-    # Photo placeholder box
     draw.rounded_rectangle((560, 148, 728, 368), radius=12, fill=(147, 197, 253))
     draw.ellipse((608, 184, 680, 256), fill=(30, 58, 138))
     draw.pieslice((582, 264, 706, 384), start=180, end=360, fill=(30, 58, 138))
     buf = io.BytesIO()
     img.save(buf, format="PNG", optimize=True)
     return buf.getvalue()
-
-
-# --------------------------------------------------------------------- command
 
 
 class Command(BaseCommand):
@@ -212,40 +205,29 @@ class Command(BaseCommand):
                 spec, admin, variant=idx, skip_media=skip_media
             )
 
-        # 1. Fund wallets via genuine settled TopUps (double-entry ledger)
         self._seed_top_ups(users)
 
-        # 2. Save verified bank accounts for primary user and Rina
         primary_banks = self._seed_bank_accounts(primary, primary_legal_name)
         rina_banks = self._seed_supporting_bank_account(users["rina"])
 
-        # 3. Seed lifecycle quests first (paid -> awards XP & Trust Score,
-        #    active in_progress / completed, and cancelled with escrow refund)
         quests_by_slug: dict[str, Quest] = {}
         for idx, lspec in enumerate(LIFECYCLE_QUESTS):
             quests_by_slug[lspec.slug] = self._seed_lifecycle_quest(
                 lspec, users, variant=idx
             )
 
-        # 4. Seed primary user's open quests (each with 4-5 applicants)
         for ospec in PRIMARY_OPEN_QUESTS:
             quests_by_slug[ospec.slug] = self._seed_open_quest(ospec, users)
 
-        # 5. Seed nearby open quests in Balikpapan (Explore list & map)
         for ospec in NEARBY_OPEN_QUESTS:
             quests_by_slug[ospec.slug] = self._seed_open_quest(ospec, users)
 
-        # 6. Seed withdrawals (1 succeeded + 1 processing for primary;
-        #    1 processing for Rina)
         self._seed_withdrawals(primary, primary_banks, users["rina"], rina_banks)
 
-        # 7. Seed moderation reports (open & forwarded quest + user reports)
         self._seed_reports(admin, users, quests_by_slug)
 
-        # 8. Ensure rich notification mix (read + unread across all event types)
         self._seed_notifications(primary)
 
-        # 9. Summary
         primary.refresh_from_db()
         bal = balance_for(account_for(primary))
         unread = Notification.objects.filter(
@@ -283,8 +265,6 @@ class Command(BaseCommand):
             f"| {pending_wd} processing withdrawals"
         )
 
-    # ------------------------------------------------------------------ reset
-
     def _reset_showcase(self, primary_email: str) -> None:
         """Delete previously seeded showcase records in reverse-FK order."""
         self.stdout.write("Resetting previous showcase data...")
@@ -299,13 +279,11 @@ class Command(BaseCommand):
         )
         quest_ids = [q.id for q in showcase_quests]
 
-        # Best-effort object cleanup for showcase evidence before deleting rows
         for ev in QuestEvidence.objects.filter(quest_id__in=quest_ids):
             with contextlib.suppress(Exception):
                 evidence_service.evidence_storage().delete(ev.object_key)
 
         with transaction.atomic():
-            # 1. Ratings & XP
             Rating.objects.filter(
                 Q(quest_id__in=quest_ids)
                 | Q(reviewer_id__in=supporting_ids)
@@ -315,7 +293,6 @@ class Command(BaseCommand):
                 Q(quest_id__in=quest_ids) | Q(user_id__in=supporting_ids)
             ).delete()
 
-            # 2. Reports & ModerationActions
             showcase_reports = Report.objects.filter(
                 Q(reporter_id__in=supporting_ids)
                 | Q(target_type=ReportTargetType.QUEST, target_id__in=quest_ids)
@@ -329,13 +306,11 @@ class Command(BaseCommand):
             ).delete()
             showcase_reports.delete()
 
-            # 3. Evidence & Applications
             QuestEvidence.objects.filter(quest_id__in=quest_ids).delete()
             QuestApplication.objects.filter(
                 Q(quest_id__in=quest_ids) | Q(adventurer_id__in=supporting_ids)
             ).delete()
 
-            # 4. Escrow holds
             escrow_account_ids = list(
                 EscrowHold.objects.filter(quest_id__in=quest_ids).values_list(
                     "ledger_account_id", flat=True
@@ -343,7 +318,6 @@ class Command(BaseCommand):
             )
             EscrowHold.objects.filter(quest_id__in=quest_ids).delete()
 
-            # 5. Withdrawals & TopUps
             showcase_withdrawals = Withdrawal.objects.filter(
                 Q(external_id__startswith=SHOWCASE_WITHDRAWAL_PREFIX)
                 | Q(user_id__in=supporting_ids)
@@ -365,7 +339,6 @@ class Command(BaseCommand):
                 ).values_list("id", flat=True)
             )
 
-            # 6. LedgerEntries & LedgerTransactions tied to showcase events
             tx_ids = list(
                 LedgerTransaction.objects.filter(
                     Q(reference_id__in=quest_ids)
@@ -384,17 +357,14 @@ class Command(BaseCommand):
             showcase_withdrawals.delete()
             showcase_topups.delete()
 
-            # 7. BankAccounts (supporting + primary's showcase bank accounts)
             BankAccount.objects.filter(user_id__in=supporting_ids).delete()
             if primary is not None:
                 BankAccount.objects.filter(
                     user=primary, account_number__startswith=SHOWCASE_BANK_PREFIX
                 ).delete()
 
-            # 8. Quests
             Quest.all_objects.filter(id__in=quest_ids).delete()
 
-            # 9. Notifications
             Notification.objects.filter(recipient_id__in=supporting_ids).delete()
             if primary is not None:
                 quest_id_strs = {str(qid) for qid in quest_ids}
@@ -411,7 +381,6 @@ class Command(BaseCommand):
                 if notif_to_delete:
                     Notification.objects.filter(id__in=notif_to_delete).delete()
 
-            # 10. AuditLogs tied to showcase objects or supporting actors
             AuditLog.objects.filter(
                 Q(object_id__in=quest_ids)
                 | Q(object_id__in=withdrawal_ids)
@@ -419,14 +388,12 @@ class Command(BaseCommand):
                 | Q(actor_id__in=supporting_ids)
             ).delete()
 
-            # 11. Verifications, Wallets, LedgerAccounts, and Supporting Users
             ReviewClaim.objects.filter(submission__user_id__in=supporting_ids).delete()
             VerificationSubmission.objects.filter(user_id__in=supporting_ids).delete()
             LedgerAccount.objects.filter(id__in=supporting_account_ids).delete()
             Wallet.objects.filter(user_id__in=supporting_ids).delete()
             User.objects.filter(id__in=supporting_ids).delete()
 
-            # 12. Recalculate primary user's gamification state cleanly
             if primary is not None:
                 recalculate_gamification(primary)
 
@@ -434,8 +401,6 @@ class Command(BaseCommand):
             f"Reset complete: removed {len(quest_ids)} showcase quests and "
             f"{len(supporting_ids)} supporting users."
         )
-
-    # ------------------------------------------------------------------ users
 
     def _ensure_admin(self, email: str) -> User:
         existing = User.objects.filter(email__iexact=email).first()
@@ -508,7 +473,6 @@ class Command(BaseCommand):
             )
             self.stdout.write(f"Using existing primary user: {user.email}")
 
-        # Ensure an approved verification exists so publishing & withdrawals work
         approved = VerificationSubmission.objects.filter(
             user=user, status=VerificationDecision.APPROVED
         ).first()
@@ -629,7 +593,7 @@ class Command(BaseCommand):
     def _upload_avatar_safe(self, user: User, rgb: tuple[int, int, int]) -> None:
         try:
             avatar_service.set_avatar(user, _make_avatar_png(rgb))
-        except Exception as exc:  # pragma: no cover - storage fallback
+        except Exception as exc:  # pragma: no cover
             self.stderr.write(
                 self.style.WARNING(f"Skipping avatar upload for {user.username}: {exc}")
             )
@@ -644,7 +608,7 @@ class Command(BaseCommand):
             )
             document_service.store_document(key, validated)
             return key
-        except Exception as exc:  # pragma: no cover - storage fallback
+        except Exception as exc:  # pragma: no cover
             self.stderr.write(
                 self.style.WARNING(f"Skipping KTP document upload: {exc}")
             )
@@ -667,8 +631,6 @@ class Command(BaseCommand):
             if not User.objects.filter(phone_number=candidate).exists():
                 return candidate
         return f"+62813{uuid.uuid4().int % 10**9:09d}"
-
-    # ------------------------------------------------------------ wallet/banks
 
     def _seed_top_ups(self, users: dict[str, User]) -> None:
         """Fund primary and verified supporting users through settled TopUps."""
@@ -749,8 +711,6 @@ class Command(BaseCommand):
             )
         return existing
 
-    # ------------------------------------------------------------------ quests
-
     def _seed_open_quest(self, spec: OpenQuestSpec, users: dict[str, User]) -> Quest:
         giver = users[spec.giver_slug]
         quest = Quest.all_objects.filter(quest_giver=giver, title=spec.title).first()
@@ -809,7 +769,6 @@ class Command(BaseCommand):
                 },
             )
 
-        # Cancelled branch
         if spec.target_status == QuestStatus.CANCELLED:
             if quest.status == QuestStatus.OPEN:
                 apply_to_quest(adventurer, quest.id, spec.apply_message)
@@ -819,7 +778,6 @@ class Command(BaseCommand):
                 quest.refresh_from_db()
             return quest
 
-        # Apply -> Approve -> Start
         app = QuestApplication.objects.filter(
             quest=quest, adventurer=adventurer
         ).first()
@@ -835,7 +793,6 @@ class Command(BaseCommand):
             start_work(adventurer, quest.id)
             quest.refresh_from_db()
 
-        # Upload evidence while in_progress (or completed)
         existing_evidence = QuestEvidence.objects.filter(quest=quest).count()
         needed = max(0, spec.evidence_count - existing_evidence)
         for i in range(needed):
@@ -845,7 +802,6 @@ class Command(BaseCommand):
         if spec.target_status == QuestStatus.IN_PROGRESS:
             return quest
 
-        # Complete work
         if quest.status == QuestStatus.IN_PROGRESS:
             complete_work(adventurer, quest.id)
             quest.refresh_from_db()
@@ -853,12 +809,10 @@ class Command(BaseCommand):
         if spec.target_status == QuestStatus.COMPLETED:
             return quest
 
-        # Confirm & pay
         if quest.status == QuestStatus.COMPLETED:
             confirm_completion(giver, quest.id)
             quest.refresh_from_db()
 
-        # Submit rating (Quest Giver -> Adventurer)
         if (
             quest.status == QuestStatus.PAID
             and spec.rating_score is not None
@@ -876,7 +830,7 @@ class Command(BaseCommand):
         jpeg_bytes = _make_evidence_jpeg(variant)
         try:
             evidence_service.add_evidence(adventurer, quest.id, jpeg_bytes)
-        except Exception as exc:  # pragma: no cover - offline storage fallback
+        except Exception as exc:  # pragma: no cover
             self.stderr.write(
                 self.style.WARNING(
                     f"Falling back to DB-only evidence row for quest {quest.id}: {exc}"
@@ -891,8 +845,6 @@ class Command(BaseCommand):
                 width=800,
                 height=600,
             )
-
-    # ------------------------------------------------------------ withdrawals
 
     def _seed_withdrawals(
         self,
@@ -949,8 +901,6 @@ class Command(BaseCommand):
             if should_settle and withdrawal.status == WithdrawalStatus.PROCESSING:
                 withdrawal_service.settle(withdrawal.id)
 
-    # ---------------------------------------------------------------- reports
-
     def _seed_reports(
         self,
         admin: User,
@@ -984,8 +934,6 @@ class Command(BaseCommand):
                     admin, report.id, {"destination": rspec.forward_to}
                 )
 
-    # ---------------------------------------------------------- notifications
-
     def _seed_notifications(self, primary: User) -> None:
         """Ensure primary user has a realistic mix of read and unread notifications."""
         if not Notification.objects.filter(
@@ -1004,8 +952,6 @@ class Command(BaseCommand):
                 metadata={"showcase": True},
             )
 
-        # Keep the newest 6 notifications unread so the badge is live, and mark
-        # older ones as read so both All and Unread tabs feel realistic.
         all_notifs = list(
             Notification.objects.filter(recipient=primary).order_by("-seq")
         )

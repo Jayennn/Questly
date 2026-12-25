@@ -87,7 +87,6 @@ def add(user: User, data: Mapping[str, Any]) -> BankAccount:
             code=ErrorCode.BANK_ACCOUNT_HOLDER_MISMATCH,
         )
 
-    # EC-21: Prevent sharing the same bank account number across different users.
     if (
         BankAccount.objects.filter(
             bank_code=fields["bank_code"],
@@ -102,11 +101,6 @@ def add(user: User, data: Mapping[str, Any]) -> BankAccount:
             code=ErrorCode.BANK_ACCOUNT_IN_USE,
         )
 
-    # The first destination the user saves becomes the default. There is no
-    # "no default yet" state to remember: the withdrawal screen starts from
-    # whatever is marked, and a user's first account is where their money
-    # would go. Done inside the insert's transaction, so the read of "how many
-    # do I have" and the write cannot interleave with another save.
     is_first = not BankAccount.objects.filter(user=user).exists()
 
     try:
@@ -118,28 +112,18 @@ def add(user: User, data: Mapping[str, Any]) -> BankAccount:
                 **fields,
             )
     except IntegrityError as exc:
-        # Two constraints can fire here, and the difference matters to the
-        # caller: a duplicate destination is a refusal, while losing the race
-        # for *first* account is not — the destination is still new and simply
-        # does not get the flag.
         saved = BankAccount.objects.filter(
             user=user,
             bank_code=fields["bank_code"],
             account_number=fields["account_number"],
         ).first()
         if saved is not None:
-            # The unique constraint is the authority; this translates it. A
-            # second identical row would appear in the picker as two rows a
-            # user cannot tell apart, and picking either is the same payout.
             raise ServiceError(
                 "This bank account is already saved",
                 409,
                 code=ErrorCode.BANK_ACCOUNT_ALREADY_SAVED,
             ) from exc
 
-        # The single-default constraint refused the flag, not the row: another
-        # save committed its default in the gap between the count and the
-        # insert. Save this destination without one.
         with db_transaction.atomic():
             return BankAccount.objects.create(
                 user=user,
@@ -167,9 +151,6 @@ def set_default(user: User, account_id: Any, *, is_default: bool = True) -> Bank
             )
         BankAccount.objects.filter(pk=account.pk).update(is_default=is_default)
 
-    # Re-read rather than trusting the in-flight instance: the refresh is what
-    # makes the return value the row as it is now stored, not as this caller
-    # wished it.
     account.refresh_from_db()
     return account
 
@@ -187,7 +168,6 @@ def delete(user: User, account_id: Any) -> uuid.UUID:
     account = get_user_bank_account(user, account_id)
     with db_transaction.atomic():
         locked = BankAccount.objects.select_for_update().get(pk=account.pk)
-        # EC-20: Block deletion while a payout to this bank account is in flight.
         in_flight = Withdrawal.objects.filter(
             bank_account=locked,
             status=WithdrawalStatus.PROCESSING,

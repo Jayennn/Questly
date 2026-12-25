@@ -38,7 +38,6 @@ class NotificationListTests(NotificationApiMixin):
             [row["id"] for row in data["results"]],
             [str(third.id), str(second.id), str(first.id)],
         )
-        # `seq` is ascending by insertion and descending in the page.
         seqs = [row["seq"] for row in data["results"]]
         self.assertEqual(seqs, sorted(seqs, reverse=True))
 
@@ -77,7 +76,6 @@ class NotificationListTests(NotificationApiMixin):
 
         self.assertEqual(len(seen), 5)
         self.assertEqual(set(seen), {str(row.id) for row in rows})
-        # No row appears twice, which is what the total order on `seq` buys.
         self.assertEqual(len(seen), len(set(seen)))
 
     def test_the_last_page_reports_no_cursor(self) -> None:
@@ -133,7 +131,6 @@ class NotificationListTests(NotificationApiMixin):
         data = self.list("?type=application_approved")
 
         self.assertEqual(len(data["results"]), 1)
-        # The badge is about the inbox, not about the filter being read.
         self.assertEqual(data["unread_count"], 2)
 
     def test_latest_seq_is_the_inbox_maximum_not_the_page_maximum(self) -> None:
@@ -177,7 +174,6 @@ class NotificationListTests(NotificationApiMixin):
         for _ in range(6):
             make_notification(self.user)
 
-        # Rows, latest_seq, unread_count: a page of any size costs the same.
         with self.assertNumQueries(3):
             self.list()
 

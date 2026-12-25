@@ -53,9 +53,6 @@ class CommissionTests(TestCase):
         self.assertEqual(net, Decimal("45000"))
 
     def test_an_odd_amount_rounds_half_up_and_the_parts_still_add_up(self) -> None:
-        # 10 percent of 33 333 is 3 333.3; half-up gives 3 333 and the remainder
-        # stays with the Adventurer. The point of the test is that net is the
-        # remainder, so no rupiah vanishes.
         commission, net = split_commission(Decimal("33333"))
 
         self.assertEqual(commission, Decimal("3333"))
@@ -209,7 +206,6 @@ class RefundTests(TestCase):
 
         refund_escrow(self.quest, self.giver)
 
-        # The guard is the hold's state, not an inference from the ledger.
         self.assertEqual(
             balance_for(account_for(self.giver)).available, Decimal("950000")
         )
@@ -244,8 +240,6 @@ class InvariantTests(TestCase):
         hold_for_quest(giver, quest)
         release_escrow(quest, adventurer)
 
-        # EXTERNAL_GATEWAY is a real account, so money entering and leaving the
-        # platform nets to zero across every account.
         self.assertEqual(global_sum(), Decimal("0"))
 
     def test_the_global_sum_is_zero_after_a_refund(self) -> None:
@@ -261,8 +255,6 @@ class InvariantTests(TestCase):
         quest = make_quest(giver)
         hold_for_quest(giver, quest)
 
-        # Nothing in the codebase updates an entry; this pins the expectation so
-        # a future "correction" is a deliberate decision, not an accident.
         before = list(LedgerEntry.objects.values_list("id", "amount", "direction"))
         refund_escrow(quest, giver)
         after = list(
@@ -335,7 +327,6 @@ class LifecycleEscrowTests(ThrottleIsolatedTestCase):
         self.assertEqual(
             self.post(f"/api/v1/quests/{quest_id}/start/", {}).status_code, 200
         )
-        # Completion requires evidence (E-34).
         attach_evidence(Quest.objects.get(id=quest_id), self.adventurer)
         self.assertEqual(
             self.post(f"/api/v1/quests/{quest_id}/complete/", {}).status_code, 200

@@ -131,8 +131,6 @@ def hold_for_quest(giver: User, quest: Quest) -> EscrowHold:
             },
         )
         if created:
-            # Audited inside the transaction: an entry written after the commit
-            # could describe a hold that rolled back.
             audit.record(
                 action=AuditAction.ESCROW_HELD,
                 object_type="quest",
@@ -194,9 +192,6 @@ def release_escrow(quest: Quest, adventurer: User) -> Release:
         hold.released_at = timezone.now()
         hold.save(update_fields=["status", "released_at"])
 
-        # The contract's E-36 side effect 8: the split and the ledger transaction
-        # id are what an Admin needs to explain a payout, so they are recorded
-        # rather than left to be reconstructed from the ledger.
         audit.record(
             action=AuditAction.ESCROW_RELEASED,
             object_type="quest",
@@ -223,8 +218,6 @@ def refund_escrow(quest: Quest, giver: User) -> EscrowHold | None:
     with transaction.atomic():
         hold = EscrowHold.objects.select_for_update().filter(quest=quest).first()
         if hold is None:
-            # A quest published before escrow existed, or one that never held
-            # funds. Nothing to return.
             return None
 
         if hold.status != EscrowStatus.HELD:

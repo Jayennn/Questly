@@ -41,9 +41,6 @@ def publish_quest(user: User, data: Mapping[str, Any]) -> Quest:
             code=ErrorCode.QUEST_INVALID,
         )
 
-    # The quest and its hold are one transaction: a published quest with no money
-    # behind it is an unfunded commitment, and a hold with no quest is money in
-    # limbo.
     with transaction.atomic():
         quest = cast(Quest, serializer.save(quest_giver=user))
         escrow.hold_for_quest(user, quest)

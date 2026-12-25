@@ -88,8 +88,6 @@ class AddTests(ThrottleIsolatedTestCase):
             self.user, {**ACCOUNT, "account_holder_name": "  BUDI   santoso "}
         )
 
-        # Normalized on the way in, so the stored name is the one that will be
-        # compared at payout time without carrying stray whitespace.
         self.assertEqual(account.account_holder_name, "BUDI santoso")
 
     def test_an_unverified_account_cannot_save_a_destination(self) -> None:
@@ -261,7 +259,6 @@ class DefaultTests(ThrottleIsolatedTestCase):
         self.assertFalse(
             BankAccount.objects.filter(user=self.user, is_default=True).exists()
         )
-        # The remaining account is still saved; it simply is not the default.
         self.assertTrue(BankAccount.objects.filter(pk=second.pk).exists())
 
 

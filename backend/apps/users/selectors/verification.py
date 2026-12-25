@@ -16,8 +16,6 @@ from apps.users.enums import VerificationDecision
 from apps.users.models import ReviewClaim, User, VerificationSubmission
 from config.errors import ErrorCode, ServiceError
 
-# A submission is a queue, not a stream: the page size is small because a
-# reviewer works through them by hand.
 DEFAULT_PAGE_SIZE = 20
 MAX_PAGE_SIZE = 100
 
@@ -97,10 +95,6 @@ def pending_for_review(
         )
     queryset = queryset.filter(status=status)
 
-    # `claimed=true` shows the caller's own claims; `false` shows what nobody has
-    # taken. The queue needs both: one list to continue what you started, another
-    # to pick up work — and an Admin should not have to read past other people's
-    # claims to find either.
     claimed = params.get("claimed")
     now = timezone.now()
     if claimed in ("true", True):

@@ -67,13 +67,10 @@ def register_user(data: Mapping[str, Any]) -> User:
             is_email_verified=False,
         ).first()
         if revived is not None:
-            # The same person finishing what they started: the submitted
-            # credentials replace whatever the abandoned attempt held.
             revived.username = str(validated.get("username", revived.username))
             revived.phone_number = str(
                 validated.get("phone_number", revived.phone_number)
             )
-            # `User` is a plain model, not `AbstractBaseUser`: hash by hand.
             revived.password = make_password(str(validated.get("password", "")))
             revived.save(
                 update_fields=["username", "phone_number", "password", "updated_at"]
@@ -83,18 +80,10 @@ def register_user(data: Mapping[str, Any]) -> User:
             try:
                 user = cast(User, serializer.save())
             except IntegrityError as exc:
-                # The uniqueness checks and the INSERT are not one statement, so
-                # two registrations racing for the same identifier both pass
-                # validation and the second lands on a constraint. That is the
-                # same refusal a duplicate gets, not a 500 — and it names the
-                # field that actually collided.
                 conflicts = {
                     field: ["is already taken"]
                     for field, lookup, value in (
                         ("username", "username__iexact", validated.get("username")),
-                        # `iexact`, because the serializer normalises to lowercase
-                        # and a row stored before that rule existed may still be
-                        # mixed case.
                         ("email", "email__iexact", validated.get("email")),
                         ("phone_number", "phone_number", validated.get("phone_number")),
                     )
@@ -109,10 +98,6 @@ def register_user(data: Mapping[str, Any]) -> User:
                     code=ErrorCode.VALIDATION_ERROR,
                 ) from exc
 
-    # Sent after the account row commits, so a mail failure cannot roll back a
-    # registration the user would then have to retry. A re-registration inside
-    # the resend window renews nothing — the code already in that inbox is still
-    # valid — so the cooldown gate covers both paths with one rule.
     if not cooldown_active(user.email):
         issue_otp(user.email)
     return user
@@ -155,9 +140,6 @@ def login(data: Mapping[str, Any]) -> tuple[User, dict[str, str]]:
         str(validated["password"]),
     )
     if not user.is_email_verified:
-        # A fresh code is sent unless the resend cooldown is still running, so
-        # the user can recover from an unverified login without hunting for the
-        # original email.
         if not cooldown_active(user.email):
             issue_otp(user.email)
         raise ServiceError(
@@ -186,8 +168,6 @@ def verify_email_otp(data: Mapping[str, Any]) -> tuple[User, dict[str, str]]:
 
     user = User.objects.filter(email__iexact=email).first()
     if user is None:
-        # Same refusal as a wrong code for an existing account: verify-otp must
-        # not become an account-enumeration oracle.
         raise ServiceError("Invalid verification code", 400, code=ErrorCode.OTP_INVALID)
 
     verify_otp_code(user.email, code)
@@ -273,8 +253,6 @@ def _authenticate(email: str, password: str) -> User:
     user = User.objects.filter(email__iexact=email).first()
 
     if user is None or not check_password(password, user.password):
-        # One message for both cases, so the endpoint cannot be used to discover
-        # which email addresses are registered.
         raise ServiceError(
             "Invalid credentials", 401, code=ErrorCode.INVALID_CREDENTIALS
         )
@@ -292,9 +270,6 @@ def _authenticate(email: str, password: str) -> User:
         )
 
     if user.account_status == AccountStatus.DEACTIVATED:
-        # Closed by its owner. Distinct from a sanction: there is no support
-        # conversation to reopen it, and the account row still exists only
-        # because the history it owns does.
         raise ServiceError(
             "Account is deactivated.", 403, code=ErrorCode.ACCOUNT_DEACTIVATED
         )

@@ -89,15 +89,11 @@ class WithdrawAssignmentTests(TestCase):
         self.assertEqual(caught.exception.code, ErrorCode.VALIDATION_ERROR)
 
     def test_the_escrow_stays_held_when_the_quest_reopens(self) -> None:
-        # The hold belongs to the quest, not to the assignment: the next
-        # Adventurer inherits it, and the Quest Giver is not asked to pay twice.
         quest, _ = accepted_quest(self.giver, self.adventurer)
 
         withdraw_assignment(self.adventurer, quest.id)
 
         self.assertEqual(EscrowHold.objects.get(quest=quest).status, EscrowStatus.HELD)
-        # `held_balance`, not `balance_for(...).held`: the ledger deliberately
-        # knows nothing about quests, and the wallet combines the two.
         self.assertEqual(held_balance(self.giver), Decimal("50000.00"))
 
     def test_the_trust_score_drops_because_the_completion_rate_did(self) -> None:
@@ -105,7 +101,6 @@ class WithdrawAssignmentTests(TestCase):
 
         result = withdraw_assignment(self.adventurer, quest.id)
 
-        # One withdrawal and no completed quest: 0% completion, 0% rating.
         self.assertEqual(str(result.gamification.trust.completion_rate), "0.00")
         self.adventurer.refresh_from_db()
         self.assertEqual(self.adventurer.trust_score, Decimal("0.00"))
@@ -150,8 +145,6 @@ class WithdrawAssignmentTests(TestCase):
         self.assertEqual(caught.exception.code, ErrorCode.QUEST_NOT_FOUND)
 
     def test_an_undecided_applicant_can_withdraw_without_penalty(self) -> None:
-        # Pending application withdrawal is allowed without Trust Score penalty
-        # and reverts the quest to `open` when no other pending apps remain.
         quest = make_quest(self.giver)
         applicant = make_user()
         QuestApplication.objects.create(quest=quest, adventurer=applicant)
@@ -179,8 +172,6 @@ class WithdrawAssignmentTests(TestCase):
         self.assertEqual(caught.exception.code, ErrorCode.APPLICATION_NOT_CANCELLABLE)
 
     def test_a_passed_deadline_is_refused_and_left_to_the_sweep(self) -> None:
-        # Expiry is T14's transition. Doing it here would mean a refused request
-        # that had already moved money.
         quest, application = accepted_quest(
             self.giver,
             self.adventurer,
@@ -199,9 +190,6 @@ class WithdrawAssignmentTests(TestCase):
         self.assertEqual(quest.status, QuestStatus.ACCEPTED)
 
     def test_reopening_clears_the_stale_lifecycle_timestamps(self) -> None:
-        # `accepted_at` and `started_at` describe the status the quest is in. A
-        # reopened quest that kept them would tell a client an assignment exists
-        # when it does not; the acceptance survives on the application row.
         quest, _ = accepted_quest(
             self.giver, self.adventurer, status=QuestStatus.IN_PROGRESS
         )
@@ -215,9 +203,6 @@ class WithdrawAssignmentTests(TestCase):
         self.assertIsNone(quest.started_at)
 
     def test_the_adventurer_may_reapply_after_withdrawing(self) -> None:
-        # The partial unique index only covers live applications, so the slot is
-        # free again — which is what "the quest can be reassigned" means for the
-        # same person, not just for a different one.
         quest, _ = accepted_quest(self.giver, self.adventurer)
         withdraw_assignment(self.adventurer, quest.id)
 
@@ -341,7 +326,6 @@ class AssignmentTimeoutTests(TestCase):
 
     @override_settings(ASSIGNMENT_START_GRACE_HOURS=6)
     def test_the_grace_period_comes_from_settings(self) -> None:
-        # start_by is 3 hours ago: closed under a 2-hour grace, open under 6.
         quest, _ = accepted_quest(
             self.giver,
             self.adventurer,
@@ -354,9 +338,6 @@ class AssignmentTimeoutTests(TestCase):
         self.assertEqual(quest.status, QuestStatus.ACCEPTED)
 
     def test_the_deadline_sweep_leaves_the_timeout_row_alone(self) -> None:
-        # Both sweeps would match this quest; only T13 may take it, because the
-        # application status records "never started" rather than "ran out of
-        # time". This is the guard that makes the order irrelevant.
         now = timezone.now()
         quest, application = self.closed_window_quest(
             start_by=now - timedelta(days=3),
@@ -386,8 +367,6 @@ class AssignmentTimeoutTests(TestCase):
         self.assertEqual(application.status, ApplicationStatus.TIMED_OUT)
 
     def test_a_started_quest_past_its_deadline_still_expires(self) -> None:
-        # T14's own case: the Adventurer started and then disappeared, so the
-        # deadline sweep must resolve it — nothing else can.
         now = timezone.now()
         quest, application = accepted_quest(
             self.giver,

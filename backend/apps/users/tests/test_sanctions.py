@@ -116,13 +116,9 @@ class SuspendTests(TestCase):
 
         self.user.refresh_from_db()
         self.assertEqual(self.user.account_status, AccountStatus.SUSPENDED)
-        # The earlier timestamp survives, so the second call does not pretend the
-        # sanction started now.
         self.assertEqual(result.previous_status, AccountStatus.SUSPENDED)
 
     def test_open_quests_are_left_alone(self) -> None:
-        # A suspension is reversible; cancelling would refund escrow and erase
-        # standing for a decision an Admin may reverse tomorrow.
         fund(self.user)
         quest = make_quest(self.user)
         hold_for_quest(self.user, quest)
@@ -169,8 +165,6 @@ class BanTests(TestCase):
 
         self.user.refresh_from_db()
         self.assertEqual(self.user.account_status, AccountStatus.BANNED)
-        # A ban never expires on its own; a stale expiry would let the sweep
-        # restore it.
         self.assertIsNone(self.user.sanction_expires_at)
 
     def test_a_ban_keeps_the_verification_record(self) -> None:
@@ -208,8 +202,6 @@ class BanTests(TestCase):
         self.assertEqual(other_admin.account_status, AccountStatus.ACTIVE)
 
     def test_a_pending_review_account_can_be_banned(self) -> None:
-        # The state a fraudulent applicant is most likely to be found in, and the
-        # one version 1.0 wrongly excluded.
         self.user.verification_status = VerificationStatus.PENDING_REVIEW
         self.user.save(update_fields=["verification_status"])
 
@@ -270,8 +262,6 @@ class BanTests(TestCase):
         self.assertEqual(result.released_assignments, 1)
 
     def test_a_release_does_not_reduce_the_trust_score(self) -> None:
-        # `cancelled_by_admin` is not `withdrawn` or `timed_out`: the Adventurer
-        # did not choose to leave, so the completion rate must not punish them.
         from apps.gamification.services import inputs_for
 
         giver = make_user()
@@ -299,7 +289,6 @@ class BanTests(TestCase):
         application.refresh_from_db()
         quest.refresh_from_db()
         self.assertEqual(application.status, ApplicationStatus.CANCELLED_BY_ADMIN)
-        # The owning quest is otherwise untouched: its Quest Giver keeps it.
         self.assertEqual(quest.status, QuestStatus.OPEN)
         self.assertEqual(result.closed_applications, 1)
 
@@ -389,7 +378,6 @@ class LiftTests(TestCase):
         with self.assertRaises(ServiceError) as caught:
             self.lift({"sanction_reason_code": "sanction_period_completed"})
 
-        # 422: the request is well-formed, the code cannot describe this sanction.
         self.assertEqual(caught.exception.status_code, 422)
         self.assertEqual(
             caught.exception.code, ErrorCode.SANCTION_PERIOD_COMPLETED_INVALID
@@ -474,8 +462,6 @@ class ExpireSuspensionsTests(TestCase):
         self.suspend_until(timezone.now() + timedelta(hours=1))
         out = StringIO()
 
-        # The command reads the clock itself, so it is exercised with a
-        # suspension that has already lapsed rather than a faked `now`.
         self.user.sanction_expires_at = timezone.now() - timedelta(minutes=1)
         self.user.save(update_fields=["sanction_expires_at"])
         call_command("expire_sanctions", stdout=out)
@@ -525,8 +511,6 @@ class SanctionEnforcementTests(TestCase):
         )
 
     def test_a_banned_accounts_existing_token_stops_working(self) -> None:
-        # Authentication refuses a non-active account on every request, so no
-        # token bookkeeping is needed for the ban to take effect.
         api = APIClient()
         token = json.loads(self.login().content)["data"]["tokens"]["access"]
         api.credentials(HTTP_AUTHORIZATION=f"Bearer {token}")

@@ -11,13 +11,11 @@ bun install
 bun dev
 ```
 
-Two processes, in this order:
+Start the API in one terminal and run the console in a second terminal from `admin/`.
 
 ```bash
-# terminal 1 — the API
 cd ../backend && direnv exec . .venv/bin/python manage.py runserver
 
-# terminal 2 — the console
 bun dev
 ```
 
@@ -36,8 +34,8 @@ comes from shell access:
 
 ```bash
 cd ../backend
-direnv exec . .venv/bin/python manage.py seed_admin      # admin@questly.app
-direnv exec . .venv/bin/python manage.py set_role <email> # later ones
+direnv exec . .venv/bin/python manage.py seed_admin
+direnv exec . .venv/bin/python manage.py set_role <email>
 ```
 
 A signed-in account without the `admin` role is refused at the login screen with
@@ -206,8 +204,8 @@ through `CORS_ALLOWED_ORIGINS` / `CORS_ALLOWED_ORIGIN_REGEXES`; see
 ## Checks
 
 ```bash
-bun run build   # tsc -b && vite build
-bun run lint    # oxlint
+bun run build
+bun run lint
 ```
 
 `bun run lint` reports one warning from `src/hooks/use-mobile.ts`, which is a

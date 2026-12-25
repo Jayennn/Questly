@@ -26,9 +26,6 @@ from apps.users.models import User
 from apps.wallet.enums import WithdrawalStatus
 from config.errors import ErrorCode, ServiceError
 
-# Quest statuses that are still somebody's obligation. `completed` is excluded
-# because the work is done and only the payout confirmation is left, which the
-# auto-release sweep can finish on the giver's behalf.
 RUNNING_QUEST_STATUSES = (
     QuestStatus.OPEN,
     QuestStatus.APPLIED,
@@ -68,9 +65,6 @@ def deactivate_account(user: User, password: Any) -> User:
 
 def _refuse_if_running(user: User) -> None:
     """Refuse while a quest or a payout is still in flight."""
-    # Imported here: `apps.quests.models` imports `apps.users.models`, and a
-    # module-level import would make the app registry order decide whether this
-    # module can load.
     from apps.quests.models import Quest, QuestApplication
 
     if (

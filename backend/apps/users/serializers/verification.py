@@ -51,9 +51,6 @@ class VerificationSubmitSerializer(serializers.Serializer):
     )
 
     def validate_birth_date(self, value: date | None) -> date | None:
-        # Refused in the future or before the format existed: a reviewer cannot
-        # compare either against a card, and accepting one would store a value
-        # that is wrong in a way nobody notices until a withdrawal is blocked.
         if value is None:
             return None
         if value > timezone.localdate():
@@ -64,9 +61,6 @@ class VerificationSubmitSerializer(serializers.Serializer):
 
     def validate_document_type(self, value: str) -> str:
         if value != "ktp":
-            # Its own message rather than a generic invalid choice: the contract
-            # names `UNSUPPORTED_DOCUMENT_TYPE` for exactly this, and "ktp is the
-            # only accepted value" is what the account holder needs to read.
             raise serializers.ValidationError("Only 'ktp' is accepted in this build.")
         return value
 

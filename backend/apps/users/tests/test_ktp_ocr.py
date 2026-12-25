@@ -40,7 +40,6 @@ class KtpOcrParserTests(SimpleTestCase):
         self.assertEqual(male_date, date(1997, 5, 14))
         self.assertEqual(male_gender, "LAKI-LAKI")
 
-        # Female encodes day + 40: 22 + 40 = 62 -> 22 Mar 1998.
         female_date, female_gender = decode_nik_birth_info("6471056203980002")
         self.assertEqual(female_date, date(1998, 3, 22))
         self.assertEqual(female_gender, "PEREMPUAN")

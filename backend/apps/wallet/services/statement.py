@@ -73,20 +73,11 @@ def read_statement(
         MAX_PAGE_SIZE,
     )
 
-    # Queried through LedgerEntry: django-stubs cannot see the reverse
-    # accessor declared on the other side of the foreign key.
     queryset: QuerySet[LedgerEntry] = LedgerEntry.objects.filter(
         account=account
     ).select_related("transaction")
     total = queryset.count()
 
-    # Newest first for reading, but the running balance needs the oldest first,
-    # so the page is built from a forward replay and then reversed.
-    #
-    # The replay loads every entry for this account. That is fine at the scale of
-    # a statement a person reads (hundreds of rows) and wrong for an account with
-    # millions: the fix is a SQL window function over `seq`, which this becomes
-    # when a real account exists to justify it.
     oldest_first = list(queryset.order_by("id"))
     running = Decimal("0.00")
     balance_after: dict[int, Decimal] = {}

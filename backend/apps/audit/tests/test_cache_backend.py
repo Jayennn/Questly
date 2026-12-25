@@ -62,25 +62,18 @@ class SharedCounterTests(ThrottleIsolatedTestCase):
     """
 
     def test_a_counter_written_by_one_worker_is_seen_by_another(self) -> None:
-        # Exactly what DRF's `SimpleRateThrottle` does: read the history list,
-        # append, write it back. Two instances here are two processes that share
-        # nothing but the table.
         worker_one = DatabaseCache(TABLE, {})
         worker_two = DatabaseCache(TABLE, {})
 
         history = worker_one.get("throttle_login_1.2.3.4", [])
         worker_one.set("throttle_login_1.2.3.4", [*history, 1.0], 60)
 
-        # The second worker sees the first worker's request, which is the whole
-        # point: it will refuse the request that would have been the 21st.
         self.assertEqual(worker_two.get("throttle_login_1.2.3.4"), [1.0])
 
         worker_two.set("throttle_login_1.2.3.4", [1.0, 2.0], 60)
         self.assertEqual(worker_one.get("throttle_login_1.2.3.4"), [1.0, 2.0])
 
     def test_a_counter_expires_rather_than_persisting(self) -> None:
-        # A throttle window that never ends is a permanent lockout, so the
-        # backend must honour the timeout it is given.
         worker = DatabaseCache(TABLE, {})
         worker.set("throttle_login_expiry", [1.0], 0)
 
@@ -108,8 +101,4 @@ class IsolationTests(ThrottleIsolatedTestCase):
     def test_c_the_isolated_backend_is_the_in_process_one(self) -> None:
         from django.core.cache import caches
 
-        # If the suite ever pointed at the shared table, `_pre_setup`'s
-        # `cache.clear()` would be deleting rows a running server is counting.
-        # Read through `caches`, not the `cache` proxy: the proxy is a
-        # `ConnectionProxy`, and `isinstance` against it asserts nothing.
         self.assertIsInstance(caches["default"], LocMemCache)

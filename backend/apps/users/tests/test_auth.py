@@ -53,9 +53,6 @@ class AuthTests(ApiTestMixin):
         self.assertEqual(self.get("/api/v1/users/me/").status_code, 401)
 
     def test_an_authentication_failure_uses_the_project_envelope(self) -> None:
-        # DRF answers {"detail": ...} before any view runs. A client should not
-        # have to understand two shapes, so the handler folds it into the same
-        # envelope every view uses.
         response = self.get("/api/v1/users/me/")
 
         body = self.body(response)
@@ -294,8 +291,6 @@ class RegisterTests(ApiTestMixin):
         user = User.objects.get(email="newcomer@questly.app")
         self.assertTrue(check_password(password, user.password))
 
-        # The account is created unverified, so login needs the OTP confirmed
-        # first; the code is in the message the registration sent.
         code = next(
             token
             for token in str(mail.outbox[0].body).split()

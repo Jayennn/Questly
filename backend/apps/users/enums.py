@@ -62,9 +62,4 @@ class VerificationDecision(models.TextChoices):
     PENDING = "pending"
     APPROVED = "approved"
     REJECTED = "rejected"
-    # A submission nobody decided within twice `pending_max_age_hours`. Terminal
-    # like the two verdicts, but it is not a verdict: nobody judged it, so the
-    # account returns to `unverified` and may resubmit. Without this state an
-    # abandoned submission would hold the account at `pending_review` forever,
-    # and `pending_review` cannot publish or withdraw.
     EXPIRED = "expired"

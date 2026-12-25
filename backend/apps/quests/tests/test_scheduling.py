@@ -36,15 +36,12 @@ from config.errors import ErrorCode, ServiceError
 from .helpers import fund, make_quest, make_user
 
 REASON = "Repeated harassment reported by three users."
-# test_scheduling.py -> tests -> quests -> apps -> backend -> questly
 DEPLOY = pathlib.Path(__file__).resolve().parents[4] / "deploy"
 
 
 class SweepCommandTests(TestCase):
     def setUp(self) -> None:
         self.giver = make_user()
-        # Funded once: several tests take an escrow hold, and a hold is what makes
-        # the timeout and auto-release paths meaningful.
         fund(self.giver)
         self.out = StringIO()
         self.err = StringIO()
@@ -106,9 +103,6 @@ class SweepCommandTests(TestCase):
         self.assertEqual(application.status, ApplicationStatus.TIMED_OUT)
 
     def test_the_timeout_runs_before_the_deadline_sweep(self) -> None:
-        # Both sweeps match this quest. The application must end up `timed_out`,
-        # which only happens if T13 got to the row first — the deadline sweep
-        # would record `expired`, and the completion rate would read differently.
         now = timezone.now()
         quest = make_quest(
             self.giver,
@@ -191,8 +185,6 @@ class SweepCommandTests(TestCase):
         self.assertEqual(quest.status, QuestStatus.OPEN)
 
     def test_a_failing_step_does_not_stop_the_others(self) -> None:
-        # The auto-release step is made to fail; the deadline sweep must still
-        # run, because a quest that cannot expire holds escrow.
         quest = self.overdue_quest()
 
         with override_settings(AUTO_RELEASE_HOURS=24):
@@ -297,12 +289,6 @@ class CadenceTests(TestCase):
         self.assertEqual(int(reconcile.group(1)), settings.RECONCILE_INTERVAL_MINUTES)
 
     def test_the_railway_schedules_match_the_settings(self) -> None:
-        # The IaC file is the third place the cadence is written down, and the
-        # one a Railway deployment actually runs. Railway schedules in UTC and
-        # refuses intervals closer than five minutes, so a setting that is not a
-        # multiple of five cannot be expressed there — which is why this fails
-        # here rather than shipping a schedule that silently differs from the
-        # documented one.
         iac = (DEPLOY.parent / ".railway" / "railway.ts").read_text()
 
         def interval(service_name: str) -> int:
@@ -318,15 +304,11 @@ class CadenceTests(TestCase):
         self.assertEqual(interval("sweep"), settings.SWEEP_INTERVAL_MINUTES)
         self.assertEqual(interval("reconcile"), settings.RECONCILE_INTERVAL_MINUTES)
 
-        # The maintenance sweep is daily, at the same time the systemd timer and
-        # the cron file use.
         self.assertIn('cronSchedule: "17 3 * * *"', iac)
         self.assertIn("manage.py purge_orphan_objects", iac)
         self.assertIn("manage.py purge_expired_documents", iac)
 
     def test_the_interval_cannot_be_zero(self) -> None:
-        # `_positive_int` refuses it at startup: a zero-minute schedule is a
-        # busy loop, and every sweep would run constantly.
         from django.core.exceptions import ImproperlyConfigured
 
         from config import settings as settings_module
@@ -338,8 +320,6 @@ class CadenceTests(TestCase):
         unit = (DEPLOY / "systemd" / "questly-sweep.service").read_text()
 
         self.assertIn("manage.py sweep", unit)
-        # The reconciliation belongs to the other unit: a network dependency must
-        # not be able to delay a quest from expiring.
         self.assertNotIn("reconcile", unit)
 
     def test_the_reconcile_unit_runs_both_commands(self) -> None:
@@ -349,11 +329,6 @@ class CadenceTests(TestCase):
         self.assertIn("manage.py reconcile_withdrawals", unit)
 
     def test_the_maintenance_unit_runs_both_storage_sweeps(self) -> None:
-        # Orphan objects and expired identity documents are the residue of a
-        # process dying mid-write and of a retention deadline passing. Neither is
-        # part of `sweep` — they touch S3, and a storage outage must not delay a
-        # quest from expiring — so a deployment that installs only the two quest
-        # timers leaves both to accumulate forever.
         unit = (DEPLOY / "systemd" / "questly-maintenance.service").read_text()
 
         self.assertIn("manage.py purge_orphan_objects", unit)
@@ -363,8 +338,6 @@ class CadenceTests(TestCase):
     def test_the_maintenance_timer_is_daily(self) -> None:
         timer = (DEPLOY / "systemd" / "questly-maintenance.timer").read_text()
 
-        # `Persistent=true` so a host that was down at 03:17 still runs it on
-        # boot: a sweep missed every night is a bucket that grows forever.
         self.assertIn("OnCalendar=", timer)
         self.assertIn("Persistent=true", timer)
 

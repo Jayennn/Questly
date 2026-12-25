@@ -50,9 +50,6 @@ def leaderboard(
         .values("user_id")
         .annotate(
             xp_earned=Sum("amount"),
-            # An award exists exactly when a quest was paid, and the unique
-            # constraint allows one per quest, so this is the same number as
-            # counting paid quests without the join.
             quests_completed=Count("id", filter=Q(reason=XpReason.QUEST_PAID)),
         )
         .order_by("-xp_earned", "user_id")[:limit]

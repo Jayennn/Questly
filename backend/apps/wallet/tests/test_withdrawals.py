@@ -42,8 +42,6 @@ from config.testing import ThrottleIsolatedTestCase
 PASSWORD = "Password123!"
 _SEQUENCE = count(1)
 
-# Captured before any patch, so the concurrency test can fall back to the real
-# implementation after simulating a stale read.
 real_balance = balance_for
 
 LEGAL_NAME = "Budi Santoso"
@@ -73,8 +71,6 @@ def make_user(
         ),
     )
     if verified and legal_name is not None:
-        # A verified account is one with an approved identity on file: that is
-        # where the name a payout must match comes from.
         VerificationSubmission.objects.create(
             user=user,
             legal_name=legal_name,
@@ -377,7 +373,6 @@ class GatewayFailureTests(ThrottleIsolatedTestCase):
         self.assertTrue(created)
         self.assertEqual(withdrawal.status, WithdrawalStatus.PROCESSING)
         self.assertEqual(withdrawal.failure_code, "GATEWAY_UNCONFIRMED")
-        # The reference id stands in for the payout id we never learned.
         self.assertEqual(withdrawal.provider_ref, withdrawal.external_id)
         self.assertLess(
             balance_for(account_for(self.user)).available, Decimal("1000000.00")
@@ -479,7 +474,6 @@ class InFlightRetryTests(ThrottleIsolatedTestCase):
         self.assertFalse(second_created)
         self.assertEqual(first.id, second.id)
         self.assertEqual(Withdrawal.objects.filter(user=self.user).count(), 1)
-        # The decisive assertion: one payout request, not two.
         self.assertEqual(len(calls), 1)
         self.assertEqual(global_sum(), Decimal("0.00"))
 
@@ -512,9 +506,6 @@ class InFlightRetryTests(ThrottleIsolatedTestCase):
         self.assertEqual(Withdrawal.objects.filter(user=self.user).count(), 2)
 
     def test_a_different_destination_proceeds_independently(self) -> None:
-        # Both destinations are named explicitly: the helper's "reuse the
-        # caller's account" picks whichever the database returns first, which
-        # would make both requests target the same account and test nothing.
         primary = make_bank_account(self.user)
         other = make_bank_account(
             self.user, bank_code="BNI", account_number="9876543210"
@@ -554,9 +545,6 @@ class InFlightRetryTests(ThrottleIsolatedTestCase):
         committed between the read and the reserve. Only the re-check performed
         while holding the account lock sees the truth.
         """
-        # A user whose real balance cannot cover the withdrawal; only the
-        # simulated stale read says it can. A fresh user, because `setUp` funds
-        # this class's user with a million.
         poor = make_user()
         fund(poor, "60000")
         stale = Balance(
@@ -633,7 +621,7 @@ class InFlightRetryTests(ThrottleIsolatedTestCase):
             )
         self.assertTrue(winner_created)
 
-        answers = iter([None])  # the pre-check sees nothing; the recovery is real
+        answers = iter([None])
 
         def racing_lookup(*args: Any, **kwargs: Any) -> Any:
             try:
@@ -653,7 +641,6 @@ class InFlightRetryTests(ThrottleIsolatedTestCase):
 
         self.assertFalse(recovered_created)
         self.assertEqual(recovered.id, winner.id)
-        # One row, so the constraint held and the loser created nothing.
         self.assertEqual(Withdrawal.objects.filter(user=self.user).count(), 1)
         self.assertEqual(
             LedgerTransaction.objects.filter(
@@ -705,8 +692,6 @@ class AmbiguousResolutionTests(ThrottleIsolatedTestCase):
             call_command("reconcile_withdrawals", stdout=StringIO())
 
         self.assertEqual(len(captured), 1)
-        # The same key as the original attempt, so the gateway returns the
-        # original payout instead of sending a second one.
         self.assertEqual(captured[0]["reference_id"], withdrawal.external_id)
         self.assertEqual(captured[0]["amount"], withdrawal.amount)
         self.assertEqual(captured[0]["bank_code"], withdrawal.bank_code)
@@ -742,7 +727,6 @@ class AmbiguousResolutionTests(ThrottleIsolatedTestCase):
         withdrawal.refresh_from_db()
         self.assertEqual(withdrawal.status, WithdrawalStatus.SUCCEEDED)
         self.assertEqual(withdrawal.provider_ref, "po-replayed")
-        # The ambiguity marker described a row in flight, not a settled one.
         self.assertEqual(withdrawal.failure_code, "")
         self.assertEqual(global_sum(), Decimal("0.00"))
 
@@ -926,8 +910,6 @@ class CallbackRoutingTests(ThrottleIsolatedTestCase):
         self.withdrawal = request_withdrawal(self.user)
 
     def payload(self, status: str, **overrides: Any) -> dict[str, Any]:
-        # Built from the row, because in test mode no gateway call happens and
-        # `provider_ref` stays the placeholder we generated.
         data: dict[str, Any] = {
             "payout_id": self.withdrawal.provider_ref,
             "reference_id": self.withdrawal.external_id,
@@ -1068,7 +1050,6 @@ class EndpointTests(ThrottleIsolatedTestCase):
         self.assertEqual(data["amount"], "100000.00")
         self.assertEqual(data["fee"], "2500.00")
         self.assertEqual(data["total_debited"], "102500.00")
-        # Provenance: the response names the saved account the details came from.
         self.assertEqual(
             data["bank_account_id"],
             str(BankAccount.objects.get(user=self.user).id),
@@ -1154,8 +1135,6 @@ class EndpointTests(ThrottleIsolatedTestCase):
     def test_an_unverified_account_answers_403(self) -> None:
         unverified = make_user(verified=False)
         fund(unverified, "1000000")
-        # A row written before the account lost its standing — the withdrawal path
-        # must refuse on its own, not rely on the save path having done so.
         account = make_bank_account(unverified)
         self.api.force_authenticate(unverified)
 
@@ -1343,8 +1322,6 @@ class ReconcileTests(ThrottleIsolatedTestCase):
         self.user = make_user()
         fund(self.user, "1000000")
         self.withdrawal = request_withdrawal(self.user)
-        # Test mode leaves `provider_ref` holding the reference id; a real
-        # create call would have replaced it with the payout id.
         Withdrawal.objects.filter(pk=self.withdrawal.pk).update(provider_ref="po-known")
         self.withdrawal.provider_ref = "po-known"
 
@@ -1425,8 +1402,6 @@ class ConcurrentSettlementTests(TransactionTestCase):
         self.user = make_user()
         fund(self.user, "1000000")
         self.withdrawal = request_withdrawal(self.user)
-        # A payout id, so the sweep reads the payout rather than replaying the
-        # create request; the sentinel path is covered elsewhere.
         Withdrawal.objects.filter(pk=self.withdrawal.pk).update(provider_ref="po-race")
         self.withdrawal.provider_ref = "po-race"
 
@@ -1542,7 +1517,6 @@ class ConcurrentBalanceTests(TransactionTestCase):
 
     def setUp(self) -> None:
         self.user = make_user()
-        # 1 000 000 against two 600 000 withdrawals: exactly one can succeed.
         fund(self.user, "1000000")
 
     def test_two_withdrawals_cannot_overdraw_the_wallet(self) -> None:
@@ -1590,8 +1564,6 @@ class ConcurrentBalanceTests(TransactionTestCase):
             thread.join(timeout=30)
 
         self.assertEqual(errors, [])
-        # Exactly one succeeded; the other was refused for lack of funds. Two
-        # successes would mean the wallet went negative.
         self.assertEqual(outcomes.count("accepted"), 1)
         self.assertEqual(outcomes.count(ErrorCode.INSUFFICIENT_BALANCE), 1)
         self.assertGreaterEqual(

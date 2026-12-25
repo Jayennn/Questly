@@ -11,8 +11,6 @@ from apps.users.models import User
 TWO_PLACES = Decimal("0.01")
 PERCENT = Decimal(100)
 MAX_RATING = Decimal(5)
-# EC-22: Anti-wash trading cap — at most 2 completed quests from the same
-# Quest Giver count toward an Adventurer's Trust Score completion volume.
 MAX_TRUST_QUESTS_PER_PAIR = 2
 
 

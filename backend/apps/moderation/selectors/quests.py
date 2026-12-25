@@ -10,8 +10,6 @@ from apps.quests.models import Quest
 
 def list_reported_quests(params: Mapping[str, Any]) -> dict[str, Any]:
     """E-54: the moderation queue, grouped by quest."""
-    # Live quests only, restricted before paging: a deleted quest has been dealt
-    # with, and counting it would make the total promise rows the page cannot show.
     ids, page, page_size, total = sorted_reported(
         ReportTargetType.QUEST,
         params,
@@ -25,9 +23,6 @@ def list_reported_quests(params: Mapping[str, Any]) -> dict[str, Any]:
     for quest_id in ids:
         quest = quests.get(quest_id)
         if quest is None:
-            # Unreachable through the API — deletion is soft — but the reports
-            # outlive their target by design, so a row deleted from the shell is
-            # skipped rather than crashing the queue.
             continue
         entry = reports[quest_id]
         latest = entry["latest"]

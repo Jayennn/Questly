@@ -77,7 +77,6 @@ class LevelThresholdTests(TestCase):
 
 class TrustFormulaTests(TestCase):
     def test_no_ratings_and_one_paid_quest_is_the_completion_weight(self) -> None:
-        # 0% rating * 0.6 + 100% completion * 0.4
         trust = compute_trust(
             TrustInputs(
                 completed_paid=1,
@@ -106,8 +105,6 @@ class TrustFormulaTests(TestCase):
     def test_the_rating_is_normalised_to_a_percentage_before_weighting(
         self,
     ) -> None:
-        # 4.7 / 5 = 94.00%; 94 * 0.6 + 100 * 0.4 = 96.40. The contract's worked
-        # example, and the reason a raw 1-5 rating is not multiplied by 0.6.
         trust = compute_trust(
             TrustInputs(
                 completed_paid=17,
@@ -120,7 +117,6 @@ class TrustFormulaTests(TestCase):
         self.assertEqual(str(trust.score), "96.40")
 
     def test_a_mixed_record_rounds_half_up(self) -> None:
-        # 2/3 = 66.666...% -> 66.67; 66.67*0.6 + 0*0.4 = 40.002 -> 40.00
         trust = compute_trust(
             TrustInputs(
                 completed_paid=0,
@@ -170,7 +166,6 @@ class RecalculateTests(TestCase):
         paid_quest(self.giver, self.adventurer)
 
         self.adventurer.refresh_from_db()
-        # One completion, no ratings: 0 * 0.6 + 100 * 0.4
         self.assertEqual(str(self.adventurer.trust_score), "40.00")
 
     def test_recalculating_twice_gives_the_same_numbers(self) -> None:

@@ -19,20 +19,9 @@ from urllib.parse import parse_qs, unquote, urlsplit
 from corsheaders.defaults import default_headers
 from django.core.exceptions import ImproperlyConfigured
 
-# Build paths inside the project like this: BASE_DIR / 'subdir'.
 BASE_DIR = Path(__file__).resolve().parent.parent
 
 
-# Quick-start development settings - unsuitable for production
-# See https://docs.djangoproject.com/en/6.1/howto/deployment/checklist/
-
-# SECURITY WARNING: keep the secret key used in production secret!
-#
-# Read from the environment, never committed. This value signs every JWT
-# (SIMPLE_JWT defaults SIGNING_KEY to SECRET_KEY), so anyone holding it can mint
-# a token for any account: a leaked key is not a weak key, it is an
-# authentication bypass. .env holds the development value and is gitignored;
-# .env.example documents the variable.
 SECRET_KEY = os.environ.get("DJANGO_SECRET_KEY")
 
 if not SECRET_KEY:
@@ -43,12 +32,6 @@ if not SECRET_KEY:
         'get_random_secret_key as g; print(g())"'
     )
 
-# SECURITY WARNING: don't run with debug turned on in production!
-#
-# Read from the environment, and defaulting to **off**: a debug page prints the
-# settings on any 500, including SECRET_KEY and XENDIT_SECRET_KEY, so the safe
-# value is the one you get by forgetting to set anything. Development opts in
-# with DJANGO_DEBUG=true in `.env`.
 DEBUG = os.environ.get("DJANGO_DEBUG", "false").strip().lower() in (
     "1",
     "true",
@@ -56,15 +39,6 @@ DEBUG = os.environ.get("DJANGO_DEBUG", "false").strip().lower() in (
     "on",
 )
 
-# Hosts the API will answer for.
-#
-# A wildcard here lets anyone point a domain at the server and have Django accept
-# it, which defeats the host check rather than configuring it. The default covers
-# local development; deployment sets DJANGO_ALLOWED_HOSTS to the real hostnames.
-#
-# Django refuses to start with an empty list and DEBUG off, which is the intended
-# behaviour: a deployment that forgot to set hosts should fail loudly rather than
-# accept every Host header.
 ALLOWED_HOSTS = [
     host.strip()
     for host in os.environ.get(
@@ -74,20 +48,10 @@ ALLOWED_HOSTS = [
     if host.strip()
 ]
 
-# The hostname the platform routed to, when it tells us.
-#
-# Railway generates the service's `*.up.railway.app` address after the service
-# exists, so it cannot be written into `DJANGO_ALLOWED_HOSTS` ahead of time; it
-# injects `RAILWAY_PUBLIC_DOMAIN` into the container instead. Appending it keeps
-# that variable for what only a human knows — a custom domain — and a
-# deployment that sets neither still starts, because the defaults above are
-# non-empty and `DEBUG` is off.
 _platform_public_host = os.environ.get("RAILWAY_PUBLIC_DOMAIN", "").strip()
 if _platform_public_host:
     ALLOWED_HOSTS.append(_platform_public_host)
 
-
-# Application definition
 
 INSTALLED_APPS = [
     "django.contrib.admin",
@@ -96,10 +60,8 @@ INSTALLED_APPS = [
     "django.contrib.sessions",
     "django.contrib.messages",
     "django.contrib.staticfiles",
-    # Third-party apps
     "rest_framework",
     "corsheaders",
-    # Local apps
     "apps.users",
     "apps.quests",
     "apps.wallet",
@@ -109,26 +71,13 @@ INSTALLED_APPS = [
     "apps.moderation",
     "apps.notifications",
     "apps.chat",
-    # The project's own settings package is an app for one reason: it holds the
-    # cache table's model, and a table created by a migration is a table every
-    # environment gets. It has no views, no urls and no admin registrations.
     "config",
 ]
 
 MIDDLEWARE = [
-    # First, so every response below it carries `X-Request-ID` and every log line
-    # written while serving the request can name it — including the ones written
-    # by middleware that runs before the view.
     "config.middleware.RequestIDMiddleware",
     "django.middleware.security.SecurityMiddleware",
-    # Serves the Django admin's assets out of STATIC_ROOT. The API and the admin
-    # share one container: there is no separate static host, and `manage.py
-    # collectstatic` is what fills the directory (at image build time, see
-    # `backend/Dockerfile`). It sits directly after SecurityMiddleware because
-    # that is the position the middleware expects.
     "whitenoise.middleware.WhiteNoiseMiddleware",
-    # Before CommonMiddleware, so a CORS preflight is answered without reaching
-    # the view or the authentication layer.
     "corsheaders.middleware.CorsMiddleware",
     "django.contrib.sessions.middleware.SessionMiddleware",
     "django.middleware.common.CommonMiddleware",
@@ -158,19 +107,6 @@ TEMPLATES = [
 WSGI_APPLICATION = "config.wsgi.application"
 
 
-# Database
-# https://docs.djangoproject.com/en/6.1/ref/settings/#databases
-#
-# PostgreSQL is used when DATABASE_URL or POSTGRES_DB is set; a platform that
-# provisions the database hands one URL, docker-compose.yml hands the parts.
-# `DATABASE_URL` wins when both are present, so moving a deployment's database
-# is one variable rather than six. Without either the project falls back to a
-# local SQLite file, so the app still runs with no server up.
-
-# `postgresql://user:password@host:port/name?sslmode=require`, as Railway, Heroku
-# and the rest of them hand it over. The password is percent-encoded by every
-# one of them, so it is decoded here rather than passed through, and `sslmode`
-# is the one query parameter psycopg acts on.
 _database_url = os.environ.get("DATABASE_URL", "").strip()
 
 if _database_url:
@@ -217,75 +153,17 @@ else:
     }
 
 
-# Cache
-#
-# **The backend is shared, not per-process.** Django's default is
-# `LocMemCache`, which is a dictionary inside one worker: with N workers behind a
-# load balancer, a rate limit of 20/minute becomes N x 20/minute, because each
-# process counts only the requests it happened to receive. The throttle counters
-# are the first thing that depends on this being shared, and the only thing today.
-#
-# `DatabaseCache` rather than Redis: the deployment already has exactly one
-# stateful service (PostgreSQL, `docker-compose.yml` and `deploy/`), and adding a
-# second one to hold a handful of short-lived counters would be a new process to
-# supervise, back up, secure and monitor. The counters are written once per
-# request that carries a throttle scope and expire within their window, so the
-# cost is a count, a read and a write on a connection the request has already
-# opened — which is why `MAX_ENTRIES` below is sized rather than left at a round
-# number. If a future workload makes that the bottleneck,
-# `django.core.cache.backends.redis.RedisCache` is a drop-in replacement here —
-# the table below is the only thing to delete.
-#
-# The table is created by a migration (`config/migrations/0001_initial.py`),
-# so `manage.py migrate` is the whole setup. `config/models.py` explains why the
-# table has a model when the backend never uses the ORM.
 CACHES = {
     "default": {
         "BACKEND": "django.core.cache.backends.db.DatabaseCache",
         "LOCATION": "questly_cache",
-        # Django's default, stated because it is the ceiling on how long a
-        # throttle counter outlives its own expiry if a sweep never runs.
         "TIMEOUT": 300,
         "OPTIONS": {
-            # Sized to the working set, not to a round number. Two facts decide it,
-            # both from `django/core/cache/backends/db.py`:
-            #
-            # 1. `_base_set` runs `SELECT COUNT(*)` over the table on **every**
-            #    write, so this number is also the cost every throttled request
-            #    pays. A bound of 100 000 would be a 100 000-row scan on the login
-            #    path.
-            # 2. `_cull` — the only thing that deletes expired rows — runs *only*
-            #    when the count exceeds the bound. Nothing sweeps expired entries
-            #    below it, so the table really does grow to the bound and sit
-            #    there. A bound far above the live working set is a table full of
-            #    dead keys.
-            #
-            # The working set is `scopes x distinct clients per window` for the
-            # seven scopes in `DEFAULT_THROTTLE_RATES`: two keyed by IP per minute
-            # (`login`, `webhook`), one by IP per hour (`register`), two by user
-            # per hour (`top-up`, `withdrawal`), two by user per day
-            # (`verification`, `report`). A few thousand is generous for this
-            # product's traffic; 10 000 is roughly three times that.
-            #
-            # `CULL_FREQUENCY` stays at Django's 3, so a cull removes expired rows
-            # and, if that is not enough, trims to two thirds — the table
-            # oscillates between about 6 700 and 10 000 rows.
-            #
-            # **Not Django's default of 300.** At 300 the cull is frequent enough
-            # to evict *live* counters in cache-key order, which resets a client's
-            # budget mid-window — the shared ceiling this backend exists to enforce
-            # would silently stop holding.
-            #
-            # The lever, if the live working set ever approaches the bound: raise
-            # this. The symptom of it being too low is a rate limit that lets more
-            # through than its rate says.
             "MAX_ENTRIES": 10_000,
         },
     }
 }
 
-# Password validation
-# https://docs.djangoproject.com/en/6.1/ref/settings/#auth-password-validators
 
 AUTH_PASSWORD_VALIDATORS = [
     {
@@ -305,9 +183,6 @@ AUTH_PASSWORD_VALIDATORS = [
 ]
 
 
-# Internationalization
-# https://docs.djangoproject.com/en/6.1/topics/i18n/
-
 LANGUAGE_CODE = "en-us"
 
 TIME_ZONE = "UTC"
@@ -317,19 +192,6 @@ USE_I18N = True
 USE_TZ = True
 
 
-# Logging
-#
-# One JSON object per line, with the request id on every record. `config.log_config`
-# explains the format and what it redacts; this block is only the wiring.
-#
-# **Root level, not per-logger levels.** The sweeps, the ledger and the gateway
-# callbacks all log through their own module loggers, and a per-logger table here
-# would be a list to keep in step with every new module. `DJANGO_LOG_LEVEL` raises
-# or lowers the whole tree, which is the knob an operator actually wants.
-#
-# `disable_existing_loggers` is False because Django configures its own loggers
-# (`django.request`, `django.security`) before this runs; dropping them would
-# silence the 500s that matter most.
 LOGGING = {
     "version": 1,
     "disable_existing_loggers": False,
@@ -340,8 +202,6 @@ LOGGING = {
         "json": {"()": "config.log_config.JsonFormatter"},
     },
     "handlers": {
-        # stdout, not a file: `deploy/` captures it into the journal, and a
-        # container's log stream is where a deployment already reads from.
         "console": {
             "class": "logging.StreamHandler",
             "formatter": "json",
@@ -352,17 +212,12 @@ LOGGING = {
         "handlers": ["console"],
         "level": os.environ.get("DJANGO_LOG_LEVEL", "INFO"),
     },
-    # `django.request` logs a 500 at ERROR and a 4xx at WARNING; both are worth
-    # keeping, and the id makes either traceable to the response a client saw.
     "loggers": {
         "django.request": {
             "handlers": ["console"],
             "level": "INFO",
             "propagate": False,
         },
-        # The development server logs every request here. Kept at WARNING so a
-        # local run is not one JSON line per static file; `django.request` is the
-        # logger that carries the responses that matter.
         "django.server": {
             "handlers": ["console"],
             "level": "WARNING",
@@ -371,38 +226,14 @@ LOGGING = {
     },
 }
 
-# Static files (CSS, JavaScript, Images)
-# https://docs.djangoproject.com/en/6.1/howto/static-files/
 
-# The leading slash is load-bearing: a relative URL resolves against the current
-# path, so `/admin/login/` would look for `/admin/static/admin/css/base.css` and
-# the admin would render unstyled on every page below the root.
 STATIC_URL = "/static/"
 
-# Where `collectstatic` writes. A deployment serves this directory (or the
-# object storage behind it) for the Django admin, which is the only thing in this
-# project with static assets: the API serves JSON, and the admin console in
-# `admin/` is a separate Vite build with its own output. Set explicitly so the
-# command has a destination rather than Django's unset default.
 STATIC_ROOT = os.environ.get("DJANGO_STATIC_ROOT", str(BASE_DIR / "staticfiles"))
 
 DEFAULT_AUTO_FIELD = "django.db.models.BigAutoField"
 
 
-# Email
-# https://docs.djangoproject.com/en/6.1/topics/email/#topic-email-configuration
-#
-# Django 6.1 configures mailers through `MAILERS`. The deprecated
-# `EMAIL_BACKEND`/`EMAIL_HOST`/... settings cannot be defined alongside it, so
-# the environment variables below are read here and handed to the default
-# mailer's `OPTIONS` rather than assigned as module settings.
-#
-# Transactional mail (OTP verification, password reset) goes through an HTTPS
-# API — Brevo (`BREVO_API_KEY`) or Resend (`RESEND_API_KEY`) — because HTTPS
-# works on every Railway tier, whereas outbound SMTP ports (25/465/587) are
-# blocked on non-Pro plans. When neither key is set, the console backend is
-# used instead: messages print to stdout, which is right locally and wrong in
-# a deployment (`check --deploy` reports it as `mail.E001`).
 _BREVO_EMAIL_BACKEND = "config.mail.BrevoEmailBackend"
 _RESEND_EMAIL_BACKEND = "config.mail.ResendEmailBackend"
 _CONSOLE_EMAIL_BACKEND = "django.core.mail.backends.console.EmailBackend"
@@ -458,15 +289,11 @@ def _email_mailer() -> dict[str, object]:
 
 MAILERS = {"default": _email_mailer()}
 
-# For Brevo, set `DEFAULT_FROM_EMAIL` to your verified Sender address (e.g.
-# `Questly <you@gmail.com>`). For Resend without a verified domain, this
-# defaults to `Questly <onboarding@resend.dev>`.
 DEFAULT_FROM_EMAIL = os.environ.get("DEFAULT_FROM_EMAIL", "").strip() or (
     "Questly <onboarding@resend.dev>" if _RESEND_API_KEY else "webmaster@localhost"
 )
 
 
-# Django REST Framework
 def _throttle_rate(scope: str, default: str) -> str:
     """The rate for one throttle scope, overridable per environment.
 
@@ -475,11 +302,6 @@ def _throttle_rate(scope: str, default: str) -> str:
     should fail at startup with a sentence, not as a 500 during a payment.
     """
     raw = os.environ.get(f"DJANGO_THROTTLE_{scope}", default).strip()
-    # Checked against DRF's own format — `<count>/<period>`, where only the first
-    # letter of the period matters, so `min`, `minute` and `m` are all a minute.
-    # Validated here rather than at the first request that trips: a typo in an
-    # environment variable should fail at startup with a sentence, not as a 500
-    # during a payment.
     try:
         count, period = raw.split("/", 1)
         valid = int(count) >= 1 and period[:1].lower() in {"s", "m", "h", "d"}
@@ -504,85 +326,27 @@ REST_FRAMEWORK = {
         "rest_framework.renderers.JSONRenderer",
         "rest_framework.renderers.BrowsableAPIRenderer",
     ],
-    # DRF's own auth errors answer {"detail": ...} before any view runs; this
-    # handler folds them into the same envelope the views use.
     "EXCEPTION_HANDLER": "config.exceptions.envelope_exception_handler",
-    # Rate limits, per scope. Opt-in per view rather than a global default: a
-    # blanket limit punishes the cheap reads that make the app feel responsive,
-    # while the endpoints that cost money or reach an external service are the
-    # ones that need a ceiling.
-    # `MethodScopedThrottle` extends DRF's scoped throttle with one rule: a limit
-    # may name the methods it applies to. A path can carry a cheap read and an
-    # expensive write, and only the write should spend the allowance.
     "DEFAULT_THROTTLE_CLASSES": [
         "config.throttling.MethodScopedThrottle",
     ],
-    # The numbers are product decisions, not gateway limits. Each is read from
-    # the environment with the product default below, because the right ceiling
-    # for production is the wrong one for a developer running the API collection
-    # ten times in an afternoon — and a limit that trips on ordinary work is one
-    # people disable, and a disabled limit protects nothing.
-    #
-    # `DJANGO_THROTTLE_<SCOPE>` overrides one rate. `.env.example` documents
-    # them; CI and production use the defaults.
     "DEFAULT_THROTTLE_RATES": {
-        # Each call creates a real invoice at the payment gateway. A loop here
-        # burns the gateway's rate limit and pollutes the merchant dashboard,
-        # and in live mode it is a way to probe the account.
         "top-up": _throttle_rate("TOP_UP", "30/hour"),
-        # Xendit retries a callback six times, and a burst is legitimate; the
-        # ceiling exists so an unauthenticated endpoint cannot be flooded.
         "webhook": _throttle_rate("WEBHOOK", "240/min"),
-        # Login is the credential-guessing surface. Keyed by IP for an
-        # unauthenticated caller, which is why it cannot be tighter: a shared
-        # address (office, carrier NAT) would lock out everyone at once. A
-        # per-account lockout is the right complement and does not exist yet.
         "login": _throttle_rate("LOGIN", "20/min"),
-        # Registration writes a row per call.
         "register": _throttle_rate("REGISTER", "20/hour"),
-        # OTP guessing surface: 6 digits with 5 attempts per code, but a bot can
-        # request fresh codes; keyed by IP like login.
         "otp-verify": _throttle_rate("OTP_VERIFY", "20/min"),
-        # Resends send mail; the per-email 60s cooldown is the primary guard.
         "otp-resend": _throttle_rate("OTP_RESEND", "10/hour"),
-        # A submission writes a row and queues an identity review. Bounded so a
-        # loop cannot bury the reviewer, and generous enough that a rejection
-        # followed by a corrected resubmission is not punished.
-        # Three submissions per day per account. The contract says "3 per 24
-        # hours"; DRF's period vocabulary has `day` but not `24h`, and a review is
-        # a person's time — a fourth upload in a day is a client retry loop rather
-        # than a user trying again.
         "verification": _throttle_rate("VERIFICATION", "3/day"),
-        # Each call sends money out of the system. The tightest ceiling of any
-        # scope here, because a loop does not just pollute a dashboard.
         "withdrawal": _throttle_rate("WITHDRAWAL", "10/hour"),
-        # E-66: an Admin resolving a payout by hand. Tight because each call is a
-        # money movement — a refund or a settlement — and an operator works one
-        # row at a time, so a legitimate session never approaches this.
         "withdrawal-reconcile": _throttle_rate("WITHDRAWAL_RECONCILE", "60/hour"),
-        # A report writes a row and enters the Admin queue. Ten a day is the
-        # contract's value; a lower limit would stop a genuinely harassed user.
         "report": _throttle_rate("REPORT", "10/day"),
-        # E-34: an evidence upload writes an object and a row, and each call is
-        # the decode of an image. Generous per quest — `EVIDENCE_MAX_ITEMS` bounds
-        # the useful count anyway — and the scope exists so a loop cannot fill the
-        # bucket.
         "chat": _throttle_rate("CHAT", "30/min"),
         "evidence": _throttle_rate("EVIDENCE", "60/hour"),
-        # E-50/E-51: device registration writes a row and is reachable by any
-        # signed-in account. A real client registers once per launch, so a
-        # generous ceiling is still far above ordinary use.
         "device": _throttle_rate("DEVICE", "60/hour"),
     },
 }
 
-# Cross-origin requests
-# https://github.com/adamchainz/django-cors-headers
-#
-# The mobile client is not same-origin, and the web build of the Expo app is a
-# browser origin, so the API has to answer preflights. Origins come from the
-# environment: a wildcard here would be a credential-leaking default the moment
-# this is deployed.
 
 CORS_ALLOWED_ORIGINS = [
     origin.strip()
@@ -593,41 +357,20 @@ CORS_ALLOWED_ORIGINS = [
     if origin.strip()
 ]
 
-# Origin patterns, for deployments whose origins are not known ahead of time —
-# Vercel preview deployments get a fresh `<project>-<hash>-<scope>.vercel.app`
-# hostname per build. Kept separate from the exact-origin list so a deployment
-# can allow its own fixed origins plus the preview pattern without listing every
-# preview URL. Comma-separated regular expressions.
 CORS_ALLOWED_ORIGIN_REGEXES = [
     pattern.strip()
     for pattern in os.environ.get("CORS_ALLOWED_ORIGIN_REGEXES", "").split(",")
     if pattern.strip()
 ]
 
-# Origins trusted for unsafe requests carrying a CSRF token. The API itself
-# authenticates with a bearer token rather than a cookie, so this guards the
-# Django admin and any cookie-backed views; Django accepts a `https://*.host`
-# wildcard entry for subdomains. Comma-separated origins.
 CSRF_TRUSTED_ORIGINS = [
     origin.strip()
     for origin in os.environ.get("CSRF_TRUSTED_ORIGINS", "").split(",")
     if origin.strip()
 ]
 
-# The app sends its JWT in a header, not a cookie, so credentials stay off.
 CORS_ALLOW_CREDENTIALS = False
 
-# `X-Request-ID` and `Cache-Control` are not in django-cors-headers' defaults,
-# so they have to be listed for a cross-origin browser client to use them:
-#
-# - **Allow** `x-request-id`, or the preflight rejects a request that sends it —
-#   the "preserve an incoming id" path would then only work for `curl`.
-# - **Allow** `cache-control`, because the admin console sends
-#   `Cache-Control: no-store` when reading verification detail / e-KTP URLs.
-# - **Expose** `X-Request-ID`, or a cross-origin caller cannot read it back.
-#   Both clients carry the id on the error they build (`ApiError.requestId`);
-#   the error body carries the same value, so a client that never reads headers
-#   still has it.
 CORS_ALLOW_HEADERS = [
     *default_headers,
     "x-request-id",
@@ -635,14 +378,6 @@ CORS_ALLOW_HEADERS = [
     "idempotency-key",
 ]
 CORS_EXPOSE_HEADERS = ["X-Request-ID"]
-
-# Quest timing
-#
-# A Quest Giver names `start_by` per quest; the Adventurer may start until that
-# time plus this grace period, after which the assignment times out. The window
-# lives in settings rather than in the service so the value can change without a
-# code edit, and so the future timeout worker and the start endpoint read the
-# same number.
 
 
 def _flag(name: str, default: bool) -> bool:
@@ -695,169 +430,55 @@ def _positive_int(name: str, default: int) -> int:
 
 ASSIGNMENT_START_GRACE_HOURS = _positive_int("ASSIGNMENT_START_GRACE_HOURS", 2)
 
-# Auto-release of a completed quest
-#
-# A Quest Giver who stops answering must not leave the Adventurer's money in
-# escrow forever. After this window the platform confirms on their behalf, through
-# the same release path as the confirm endpoint.
-#
-# `AUTO_RELEASE_ENABLED` exists because the sweep is a policy, not a law: a
-# deployment that wants confirmation to be strictly manual can turn it off, and
-# `confirmation_deadline.auto_release_enabled` then reports `false` to clients
-# instead of promising a release that will never come. Both values are read from
-# the environment so the worker and the API cannot disagree about them.
 AUTO_RELEASE_ENABLED = _flag("AUTO_RELEASE_ENABLED", True)
 
 AUTO_RELEASE_HOURS = _positive_int("AUTO_RELEASE_HOURS", 24)
 
-# The platform's cut of a completed quest. Locked at 10 percent by the product,
-# but read from settings so the release calculation cannot hard-code it in one
-# place and drift from another.
 COMMISSION_RATE = 0.10
 
-# Gamification
-#
-# XP is awarded once per paid quest and never removed, so a level cannot fall.
-# The thresholds are the locked table from Spec §10.2: configuration data, not
-# logic, because a revised table is a product decision and must not require a
-# schema or code change. Index 0 is level 1, so the list is ordered ascending and
-# its length is the number of configured levels.
 XP_PER_PAID_QUEST = 10
 LEVEL_XP_THRESHOLDS = (0, 30, 80, 150, 250, 400, 600, 850, 1150, 1500)
 
-# Trust Score weights, locked at 0.6 / 0.4 by Spec §13.1. The rating is converted
-# to a percentage first: a 1-5 value times 0.6 added to a 0-100 rate produces a
-# maximum of 43, which is not a score on any scale a user can read.
 TRUST_RATING_WEIGHT = 0.60
 TRUST_COMPLETION_WEIGHT = 0.40
 
-# How long a paid quest accepts ratings, from `paid_at` (FR-035). Read at call
-# time so a test can close the window without waiting three days.
 RATING_WINDOW_DAYS = 3
 
-# The zone the leaderboard's week and month are measured in. Jakarta rather than
-# UTC because the product is Indonesian: a "weekly" board that resets at 07:00
-# local time would be a different board from the one users expect.
 LEADERBOARD_TIMEZONE = os.environ.get("LEADERBOARD_TIMEZONE", "Asia/Jakarta")
 
-# Scheduling
-#
-# The sweeps are what make the state machine finish on its own: a quest past its
-# deadline expires, a ghosted assignment times out, a quiet Quest Giver's escrow
-# is released, a suspension lapses. Without a timer they are commands nobody
-# runs, and the product behaves as though every deadline were advisory.
-#
-# Two cadences, because the work differs in kind:
-#
-# - `SWEEP_INTERVAL_MINUTES` — the internal transitions. Cheap, idempotent, and
-#   every one is a no-op when nothing is due, so running it more often than
-#   necessary costs a few queries. The contract asks for 5 minutes.
-# - `RECONCILE_INTERVAL_MINUTES` — the gateway reconciliation. Each run makes
-#   outbound calls to Xendit, so it is slower on purpose: a network dependency
-#   must not be able to delay a quest from expiring.
-#
-# These values are the source of truth. `deploy/systemd/*.timer` carries the same
-# numbers, and a test asserts the two agree — a schedule that drifts from the
-# documented cadence is the failure this setting exists to prevent.
 SWEEP_INTERVAL_MINUTES = _positive_int("SWEEP_INTERVAL_MINUTES", 5)
 RECONCILE_INTERVAL_MINUTES = _positive_int("RECONCILE_INTERVAL_MINUTES", 30)
 
-# Identity verification
-#
-# A submission is reviewed by a person, so three numbers govern the queue:
-#
-# - `REVIEW_CLAIM_TTL_MINUTES` — how long one Admin's exclusive claim on a
-#   submission lasts before another may take it. Long enough to read a document
-#   and decide, short enough that an abandoned claim does not strand a submission.
-# - `PENDING_MAX_AGE_HOURS` — an undecided submission older than this is
-#   escalated in the queue; at twice this age it expires, because an abandoned
-#   submission otherwise holds the account at `pending_review` forever.
-# - `KTP_RETENTION_YEARS` — how long the document is kept after the decision.
-#
-# On the retention number: UU 8/2010 Pasal 21(2) and POJK 8/2023 Pasal 63(1)(a)
-# require financial service providers to keep customer identity documents for at
-# least five years from the end of the business relationship. Questly is not
-# enumerated in UU 8/2010 Pasal 17, so that floor does not apply to it directly —
-# but it does apply if the platform is ever treated as a payment service provider,
-# and UU 27/2022 Pasal 21 requires the retention period to be stated in the
-# privacy notice and Pasal 43 requires deletion once the data is no longer needed.
-# Five years is the shortest period that satisfies all three readings, and it is a
-# setting so the number can change without a migration.
-# Object storage for identity documents
-#
-# S3-compatible, pointed at MinIO locally and at real S3 in a deployment — the
-# same client, a different endpoint. The bucket is private and every read is a
-# presigned URL, so there is no configuration here that can make a document
-# public.
-#
-# `KTP_BUCKET_NAME` is deliberately not defaulted to the same bucket as anything
-# else: identity documents are the one class that must not share a bucket with
-# quest evidence, because a misconfigured policy on the shared bucket would
-# expose both.
 KTP_BUCKET_NAME = os.environ.get("KTP_BUCKET_NAME", "questly-ktp")
 
-# Quest completion evidence (E-34) lives in its own bucket for the same reason
-# identity documents do, mirrored: the two are the classes of image this platform
-# stores about a person, and a policy mistake on a shared bucket would expose
-# both. They are also read by different people — a KTP by one claiming reviewer,
-# evidence by the two participants — so the access rules cannot be one policy.
 EVIDENCE_BUCKET_NAME = os.environ.get("EVIDENCE_BUCKET_NAME", "questly-evidence")
 
-# Profile photos. A third bucket rather than a prefix in either of the other
-# two: an avatar is public-facing (it is drawn on quest cards), while a KTP and a
-# proof of work are not. Giving the public class its own bucket is what lets the
-# other two stay readable only by signature.
 AVATAR_BUCKET_NAME = os.environ.get("AVATAR_BUCKET_NAME", "questly-avatar")
 AVATAR_MAX_BYTES = _positive_int("AVATAR_MAX_BYTES", 5 * 1024 * 1024)
-# A circle 96px across is the smallest avatar the profile screen draws without
-# upscaling; anything below it would be visibly soft.
 AVATAR_MIN_WIDTH = _positive_int("AVATAR_MIN_WIDTH", 96)
 AVATAR_MIN_HEIGHT = _positive_int("AVATAR_MIN_HEIGHT", 96)
 
 AWS_ACCESS_KEY_ID = os.environ.get("AWS_ACCESS_KEY_ID", "")
 AWS_SECRET_ACCESS_KEY = os.environ.get("AWS_SECRET_ACCESS_KEY", "")
 AWS_S3_ENDPOINT_URL = os.environ.get("AWS_S3_ENDPOINT_URL", "")
-# The address a *reader* uses for a presigned URL, which is not always the one
-# the server writes through. Locally the API reaches MinIO at 127.0.0.1, while a
-# phone reaches it through `adb reverse` or the LAN address — a URL signed for
-# 127.0.0.1 opens nowhere on the device. Defaults to the write endpoint, so a
-# deployment that does not need the split configures nothing.
 AWS_S3_PUBLIC_ENDPOINT_URL = os.environ.get(
     "AWS_S3_PUBLIC_ENDPOINT_URL", AWS_S3_ENDPOINT_URL
 )
 AWS_S3_REGION_NAME = os.environ.get("AWS_S3_REGION_NAME", "us-east-1")
-# Path-style addressing: MinIO serves buckets as `/bucket/key`, not as
-# `bucket.host/key`, and without this every request 404s against a local server.
 AWS_S3_ADDRESSING_STYLE = os.environ.get("AWS_S3_ADDRESSING_STYLE", "path")
 AWS_S3_SIGNATURE_VERSION = "s3v4"
 
-# An object written without a committed row is deleted within this bound (§3.11
-# step 5). An orphan is not a submission: it is the residue of a failed upload,
-# and leaving it is both a privacy leak and a bill.
 ORPHAN_OBJECT_MAX_AGE_HOURS = _positive_int("ORPHAN_OBJECT_MAX_AGE_HOURS", 24)
 
-# Bounds on an identity document (§3.11). The dimensions are a floor: a smaller
-# image cannot be read. The ceiling on pixels lives in
-# `apps.users.services.documents`, because it is a property of the decoder rather
-# than a policy anyone would want to tune per deployment.
 KTP_MAX_BYTES = _positive_int("KTP_MAX_BYTES", 5 * 1024 * 1024)
 KTP_MIN_WIDTH = _positive_int("KTP_MIN_WIDTH", 640)
 KTP_MIN_HEIGHT = _positive_int("KTP_MIN_HEIGHT", 480)
 
-# Bounds on quest evidence (E-34). Looser than the identity limits: proof of work
-# is read by a person deciding whether a task was done, not by a reviewer
-# comparing an identity number, so the floor only has to make the image legible.
 EVIDENCE_MAX_BYTES = _positive_int("EVIDENCE_MAX_BYTES", 8 * 1024 * 1024)
 EVIDENCE_MIN_WIDTH = _positive_int("EVIDENCE_MIN_WIDTH", 320)
 EVIDENCE_MIN_HEIGHT = _positive_int("EVIDENCE_MIN_HEIGHT", 240)
-# How many photos one quest may carry. A completion proof is a handful of
-# pictures; a hundred is a storage bill and a reviewer's afternoon.
 EVIDENCE_MAX_ITEMS = _positive_int("EVIDENCE_MAX_ITEMS", 5)
 
-# Which moderator assesses an upload. A dotted path, imported at call time, so a
-# deployment can point this at a real image-moderation provider without touching
-# the service. The default is deterministic and offline — see
-# `apps.quests.services.moderation`.
 EVIDENCE_MODERATOR = os.environ.get(
     "EVIDENCE_MODERATOR", "apps.quests.services.moderation.LocalModerator"
 )
@@ -868,21 +489,10 @@ IMAGE_MODERATION_SIMULATION = os.environ.get(
 ).lower() in ("true", "yes", "1", "on")
 POLL_BACKFILL_MAX_ROWS = _positive_int("POLL_BACKFILL_MAX_ROWS", 500)
 
-# Push delivery (E-47 to E-51).
-#
-# The notification row is the durable record; the push is an optimisation on top
-# of it (API-CONTRACT §16.2). This build ships a dispatcher that makes no network
-# call, because there is no Expo credential to make one with and a test must not
-# dial out. A deployment that has credentials sets this to its own
-# `PushDispatcher` implementation and nothing else changes — the same seam
-# `EVIDENCE_MODERATOR` uses.
 PUSH_DISPATCHER = os.environ.get(
     "PUSH_DISPATCHER", "apps.notifications.services.push.LocalDispatcher"
 )
 
-# Cursor listings (API-CONTRACT §3.7, rule 4). A cursor older than this is
-# refused rather than honoured: paging from a position whose rows may have been
-# deleted is how a client skips a row without ever seeing it.
 CURSOR_TTL_HOURS = _positive_int("CURSOR_TTL_HOURS", 24)
 
 REVIEW_CLAIM_TTL_MINUTES = _positive_int("REVIEW_CLAIM_TTL_MINUTES", 30)
@@ -890,41 +500,17 @@ PENDING_MAX_AGE_HOURS = _positive_int("PENDING_MAX_AGE_HOURS", 168)
 KTP_RETENTION_YEARS = _positive_int("KTP_RETENTION_YEARS", 5)
 PRESIGNED_URL_TTL_SECONDS = _positive_int("PRESIGNED_URL_TTL_SECONDS", 600)
 
-# Payment gateway (Xendit)
-#
-# Money enters a wallet only after the gateway confirms a settled payment, never
-# when the client asks. These values are the credentials for that call and for
-# verifying the callback that follows it.
-#
-# `XENDIT_MODE` exists so that running against the sandbox is the default and
-# going live is a decision rather than an accident: a live key with MODE=test is
-# refused at startup, because in that combination a demo run would move real
-# money. Both directions of the mismatch are refused, so neither can be a typo
-# that costs a customer their balance.
 
 XENDIT_MODE = os.environ.get("XENDIT_MODE", "test").strip().lower()
 XENDIT_SECRET_KEY = os.environ.get("XENDIT_SECRET_KEY", "").strip()
 XENDIT_WEBHOOK_TOKEN = os.environ.get("XENDIT_WEBHOOK_TOKEN", "").strip()
 XENDIT_API_URL = os.environ.get("XENDIT_API_URL", "https://api.xendit.co").rstrip("/")
 
-# How long a top-up stays payable. Xendit's default is 24 hours; an hour keeps a
-# forgotten pending top-up from sitting in the statement for a day.
 XENDIT_INVOICE_TTL_SECONDS = int(os.environ.get("XENDIT_INVOICE_TTL_SECONDS", "3600"))
 
-# Bounds on one top-up. Not a gateway limit: a product decision, so a fat finger
-# typing an extra zero is refused before an invoice is created.
 TOP_UP_MIN_AMOUNT = Decimal(os.environ.get("TOP_UP_MIN_AMOUNT", "10000"))
 TOP_UP_MAX_AMOUNT = Decimal(os.environ.get("TOP_UP_MAX_AMOUNT", "10000000"))
 
-# Withdrawals
-#
-# `WITHDRAWAL_FEE` is charged on top of the amount and is refunded if the payout
-# fails, so a withdrawal that did not happen costs nothing. It exists because the
-# gateway charges per disbursement: on a small quest the platform's 10 percent
-# commission is close to the cost of sending the money, so absorbing it silently
-# would make a successful quest a loss.
-#
-# The bounds are product decisions, not gateway limits.
 WITHDRAWAL_FEE = Decimal(os.environ.get("WITHDRAWAL_FEE", "2500"))
 WITHDRAWAL_MIN_AMOUNT = Decimal(os.environ.get("WITHDRAWAL_MIN_AMOUNT", "10000"))
 WITHDRAWAL_MAX_AMOUNT = Decimal(os.environ.get("WITHDRAWAL_MAX_AMOUNT", "10000000"))
@@ -945,8 +531,6 @@ if XENDIT_SECRET_KEY:
 elif XENDIT_MODE == "live":
     raise ImproperlyConfigured("XENDIT_MODE is 'live' but XENDIT_SECRET_KEY is unset.")
 
-# JSON Web Tokens
-# https://django-rest-framework-simplejwt.readthedocs.io/
 
 SIMPLE_JWT = {
     "ACCESS_TOKEN_LIFETIME": timedelta(minutes=60),
@@ -956,52 +540,19 @@ SIMPLE_JWT = {
     "USER_ID_CLAIM": "user_id",
 }
 
-# Deployment hardening
-#
-# Every switch below is off unless the deployment turns it on, so a local run
-# over plain HTTP needs no configuration at all: `http://127.0.0.1:8000` keeps
-# working with `DEBUG=true`, and the mobile web build keeps reaching it.
-#
-# `manage.py check --deploy` is the checklist this block answers; the variables
-# are named in `deploy/README.md` and `.env.example`. Setting them in a local
-# `.env` would break development — a secure-only cookie is never sent over
-# `http://`, and `SECURE_SSL_REDIRECT` turns the dev server into a redirect loop.
 
-# The deployment terminates TLS at a proxy and forwards the scheme. Without this
-# Django sees every request as plain HTTP, so `request.is_secure()` is false
-# behind a real HTTPS deployment — which makes `SECURE_SSL_REDIRECT` redirect
-# forever and a secure cookie never set. Only enabled when a trusted proxy really
-# sets the header: a client can send `X-Forwarded-Proto` itself otherwise.
 if _flag("DJANGO_BEHIND_TLS_PROXY", False):
     SECURE_PROXY_SSL_HEADER = ("HTTP_X_FORWARDED_PROTO", "https")
 
 SECURE_SSL_REDIRECT = _flag("DJANGO_SECURE_SSL_REDIRECT", False)
 
-# Paths the redirect leaves alone. A platform healthchecks the deployment from
-# its own hostname over plain HTTP and requires a 2xx, so a `301` to HTTPS fails
-# the deploy before any traffic arrives. The two probes are the exemption
-# because they are the only routes that must answer a request TLS was not
-# terminated for, and they return nothing a plain-HTTP caller could not already
-# read.
 SECURE_REDIRECT_EXEMPT = [r"^api/v1/health(/ready)?/?$"]
 
-# Secure-only cookies. The app authenticates with a bearer token rather than a
-# cookie, so these guard the Django admin and the CSRF token rather than the API
-# session — still worth setting, and still off locally where the scheme is http.
 SESSION_COOKIE_SECURE = _flag("DJANGO_SECURE_COOKIES", False)
 CSRF_COOKIE_SECURE = SESSION_COOKIE_SECURE
 
-# HSTS. 0 is Django's "do not send the header", which is the only correct value
-# for a host that is not HTTPS-only: a browser that caches the header against a
-# plain-HTTP development host cannot be told to forget it.
 SECURE_HSTS_SECONDS = _non_negative_int("DJANGO_SECURE_HSTS_SECONDS", 0)
 SECURE_HSTS_INCLUDE_SUBDOMAINS = _flag("DJANGO_SECURE_HSTS_INCLUDE_SUBDOMAINS", False)
 SECURE_HSTS_PRELOAD = _flag("DJANGO_SECURE_HSTS_PRELOAD", False)
 
-# How long a database connection is reused between requests. 0 closes it every
-# time, which is right for tests and development; a deployment behind a pooler
-# sets this to the pooler's own idle timeout at most.
 CONN_MAX_AGE = _non_negative_int("DJANGO_CONN_MAX_AGE", 0)
-
-# Referrer policy and content-type sniffing are Django defaults (same-origin,
-# nosniff) and are left alone rather than restated.

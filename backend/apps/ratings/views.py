@@ -34,9 +34,6 @@ def submit(request: Request, quest_id: uuid.UUID) -> Response:
                 "review": result.rating.review,
                 "created_at": result.rating.created_at.isoformat(),
             },
-            # Both scores are returned because the change is the point: a
-            # client that only showed the new one would make the number look
-            # like it had always been there.
             "reviewee": {
                 "id": str(result.reviewee.id),
                 "trust_score_before": str(result.trust_before),

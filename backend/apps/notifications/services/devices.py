@@ -23,8 +23,6 @@ from apps.notifications.models import PushDevice
 from apps.users.models import User
 from config.errors import ErrorCode, ServiceError
 
-# Expo's documented token forms. Both prefixes are in use depending on the SDK
-# that minted the token, so both are accepted.
 TOKEN_PATTERN = re.compile(
     r"^(?:ExponentPushToken|ExpoPushToken)\[[A-Za-z0-9_\-]{10,64}\]$"
 )
@@ -80,9 +78,6 @@ def register(user: User, data: Mapping[str, Any]) -> PushDevice:
                 last_seen_at=timezone.now(),
             )
 
-        # The same token, possibly a different account. Reassigning is the only
-        # correct answer: the device is the thing that receives, and it belongs
-        # to whoever is signed in on it now.
         device.user = user
         device.platform = platform
         device.last_seen_at = timezone.now()

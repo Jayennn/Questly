@@ -36,8 +36,6 @@ class Migration(migrations.Migration):
     ]
 
     operations = [
-        # The value is written before the choices change, so no row is ever in a
-        # state the new field definition does not list.
         migrations.RunPython(pending_to_pending_review, pending_review_to_pending),
         migrations.AlterField(
             model_name="user",

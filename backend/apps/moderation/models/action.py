@@ -56,10 +56,6 @@ class ModerationAction(models.Model):
         related_name="moderation_actions",
     )
     action = models.CharField(max_length=32, choices=ModerationActionType.choices)
-    # What the decision was about. Kept on the row rather than derived through
-    # the report, because an action taken without a report has nothing to derive
-    # it from. 32 rather than 16: a verification decision names
-    # `user_verification`, which is longer than any report target type.
     target_type = models.CharField(max_length=32, blank=True)
     target_id = models.UUIDField(null=True, blank=True)
     reason = models.TextField(blank=True)

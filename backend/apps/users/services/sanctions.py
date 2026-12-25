@@ -41,8 +41,6 @@ from config.errors import ErrorCode, ServiceError
 MIN_REASON_LENGTH = 10
 MAX_REASON_LENGTH = 500
 
-# The five locked values (contract §3.12). `sanction_period_completed` is the one
-# that cannot apply to a ban: a ban has no period to complete.
 REASON_CODES = frozenset(
     {
         "appeal_accepted",
@@ -60,8 +58,6 @@ class SanctionResult:
     user: User
     previous_status: str
     previous_sanctioned_at: datetime | None
-    # Quests and assignments the ban had to resolve. Zero for a suspension, which
-    # deliberately leaves them alone.
     cancelled_quests: int = 0
     released_assignments: int = 0
     closed_applications: int = 0
@@ -236,7 +232,6 @@ def _flag_active_quests_on_suspend(
                 )[:1000],
             )
 
-        # Notify the counterparty so they know admin moderation is reviewing.
         if quest.quest_giver.id == user.id:
             accepted = (
                 QuestApplication.objects.select_related("adventurer")
@@ -278,8 +273,6 @@ def suspend(
                 code=ErrorCode.ACCOUNT_ALREADY_BANNED,
             )
 
-        # Idempotent on an already-suspended account, as the contract requires:
-        # a retried request must not fail, and must not lose the earlier reason.
         previous = user.account_status
         previous_at = user.sanctioned_at
         already = user.account_status == AccountStatus.SUSPENDED
@@ -354,7 +347,6 @@ def ban(admin: User, user_id: uuid.UUID, data: Mapping[str, Any]) -> SanctionRes
         user.account_status = AccountStatus.BANNED
         user.sanctioned_by = admin
         user.sanctioned_at = timezone.now()
-        # A ban never expires on its own; only a lift ends it.
         user.sanction_expires_at = None
         user.save(
             update_fields=[
@@ -448,23 +440,18 @@ def lift(
             reason_code == SUSPENSION_ONLY_REASON
             and user.account_status == AccountStatus.BANNED
         ):
-            # 422 rather than 400: the request is well-formed, the code simply
-            # cannot describe this sanction. A ban has no period to complete.
             raise ServiceError(
                 "sanction_period_completed cannot apply to a ban",
                 422,
                 code=ErrorCode.SANCTION_PERIOD_COMPLETED_INVALID,
             )
 
-        # Raw column: pyright's django-stubs does not model `<fk>_id`.
         sanctioned_by = user.sanctioned_by_id  # type: ignore[attr-defined]
         if (
             sanctioned_by == admin.id
             and admin.id == user.id
             and not _is_only_active_admin(admin)
         ):
-            # Unreachable today — `_target` refuses self-sanction — but kept as
-            # the guard's home so a future path that allows it cannot skip it.
             raise ServiceError(
                 "You imposed this sanction and are not the only active admin",
                 403,
@@ -508,9 +495,6 @@ def lift(
             },
         )
 
-        # Spec §4.5 item 3: restoring access is a separate decision and the
-        # account holder must learn it happened. `account_status` is read after
-        # the save, so the payload cannot describe a state that was not written.
         notify(
             recipient=user,
             type=NotificationType.SANCTION_LIFTED,
@@ -545,8 +529,6 @@ def expire_suspensions(now: datetime | None = None) -> list[User]:
     for user_id in due:
         with transaction.atomic():
             user = User.objects.select_for_update().filter(id=user_id).first()
-            # Re-read under the lock: an Admin may have lifted it, or banned the
-            # account, since the id list was taken.
             if user is None or user.account_status != AccountStatus.SUSPENDED:
                 continue
             if user.sanction_expires_at is None or user.sanction_expires_at > moment:
@@ -576,8 +558,6 @@ def expire_suspensions(now: datetime | None = None) -> list[User]:
                     "previous_status": AccountStatus.SUSPENDED,
                 },
             )
-            # The sanction-expiry worker (§19) sends the same notification an
-            # Admin lift does, with the code that says which happened.
             notify(
                 recipient=user,
                 type=NotificationType.SANCTION_LIFTED,
@@ -641,15 +621,11 @@ def _resolve_ban_side_effects(user: User, now: datetime) -> dict[str, int]:
     released = 0
     closed = 0
 
-    # 1. Quests this user owns that nobody has been accepted for. Cancelled with a
-    #    full refund: the work can no longer be offered by this account.
     owned = Quest.objects.select_for_update().filter(
         quest_giver=user,
         status__in=(QuestStatus.OPEN, QuestStatus.APPLIED),
     )
     for quest in owned:
-        # Read before the bulk update: the applicants are who the notification
-        # is for, and `.update()` returns a count.
         closed_rows = list(
             QuestApplication.objects.filter(
                 quest=quest,
@@ -672,8 +648,6 @@ def _resolve_ban_side_effects(user: User, now: datetime) -> dict[str, int]:
                 "updated_at",
             ]
         )
-        # E-60 closes the quest, so every applicant is told it was cancelled —
-        # by an Admin, which is what `cancelled_by` distinguishes (§16.2).
         notify_many(
             recipients=[row.adventurer for row in closed_rows],
             type=NotificationType.QUEST_CANCELLED,
@@ -685,11 +659,6 @@ def _resolve_ban_side_effects(user: User, now: datetime) -> dict[str, int]:
         )
         cancelled += 1
 
-    # 2. Assignments this user holds as the Adventurer. Released through the same
-    #    transition a timeout uses, so the quest reopens or expires by its
-    #    deadline. The application is `cancelled_by_admin`, not `withdrawn` or
-    #    `timed_out`, so the completion rate does not count it: the Adventurer did
-    #    not choose to leave, and a sanction is not a failure to deliver.
     held = QuestApplication.objects.select_related("quest").filter(
         adventurer=user, status=ApplicationStatus.ACCEPTED
     )
@@ -702,8 +671,6 @@ def _resolve_ban_side_effects(user: User, now: datetime) -> dict[str, int]:
         )
         released += 1
 
-    # 3. Undecided applications on other people's quests. Closed so the applicant
-    #    never occupies a slot a Quest Giver could accept.
     closed = QuestApplication.objects.filter(
         adventurer=user, status=ApplicationStatus.APPLIED
     ).update(status=ApplicationStatus.CANCELLED_BY_ADMIN, decided_at=now)

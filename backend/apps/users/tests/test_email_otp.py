@@ -81,7 +81,6 @@ class EmailOtpTests(ApiTestMixin):
         self.assertEqual(data["user"]["email"], self.email)
         self.assertTrue(User.objects.get(email=self.email).is_email_verified)
 
-        # The code is single-use.
         again = self.verify(latest_code())
         self.assertEqual(again.status_code, 400)
         self.assertEqual(self.body(again)["error"]["code"], ErrorCode.OTP_EXPIRED)
@@ -111,7 +110,6 @@ class EmailOtpTests(ApiTestMixin):
                 self.body(response)["error"]["code"], ErrorCode.OTP_INVALID
             )
 
-        # The code is gone: even the right one is now expired.
         response = self.verify(code)
         self.assertEqual(response.status_code, 400)
         self.assertEqual(self.body(response)["error"]["code"], ErrorCode.OTP_EXPIRED)
@@ -159,8 +157,6 @@ class EmailOtpTests(ApiTestMixin):
         self.assertEqual(len(mail.outbox), 1)
 
     def test_unverified_login_returns_email_not_verified_and_sends_code(self) -> None:
-        # Registration already sent one code and started the cooldown, so the
-        # first login does not resend.
         first = self.post(
             "/api/v1/auth/login/", {"email": self.email, "password": PASSWORD}
         )
@@ -170,7 +166,6 @@ class EmailOtpTests(ApiTestMixin):
         )
         self.assertEqual(len(mail.outbox), 1)
 
-        # Once the cooldown passes, the same login sends a fresh code.
         cache.delete(_cooldown_key(self.email))
         second = self.post(
             "/api/v1/auth/login/", {"email": self.email, "password": PASSWORD}

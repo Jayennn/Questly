@@ -66,18 +66,12 @@ def evidence(request: Request, quest_id: uuid.UUID) -> Response:
 
 
 def _upload(request: Request, quest_id: uuid.UUID) -> Response:
-    # DRF's default parsers already include `MultiPartParser`, and `request.data`
-    # merges the uploaded part with the form fields — the same shape the identity
-    # submission reads. Reaching into `request.FILES` instead would need a parser
-    # declaration this view does not want (it would apply to the `GET` too).
     payload = cast(dict[str, Any], request.data)
     try:
         row = evidence_service.add_evidence(request.user, quest_id, payload.get("file"))
     except ServiceError as exc:
         return serviceErrorResponse(exc)
 
-    # Signed once, here: the response is the client's first and only grant for
-    # this object until it lists the evidence, and the listing issues its own.
     url, expires_at = evidence_service.presigned_url(row.object_key)
     return successResponse(
         message="Evidence uploaded",

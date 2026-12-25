@@ -29,11 +29,8 @@ from apps.users.models import User
 from config.errors import ErrorCode, ServiceError
 from config.storage import avatar_storage
 
-# What Pillow reports, mapped to the extension used in the key.
 ALLOWED_FORMATS = {"JPEG": "jpg", "PNG": "png", "WEBP": "webp"}
 
-# A decompression bomb is a small file that decodes to gigabytes. An avatar needs
-# a fraction of a phone photo's pixels; the ceiling is a 415 rather than a swap.
 MAX_DECODED_PIXELS = 20_000_000
 
 
@@ -171,8 +168,6 @@ def store_avatar(key: str, avatar: ValidatedAvatar) -> None:
     try:
         avatar_storage().save(key, body)
     except Exception as exc:
-        # 503: storage being unreachable is a dependency failure, not a bad
-        # request, and the client should retry rather than change the file.
         raise ServiceError(
             "Object storage is unavailable", 503, code=ErrorCode.STORAGE_UNAVAILABLE
         ) from exc
@@ -215,8 +210,6 @@ def orphan_objects(now: Any = None) -> list[str]:
     cutoff = moment - timedelta(hours=settings.ORPHAN_OBJECT_MAX_AGE_HOURS)
 
     storage = avatar_storage()
-    # `avatar_key=""` is the "no photo" state, not a reference to an object, so
-    # it is excluded and the set keeps meaning "keys a row points at".
     referenced = set(
         User.objects.exclude(avatar_key="").values_list("avatar_key", flat=True)
     )
@@ -228,7 +221,6 @@ def orphan_objects(now: Any = None) -> list[str]:
             continue
         modified = entry.last_modified
         if modified is not None and modified > cutoff:
-            # Too young to judge: the row may still be committing.
             continue
         orphans.append(key)
 
@@ -255,8 +247,6 @@ def set_avatar(user: User, raw: Any) -> User:
     user.save(update_fields=["avatar_key", "updated_at"])
 
     if previous:
-        # After the commit, so a rolled-back row change cannot leave the only
-        # copy of the old photo deleted.
         transaction.on_commit(lambda: _delete(previous))
 
     return user

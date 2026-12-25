@@ -39,8 +39,6 @@ from apps.wallet.services.ledger import ZERO, Balance, Entry, post
 from config.errors import ErrorCode, ServiceError
 from config.testing import ThrottleIsolatedTestCase
 
-# Captured before any patch, so a test can simulate a stale read and then fall
-# back to the real implementation.
 real_balance = balance_for
 
 
@@ -246,7 +244,6 @@ class ConstraintTests(ThrottleIsolatedTestCase):
                 ],
             )
 
-        # The savepoint rolled the journal back, so nothing is half-written.
         self.assertFalse(
             LedgerTransaction.objects.filter(idempotency_key="genuine-key").exists()
         )
@@ -377,8 +374,6 @@ class EscrowGuardTests(ThrottleIsolatedTestCase):
     def test_a_stale_pre_check_cannot_overdraw(self) -> None:
         from apps.wallet.services import escrow as escrow_service
 
-        # Leave 500,000 available against a 600,000 hold, so only the stale
-        # pre-check can make it look affordable.
         transfer(
             source=account_for(self.user),
             destination=external_account(),
@@ -403,9 +398,6 @@ class EscrowGuardTests(ThrottleIsolatedTestCase):
 
         quest = make_quest(self.user, 600000, 8)
 
-        # `hold_for_quest` imports `balance_for` from `ledger` at call time, so
-        # patching the ledger module reaches both its pre-check and `post()`'s
-        # own read. The counter makes only the first call — the pre-check — lie.
         with (
             patch.object(ledger_module, "balance_for", side_effect=lying_balance),
             self.assertRaises(ServiceError) as caught,
@@ -413,7 +405,6 @@ class EscrowGuardTests(ThrottleIsolatedTestCase):
             hold_for_quest(self.user, quest)
 
         self.assertEqual(caught.exception.code, ErrorCode.INSUFFICIENT_BALANCE)
-        # Nothing was debited: the refusal happens before any entry is written.
         self.assertEqual(
             balance_for(account_for(self.user)).available, Decimal("500000.00")
         )
@@ -655,7 +646,6 @@ class ConcurrentReservationTests(TransactionTestCase):
         self.assertEqual(errors, [])
         final = balance_for(account).available
         self.assertGreaterEqual(final, Decimal("0.00"))
-        # Either the debit was refused and only the credit landed, or both did.
         self.assertIn(final, {Decimal("2500000.00"), Decimal("1000000.00")})
         self.assertEqual(
             outcomes.count("debited") + outcomes.count(ErrorCode.INSUFFICIENT_BALANCE),

@@ -103,9 +103,6 @@ class Report(models.Model):
     class Meta:
         ordering = ("-created_at", "id")
         constraints = [
-            # One live report per reporter per target. A second tap on Report must
-            # not create a second row, while a *resolved* report must not block
-            # reporting the same thing again if it recurs.
             models.UniqueConstraint(
                 fields=["reporter", "target_type", "target_id"],
                 condition=models.Q(

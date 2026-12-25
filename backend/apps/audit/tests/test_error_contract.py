@@ -31,7 +31,6 @@ from config.exceptions import _CODE_BY_STATUS
 
 SOURCE_ROOTS = ("apps", "config")
 
-# Files that define or enumerate the catalogue rather than consume it.
 DEFINITION_SITES = {"config/errors.py"}
 
 
@@ -73,8 +72,6 @@ class CatalogueTests(TestCase):
         for value in ErrorCode:
             with self.subTest(code=value.name):
                 self.assertRegex(str(value), pattern)
-                # The name and the value are the same string, so a log line, a
-                # client table and the source all agree on one spelling.
                 self.assertEqual(str(value), value.name)
 
 
@@ -114,9 +111,7 @@ class EnvelopeTests(TestCase):
             {"code", "message", "details", "request_id"},
         )
         self.assertEqual(body["error"]["code"], ErrorCode.AUTHENTICATION_REQUIRED)
-        # An object, always, so a client reads it without a null check.
         self.assertIsInstance(body["error"]["details"], dict)
-        # The id a person quotes to support, and the one the log line carries.
         self.assertEqual(body["error"]["request_id"], response.headers["X-Request-ID"])
 
     def test_a_domain_refusal_carries_its_code_and_field_details(self) -> None:

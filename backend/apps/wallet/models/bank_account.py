@@ -39,8 +39,6 @@ class BankAccount(models.Model):
     account_holder_name = models.CharField(max_length=150)
     name_checked_by = models.CharField(max_length=16, choices=NameCheckedBy.choices)
 
-    # The account the withdrawal screen starts from. `False` on every row until
-    # the user names one; the service keeps exactly one `True` per user.
     is_default = models.BooleanField(default=False)
 
     created_at = models.DateTimeField(auto_now_add=True)
@@ -50,18 +48,10 @@ class BankAccount(models.Model):
         ordering = ("-created_at",)
         indexes = [models.Index(fields=["user", "-created_at"])]
         constraints = [
-            # The same destination saved twice would show as two identical rows in
-            # a picker, and a user choosing between them has no way to tell which
-            # is which. The number alone is not unique across banks, so the bank
-            # is part of the key.
             models.UniqueConstraint(
                 fields=["user", "bank_code", "account_number"],
                 name="bank_account_unique_destination",
             ),
-            # One default per user, in the database rather than only in the
-            # service. A service that "usually" keeps this true is a service
-            # that eventually does not; the constraint makes the invariant hold
-            # under any code path, including two saves racing to set the flag.
             models.UniqueConstraint(
                 fields=["user"],
                 condition=Q(is_default=True),

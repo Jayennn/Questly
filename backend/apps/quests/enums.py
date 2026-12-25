@@ -63,8 +63,6 @@ class ApplicationStatus(models.TextChoices):
     CANCELLED_BY_ADMIN = "cancelled_by_admin"
 
 
-# Statuses that count as a live application: a partial unique index keeps one
-# per (quest, adventurer), and only these two occupy that slot.
 LIVE_APPLICATION_STATUSES = (
     ApplicationStatus.APPLIED,
     ApplicationStatus.ACCEPTED,

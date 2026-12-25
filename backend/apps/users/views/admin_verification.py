@@ -50,9 +50,6 @@ def verification_queue(request: Request) -> Response:
             "page": page["page"],
             "page_size": page["page_size"],
             "total_pages": (page["count"] + page["page_size"] - 1) // page["page_size"],
-            # `queue_payload`, not `reviewer_payload`: a listing that carried the
-            # national ID could be scraped in one request, which is the separation
-            # the contract's E-07/E-08 pair exists for.
             "results": [queue_payload(row) for row in page["results"]],
         },
     )
@@ -74,7 +71,6 @@ def claim_verification(request: Request, submission_id: uuid.UUID) -> Response:
     except ServiceError as exc:
         return serviceErrorResponse(exc)
 
-    # Raw columns: pyright's django-stubs does not model `<fk>_id`.
     claim_submission_id = row.submission_id  # type: ignore[attr-defined]
     claim_admin_id = row.admin_id  # type: ignore[attr-defined]
     return successResponse(
@@ -121,8 +117,6 @@ def verification_detail(request: Request, submission_id: uuid.UUID) -> Response:
         data["document_url"] = url
         data["document_url_expires_at"] = expires_at
         data["document_url_note"] = None
-        # Every issuance is audited, and only the fact of it: the URL is a bearer
-        # token for one identity document and must not be written anywhere.
         audit.record(
             action=AuditAction.KTP_DOCUMENT_VIEWED,
             object_type="user_verification",
@@ -131,8 +125,6 @@ def verification_detail(request: Request, submission_id: uuid.UUID) -> Response:
             metadata={"object_key": submission.object_key},
         )
     else:
-        # A submission made before storage existed. Saying so is better than
-        # returning a URL that cannot be produced.
         data["document_url"] = None
         data["document_url_expires_at"] = None
         data["document_url_note"] = (
@@ -199,9 +191,6 @@ def reject_verification(request: Request, submission_id: uuid.UUID) -> Response:
             request.user,
             submission_id,
             str(cleaned["reason"]),
-            # Left as None when the reviewer did not say: a rejection for a
-            # blurred photograph means nobody compared the names, and the flag
-            # must not claim they did.
             name_matches_document=(
                 bool(name_matches) if isinstance(name_matches, bool) else None
             ),

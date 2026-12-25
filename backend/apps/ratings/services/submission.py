@@ -30,8 +30,6 @@ class SubmitResult:
 
 def _validated_score(raw: Any) -> int:
     if isinstance(raw, bool) or not isinstance(raw, int):
-        # A string "5" is a client bug, not a rating: accepting it would mean
-        # accepting "5.5" next.
         raise ServiceError(
             "Rating invalid",
             400,
@@ -75,30 +73,19 @@ def submit(user: User, quest_id: uuid.UUID, data: Mapping[str, Any]) -> SubmitRe
     if quest is None:
         raise ServiceError("Quest not found", 404, code=ErrorCode.QUEST_NOT_FOUND)
 
-    # Paid first: an unpaid quest has no rating window, and "not open for
-    # rating" is a more useful refusal than "no adventurer yet" for a quest
-    # nobody has worked.
     window = window_for(quest)
 
     giver, adventurer = participants_for(quest)
     if adventurer is None:
-        # A paid quest always has one; without it there is nobody to rate, which
-        # is a data fault rather than a client error.
         raise ServiceError(
             "This quest has no accepted adventurer",
             409,
             code=ErrorCode.QUEST_NO_ASSIGNED_ADVENTURER,
         )
 
-    # A non-participant gets 404, not 403: whether this quest exists, who worked
-    # it, and that it was paid is not something a stranger needs to learn. The
-    # contract's E-37 table lists 403 here, which contradicts its own §3.6.3
-    # ("a private resource answers 404"); the general rule wins.
     if user.id not in (giver.id, adventurer.id):
         raise ServiceError("Quest not found", 404, code=ErrorCode.QUEST_NOT_FOUND)
 
-    # One-way performance rating: only the Quest Giver rates the Adventurer's
-    # work; Adventurers use the quest report endpoint (E-41) for issues.
     if user.id != giver.id:
         raise ServiceError(
             "Only the Quest Giver can rate the Adventurer's work",
@@ -129,22 +116,14 @@ def submit(user: User, quest_id: uuid.UUID, data: Mapping[str, Any]) -> SubmitRe
                 score=score,
                 review=review,
             )
-            # Recomputed in the same transaction as the row: a score that moved
-            # without its rating being visible would be a number nobody can
-            # explain.
             state = recalculate(reviewee)
     except IntegrityError as exc:
-        # The unique constraint is the authority on "already rated". A read-first
-        # check would let two concurrent submissions both pass it.
         raise ServiceError(
             "You have already rated this quest",
             409,
             code=ErrorCode.RATING_ALREADY_EXISTS,
         ) from exc
 
-    # SD-013: the person being rated learns there is feedback. Written after the
-    # rating's own transaction block, so a rating that failed to store is never
-    # announced; the push still waits for any outer commit (`notify`).
     notify(
         recipient=reviewee,
         type=NotificationType.NEW_RATING,

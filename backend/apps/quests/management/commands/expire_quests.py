@@ -17,10 +17,6 @@ class Command(BaseCommand):
 
     def handle(self, *args: Any, **options: Any) -> None:
         if options["dry_run"]:
-            # A dry run exists because this command changes state that money will
-            # depend on: seeing the list before it happens is worth the few lines.
-            # It reads the same query the sweep does, so the two cannot disagree
-            # about which quests are due.
             due = due_for_expiry().order_by("expires_at")
             count = due.count()
             if count == 0:

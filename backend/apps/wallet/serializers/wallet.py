@@ -13,8 +13,6 @@ def wallet_payload(balance: Balance) -> dict[str, Any]:
     return {
         "currency": "IDR",
         "available_balance": str(balance.available),
-        # Held funds arrive with escrow. Present now so a client does not have to
-        # change shape when they do.
         "held_balance": str(balance.held),
         "total_balance": str(balance.available + balance.held),
         "ledger_range": {

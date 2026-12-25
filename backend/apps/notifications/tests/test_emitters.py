@@ -151,8 +151,6 @@ class ReopenAndTimeoutNotificationTests(EmitterTestCase):
         self.assertEqual(row.payload["quest_id"], str(self.quest.id))
 
     def test_a_timed_out_assignment_tells_the_giver_it_reopened(self) -> None:
-        # Just past the start window, and well before the quest deadline: the
-        # difference is what makes this a reopen rather than an expiry.
         moment = lifecycle.start_window_closes_at(self.quest) + timedelta(minutes=1)
 
         lifecycle.timeout_assignments(now=moment)
@@ -221,8 +219,6 @@ class PayoutNotificationTests(EmitterTestCase):
 
     def test_auto_release_sends_the_same_notification_as_a_manual_confirm(self) -> None:
         lifecycle.complete_work(self.adventurer, self.quest.id)
-        # The deadline is written by `complete_work`, on the row it loaded — this
-        # instance is stale until it is re-read.
         self.quest.refresh_from_db()
         Notification.objects.all().delete()
 
@@ -383,8 +379,6 @@ class WithdrawalNotificationTests(EmitterTestCase):
         from apps.wallet.services import withdrawals
 
         self.user = make_user()
-        # A payout must match the legal name on an approved identity, so the
-        # account needs one on file before a withdrawal is allowed at all.
         VerificationSubmission.objects.create(
             user=self.user,
             legal_name="Test Person",

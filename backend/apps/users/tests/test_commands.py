@@ -59,8 +59,6 @@ class SeedVerifiedUsersTests(TestCase):
         self.seed()
 
         user = User.objects.get(email="alex.verified@questly.app")
-        # User is a plain models.Model, not an AbstractBaseUser, so the hash is
-        # checked with the hashers helper the login view uses.
         self.assertTrue(check_password(PASSWORD, user.password))
         self.assertEqual(user.account_status, "active")
 

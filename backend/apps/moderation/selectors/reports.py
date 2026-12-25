@@ -78,9 +78,6 @@ def sorted_reported(
         queryset = queryset.filter(target_id__in=eligible)
 
     statuses = status_list(params, ReportStatus.OPEN)
-    # The default is the two live statuses together, which is why this read
-    # differs from `list_reports`: a moderation queue shows everything not yet
-    # decided, not only the untriaged.
     if params.get("status") in (None, ""):
         statuses = [ReportStatus.OPEN, ReportStatus.FORWARDED]
     queryset = queryset.filter(status__in=statuses)

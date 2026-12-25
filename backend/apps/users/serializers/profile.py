@@ -27,8 +27,6 @@ def approved_legal_name(user: User) -> str | None:
 
 
 def _photo_url(user: User) -> str | None:
-    # Imported here: `apps.users.services` imports this module, so a module-level
-    # import of the service would be a cycle.
     from apps.users.services.avatars import photo_url
 
     return photo_url(user.avatar_key)
@@ -61,9 +59,6 @@ class ProfileSerializer(serializers.ModelSerializer):
             "photo_url",
             "bio",
             "social_media",
-            # The account's own role, so a client can decide whether to offer the
-            # review screens. Not in `PublicProfileSerializer`: another user has
-            # no reason to know who is an admin.
             "role",
             "account_status",
             "verification_status",
@@ -287,8 +282,6 @@ class ProfileUpdateSerializer(serializers.ModelSerializer):
         fields = ["username", "bio", "social_media"]
 
     def validate(self, attrs):
-        # DRF drops unknown keys, so an attempt to change the login identifier
-        # would otherwise succeed as a no-op. Refuse it instead of ignoring it.
         supplied = self.initial_data if isinstance(self.initial_data, dict) else {}
         read_only = set(supplied) - set(self.fields)
         if read_only:

@@ -12,14 +12,10 @@ from typing import Any
 from apps.quests.enums import QuestCategory, QuestStatus
 from config.errors import ErrorCode, ServiceError
 
-# The search radius is fixed by the product: 2 km, not a client choice.
 GUILD_RADIUS_KM = 2.0
 DEFAULT_PAGE_SIZE = 20
 MAX_PAGE_SIZE = 100
 
-# `guild` is what can still be applied for, `mine` is what the caller published,
-# and `assigned` is what they were accepted to do. The last two are one history
-# read from each side of the same quest.
 SCOPES = ("guild", "mine", "assigned")
 
 SORT_KEYS = {
@@ -144,8 +140,6 @@ def parse_quest_filters(params: Mapping[str, Any]) -> QuestFilters:
         or DEFAULT_PAGE_SIZE
     )
 
-    # The radius is a product constant, not a preference: accepting another
-    # value would make the 2 km boundary untestable.
     if radius_km is not None and radius_km != GUILD_RADIUS_KM:
         errors["radius_km"] = [f"must equal {GUILD_RADIUS_KM:g}"]
     if distance_max_km is not None and distance_max_km > GUILD_RADIUS_KM:

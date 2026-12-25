@@ -26,11 +26,6 @@ def index(request: Request) -> Response:
             "count": page.total,
             "page": page.page,
             "page_size": page.page_size,
-            # `PublicProfileSerializer`, not `ProfileSerializer`: the list is
-            # reachable by any authenticated account, and the full shape carries
-            # email and phone number. Serialising the whole table that way made
-            # every logged-in user able to harvest every other user's contacts
-            # by paging through it.
             "results": PublicProfileSerializer(page.users, many=True).data,
         },
     )

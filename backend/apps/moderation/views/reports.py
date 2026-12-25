@@ -30,8 +30,6 @@ def report_payload(report: Report, *, include_reporter: bool = False) -> dict[st
         "target_type": report.target_type,
         "target_id": str(report.target_id),
         "category": report.category,
-        # The reporter's own words. Admin-only, because the reported party must
-        # not learn who complained or what they said.
         "reason": report.reason if include_reporter else None,
         "status": report.status,
         "resolution": report.resolution or None,
@@ -154,14 +152,6 @@ def forward(request: Request, report_id: uuid.UUID) -> Response:
                 "status": report.status,
                 "forwarded_to": report.forwarded_to,
             },
-            # The link back, so the Admin interface can go straight to the
-            # resource the decision has to be made on.
-            #
-            # Built with `reverse` rather than by hand: a hand-written path is a
-            # second copy of the URLconf that no test compares against, and this
-            # one had already drifted — the user-moderation route is
-            # `.../moderation/`, so the old f-string pointed at a 404. `reverse`
-            # also carries the API version without being told about it.
             "next_action": {
                 "flow": flow,
                 "resource": reverse(

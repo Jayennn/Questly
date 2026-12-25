@@ -29,8 +29,6 @@ class XpTransaction(models.Model):
     )
     amount = models.PositiveSmallIntegerField()
     reason = models.CharField(max_length=32, choices=XpReason.choices)
-    # Nullable because not every award will come from a quest forever; today all
-    # of them do.
     quest = models.ForeignKey(
         Quest,
         on_delete=models.PROTECT,
@@ -43,9 +41,6 @@ class XpTransaction(models.Model):
     class Meta:
         ordering = ("-created_at", "id")
         constraints = [
-            # One award per quest per reason. This is what makes the award
-            # idempotent: a retried confirmation, or the auto-release sweep
-            # racing the Quest Giver, cannot pay XP twice.
             models.UniqueConstraint(
                 fields=["user", "quest", "reason"],
                 condition=Q(quest__isnull=False),
@@ -58,6 +53,4 @@ class XpTransaction(models.Model):
         ]
 
     def __str__(self) -> str:
-        # `user_id` is the raw column: pyright's django-stubs does not model
-        # `<fk>_id`, and reading `self.user` here would query in `__str__`.
         return f"{self.user_id} +{self.amount} ({self.reason})"  # type: ignore[attr-defined]

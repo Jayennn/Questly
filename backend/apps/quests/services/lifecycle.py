@@ -40,15 +40,8 @@ MAX_CANCELLATION_REASON = 300
 @dataclass(frozen=True)
 class LifecycleResult:
     quest: Quest
-    # Applications closed by the transition, where the transition closes any.
     closed_applications: int = 0
-    # The assignment the transition acted on, where one is the subject — E-30
-    # reports the application's new status, so the caller must not re-read it.
     application: QuestApplication | None = None
-    # Present on the transition that pays out: the escrow split and the
-    # Adventurer's numbers after the XP award. `Any` for both because importing
-    # their types here would be a cycle — `gamification` reads quests, and
-    # `wallet.escrow` already imports this app's models.
     payout: Any = None
     gamification: Any = None
 
@@ -77,9 +70,6 @@ def start_work(adventurer: User, quest_id: uuid.UUID) -> LifecycleResult:
 
         application = _assignment(quest, adventurer)
         if application is None:
-            # 404, not 403: a caller who is not the assigned Adventurer has no
-            # relationship to this quest, and confirming one would disclose the
-            # assignment to a previous applicant.
             raise ServiceError("Quest not found", 404, code=ErrorCode.QUEST_NOT_FOUND)
 
         if quest.status != QuestStatus.ACCEPTED:
@@ -129,9 +119,6 @@ def complete_work(adventurer: User, quest_id: uuid.UUID) -> LifecycleResult:
                 code=ErrorCode.QUEST_NOT_IN_PROGRESS,
             )
 
-        # Imported here rather than at module scope: `evidence` reads this module's
-        # models and its own service, and a top-level import would close the cycle
-        # through `apps.quests.services`.
         from apps.quests.services.evidence import has_evidence
 
         if not has_evidence(quest):
@@ -144,9 +131,6 @@ def complete_work(adventurer: User, quest_id: uuid.UUID) -> LifecycleResult:
         now = timezone.now()
         quest.status = QuestStatus.COMPLETED
         quest.completed_at = now
-        # The deadline is fixed here, not at read time, so a later change to the
-        # configured window cannot move a promise already made to this Adventurer.
-        # Left null when the sweep is disabled: no promise was made.
         quest.confirmation_deadline_at = (
             now + auto_release_window() if auto_release_enabled() else None
         )
@@ -163,9 +147,6 @@ def complete_work(adventurer: User, quest_id: uuid.UUID) -> LifecycleResult:
 
 
 def accepted_assignment(quest: Quest) -> QuestApplication:
-    # The Adventurer is whoever holds the accepted application. A quest can only
-    # be confirmed from `completed`, which is only reachable after an
-    # acceptance, so this cannot be missing.
     application = (
         QuestApplication.objects.filter(quest=quest, status=ApplicationStatus.ACCEPTED)
         .select_related("adventurer")
@@ -199,20 +180,10 @@ def _release_and_pay(quest: Quest) -> LifecycleResult:
     quest.paid_at = timezone.now()
     quest.save(update_fields=["status", "paid_at", "updated_at"])
 
-    # XP and the derived level/Trust Score move with the payment, in the same
-    # transaction, because `paid` is the event that earns them (FR-029). Awarding
-    # them from the confirm view instead would miss the auto-release sweep, which
-    # is the same payout by a different trigger.
-    #
-    # Imported here rather than at module level: `gamification` reads quests and
-    # ratings to compute its numbers, so a top-level import in both directions
-    # would be a cycle.
     from apps.gamification.services import record_quest_paid
 
     state = record_quest_paid(quest, application.adventurer)
 
-    # FR-037 / story 72. The Adventurer is told the money moved, with the split
-    # they can check against their statement.
     notify(
         recipient=application.adventurer,
         type=NotificationType.FUNDS_RELEASED,
@@ -275,10 +246,6 @@ def cancel_quest(
         quest = owned_locked(giver, quest_id)
 
         if quest.status not in {QuestStatus.OPEN, QuestStatus.APPLIED}:
-            # Reached with no adventurer too: the expiry sweep sets EXPIRED, and
-            # a second cancel finds CANCELLED. The condition is "this quest is
-            # past the point where cancelling means anything", which is what the
-            # code names.
             raise ServiceError(
                 "This quest can no longer be cancelled",
                 409,
@@ -295,8 +262,6 @@ def cancel_quest(
             quest=quest, status=ApplicationStatus.APPLIED
         ).update(status=ApplicationStatus.CANCELLED_BY_GIVER, decided_at=now)
 
-        # Refund before the status change for the same reason as release: a
-        # quest marked cancelled whose money stayed held would be a leak.
         escrow.refund_escrow(quest, giver)
 
         quest.status = QuestStatus.CANCELLED
@@ -311,9 +276,6 @@ def cancel_quest(
             ]
         )
 
-        # The applicants are told the quest was cancelled, not that they were
-        # rejected: the two outcomes mean different things (§3.12), and
-        # `cancelled_by` is what lets the client say which happened.
         notify_many(
             recipients=[row.adventurer for row in closed_rows],
             type=NotificationType.QUEST_CANCELLED,
@@ -466,9 +428,6 @@ def close_assignment(
     else:
         application.save(update_fields=["status", "decided_at"])
 
-    # Audited for every path that ends an assignment: the Adventurer's own
-    # cancellation, the start-window timeout, and an Admin ban. One entry per
-    # assignment, with the status that records why it ended.
     audit.record(
         action=AuditAction.ASSIGNMENT_CANCELLED,
         object_type="quest",
@@ -483,18 +442,11 @@ def close_assignment(
     )
 
     if now > quest.expires_at:
-        # Refunded in full, no commission: the platform earns nothing from work
-        # nobody completed.
         escrow.refund_escrow(quest, quest.quest_giver)
         quest.status = QuestStatus.EXPIRED
         quest.save(update_fields=["status", "updated_at"])
         return
 
-    # The lifecycle timestamps describe the status the quest is in, so a reopened
-    # quest must not keep the previous acceptance: a client reading `accepted_at`
-    # on an `open` quest would be told an assignment exists when it does not. The
-    # acceptance itself is not lost — the application row keeps `decided_at` —
-    # and the next approval writes a fresh one.
     quest.status = QuestStatus.OPEN
     quest.accepted_at = None
     quest.started_at = None
@@ -546,14 +498,10 @@ def withdraw_assignment(
             .first()
         )
         if application is None:
-            # 404 for a stranger as well as for a previous applicant: neither
-            # should learn that this quest has a live assignment.
             raise ServiceError("Quest not found", 404, code=ErrorCode.QUEST_NOT_FOUND)
 
         now = timezone.now()
 
-        # Case 2a: Pending application withdrawal — no Trust Score penalty,
-        # allows 1x re-apply, and reverts quest to `open` if no pending apps remain.
         if application.status == ApplicationStatus.APPLIED:
             if quest.status not in {QuestStatus.OPEN, QuestStatus.APPLIED}:
                 raise ServiceError(
@@ -603,12 +551,8 @@ def withdraw_assignment(
             reason=reason.strip(),
         )
 
-        # Recomputed, not decremented: the withdrawal is now one more row in the
-        # denominator, and the score is arithmetic over rows (§13.2).
         state = _recalculate(adventurer)
 
-        # Story 31: the Quest Giver has work to re-offer, and learns it without
-        # refreshing the board.
         notify(
             recipient=quest.quest_giver,
             type=NotificationType.QUEST_REOPENED,
@@ -657,8 +601,6 @@ def timeout_assignments(now: datetime | None = None) -> list[Quest]:
     for quest_id in due:
         with transaction.atomic():
             quest = Quest.objects.select_for_update().filter(id=quest_id).first()
-            # Re-read under the lock: the Adventurer may have started the work,
-            # or cancelled, or a previous sweep may have run.
             if quest is None or quest.status != QuestStatus.ACCEPTED:
                 continue
             if moment <= start_window_closes_at(quest):
@@ -672,8 +614,6 @@ def timeout_assignments(now: datetime | None = None) -> list[Quest]:
                 .first()
             )
             if application is None:
-                # An accepted quest with no accepted application is a data fault;
-                # leave it for the deadline sweep rather than inventing a state.
                 logger.warning(
                     "Quest %s is accepted with no accepted application", quest.id
                 )
@@ -684,8 +624,6 @@ def timeout_assignments(now: datetime | None = None) -> list[Quest]:
                     quest, application, moment, status=ApplicationStatus.TIMED_OUT
                 )
                 _recalculate(application.adventurer)
-                # T13: the Quest Giver learns the assignment lapsed, and whether
-                # the quest is re-offerable or already expired.
                 notify(
                     recipient=quest.quest_giver,
                     type=NotificationType.ASSIGNMENT_TIMED_OUT,
@@ -718,9 +656,6 @@ def _recalculate(user: User) -> Any:
     return recalculate(user)
 
 
-# The statuses that a deadline closes. `completed` is absent on purpose: the work
-# is done and the Quest Giver owes a confirmation, so the deadline no longer
-# decides anything. `paid` and `cancelled` are already terminal.
 EXPIRABLE_STATUSES = (
     QuestStatus.OPEN,
     QuestStatus.APPLIED,
@@ -768,8 +703,6 @@ def expire_quests(now: datetime | None = None) -> list[Quest]:
     for quest_id in due:
         with transaction.atomic():
             quest = Quest.objects.select_for_update().filter(id=quest_id).first()
-            # Re-read under the lock: another sweep, or the owner's own
-            # cancellation, may have moved it since the id list was taken.
             if quest is None or quest.status not in EXPIRABLE_STATUSES:
                 continue
             if quest.expires_at >= moment:
@@ -777,14 +710,8 @@ def expire_quests(now: datetime | None = None) -> list[Quest]:
             if quest.status == QuestStatus.ACCEPTED and moment > start_window_closes_at(
                 quest
             ):
-                # T13's row: the Adventurer never started, so the application
-                # becomes `timed_out` there and the timeout sweep does the
-                # reopen-or-expire branch. Expiring it here would record a
-                # different application status for the same event.
                 continue
 
-            # Undecided applications are closed rather than left pending, so no
-            # applicant waits on a quest that can no longer be decided.
             closed_rows = list(
                 QuestApplication.objects.filter(
                     quest=quest,
@@ -799,8 +726,6 @@ def expire_quests(now: datetime | None = None) -> list[Quest]:
                 if row.status == ApplicationStatus.ACCEPTED:
                     close_chat(row, moment, ApplicationStatus.EXPIRED)
 
-            # An accepted assignment is closed the same way: the Adventurer did
-            # not deliver, and the application records that outcome.
             QuestApplication.objects.filter(
                 quest=quest, status=ApplicationStatus.ACCEPTED
             ).update(status=ApplicationStatus.EXPIRED, decided_at=moment)
@@ -810,9 +735,6 @@ def expire_quests(now: datetime | None = None) -> list[Quest]:
             quest.status = QuestStatus.EXPIRED
             quest.save(update_fields=["status", "updated_at"])
 
-            # T10/T14: the giver is told the quest ended and what came back; every
-            # closed applicant is told the quest was cancelled by the deadline,
-            # which is not the same as being rejected (§3.12, §16.2).
             notify(
                 recipient=quest.quest_giver,
                 type=NotificationType.QUEST_EXPIRED,
@@ -882,8 +804,6 @@ def auto_release_quests(now: datetime | None = None) -> list[Quest]:
     for quest_id in due:
         with transaction.atomic():
             quest = Quest.objects.select_for_update().filter(id=quest_id).first()
-            # Re-read under the lock: the due list was taken outside it, and a
-            # confirmation or another sweep may have moved this row since.
             if quest is None or quest.status != QuestStatus.COMPLETED:
                 continue
             if (

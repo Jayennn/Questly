@@ -86,7 +86,6 @@ class VerificationApiMixin(ThrottleIsolatedTestCase):
     api: APIClient
 
     def setUp(self) -> None:
-        # Entered for the whole test, so the bucket exists for every call.
         self.enterContext(private_bucket())
         self.api = APIClient()
         self.user = make_user()
@@ -233,7 +232,6 @@ class SubmissionTests(VerificationApiMixin):
         then locked the account out of *reading* its own verification status for
         the rest of the day, so the screen could not even show why it refused.
         """
-        # More reads than the 3/day ceiling, all of which must succeed.
         for attempt in range(6):
             with self.subTest(attempt=attempt):
                 self.assertEqual(
@@ -244,8 +242,6 @@ class SubmissionTests(VerificationApiMixin):
         """The other half: the limit must still bound the expensive operation."""
         statuses = [self.submit().status_code for _ in range(4)]
 
-        # The first three are processed (and refused as duplicates); the fourth
-        # is refused by the throttle before reaching the view.
         self.assertEqual(statuses[:3], [201, 409, 409])
         self.assertEqual(statuses[3], 429)
 
@@ -277,7 +273,6 @@ class BirthDateTests(VerificationApiMixin):
         submission = VerificationSubmission.objects.get(user=self.user)
         self.assertEqual(submission.birth_date, date(1990, 2, 28))
 
-        # And the owner reads back what they sent, as a plain ISO date.
         data = self.body(self.get("/api/v1/users/me/verification/"))["data"]
         self.assertEqual(data["birth_date"], "1990-02-28")
 
@@ -323,8 +318,6 @@ class BirthDateTests(VerificationApiMixin):
             ErrorCode.VERIFICATION_SUBMISSION_INVALID,
         )
 
-        # The boundary itself is accepted, so the rule is "before 1900" and not
-        # "1900 or earlier" — an off-by-one here would refuse a 126-year-old.
         self.assertEqual(self.submit(birth_date="1900-01-01").status_code, 201)
 
     def test_a_malformed_birth_date_is_refused(self) -> None:
@@ -382,8 +375,6 @@ class BirthDateSerializerTests(TestCase):
         )
 
         self.assertTrue(serializer.is_valid(), serializer.errors)
-        # `validated_data` is `dict | empty` to django-stubs; the service casts it
-        # the same way, so the test does too rather than asserting through Any.
         validated = cast(dict[str, Any], serializer.validated_data)
         self.assertIsNone(validated["birth_date"])
 
@@ -519,10 +510,6 @@ class DecisionTests(VerificationApiMixin):
         fund(self.user, "1000000")
         self.approve()
 
-        # `force_authenticate` hands the view this in-memory object, while a real
-        # request reloads the row through the authentication layer. Refreshing
-        # reproduces that, so the assertion is about the gate rather than about
-        # a stale attribute on a test fixture.
         self.user.refresh_from_db()
         self.authenticate(self.user)
         response = self.post("/api/v1/quests/", publish_body(minimum_level=1))
@@ -679,8 +666,6 @@ class ThrottleRateSettingTests(ThrottleIsolatedTestCase):
         env = {
             k: v for k, v in os.environ.items() if not k.startswith("DJANGO_THROTTLE_")
         }
-        # The subject is `config.settings`, and `manage.py test` exports the
-        # suite's module into the environment this subprocess inherits.
         env["DJANGO_SETTINGS_MODULE"] = "config.settings"
         env["DJANGO_SECRET_KEY"] = "subprocess-not-a-real-secret"
         env["DJANGO_THROTTLE_LOGIN"] = env_value

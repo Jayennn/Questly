@@ -54,7 +54,6 @@ PRIMARY_USER_SPEC = UserSpec(
 )
 
 SUPPORTING_USERS: tuple[UserSpec, ...] = (
-    # --- 9 verified supporting users ---
     UserSpec(
         slug="rina",
         username="rina_putri",
@@ -181,7 +180,6 @@ SUPPORTING_USERS: tuple[UserSpec, ...] = (
         avatar_rgb=(14, 165, 233),
         birth_date=date(1994, 6, 25),
     ),
-    # --- 3 pending KYC users (populates Web Admin Verifications queue) ---
     UserSpec(
         slug="wahyu",
         username="wahyu_ramadhan",
@@ -224,7 +222,6 @@ SUPPORTING_USERS: tuple[UserSpec, ...] = (
         avatar_rgb=(34, 197, 94),
         birth_date=date(1996, 5, 30),
     ),
-    # --- 1 rejected KYC user (adds status diversity in Admin Users directory) ---
     UserSpec(
         slug="eko",
         username="eko_prasetyo",
@@ -254,7 +251,7 @@ class ApplicantSpec:
 @dataclass(frozen=True)
 class OpenQuestSpec:
     slug: str
-    giver_slug: str  # "primary" or supporting user slug
+    giver_slug: str
     title: str
     description: str
     category: str
@@ -267,7 +264,6 @@ class OpenQuestSpec:
     minimum_level: int = 1
 
 
-# 4 open/applied quests posted by the primary user, each with 4-5 rich applicants
 PRIMARY_OPEN_QUESTS: tuple[OpenQuestSpec, ...] = (
     OpenQuestSpec(
         slug="primary_open_semayang",
@@ -438,7 +434,6 @@ PRIMARY_OPEN_QUESTS: tuple[OpenQuestSpec, ...] = (
     ),
 )
 
-# 9 nearby open quests across Balikpapan (3 already applied to by primary user)
 NEARBY_OPEN_QUESTS: tuple[OpenQuestSpec, ...] = (
     OpenQuestSpec(
         slug="nearby_klandasan_katering",
@@ -628,7 +623,7 @@ class LifecycleQuestSpec:
     payment_amount: int
     latitude: Decimal
     longitude: Decimal
-    target_status: str  # "in_progress", "completed", "paid", "cancelled"
+    target_status: str
     apply_message: str
     evidence_count: int = 0
     rating_score: int | None = None
@@ -636,9 +631,7 @@ class LifecycleQuestSpec:
     cancellation_reason: str = ""
 
 
-# Active (in_progress / completed awaiting confirmation), Paid history, and Cancelled
 LIFECYCLE_QUESTS: tuple[LifecycleQuestSpec, ...] = (
-    # --- Active quests (3) ---
     LifecycleQuestSpec(
         slug="active_giver_in_progress",
         giver_slug="primary",
@@ -700,7 +693,6 @@ LIFECYCLE_QUESTS: tuple[LifecycleQuestSpec, ...] = (
         ),
         evidence_count=1,
     ),
-    # --- Paid quests involving primary user (5) ---
     LifecycleQuestSpec(
         slug="paid_primary_adv_1",
         giver_slug="nadia",
@@ -812,10 +804,8 @@ LIFECYCLE_QUESTS: tuple[LifecycleQuestSpec, ...] = (
             "Saya bawa bor beton dan waterpass sendiri kak, dijamin lurus dan kokoh."
         ),
         evidence_count=1,
-        # Intentionally left unrated so primary user can test submitting a rating!
         rating_score=None,
     ),
-    # --- Extra paid quests among supporting users (populates Leaderboard) ---
     LifecycleQuestSpec(
         slug="paid_support_1",
         giver_slug="sari",
@@ -1012,7 +1002,6 @@ LIFECYCLE_QUESTS: tuple[LifecycleQuestSpec, ...] = (
         rating_score=5,
         rating_review="Anak saya jadi cepat paham, cara mengajarnya sabar dan jelas.",
     ),
-    # --- Cancelled quest (shows escrow refund in primary user's wallet statement) ---
     LifecycleQuestSpec(
         slug="cancelled_primary_1",
         giver_slug="primary",
@@ -1037,11 +1026,11 @@ LIFECYCLE_QUESTS: tuple[LifecycleQuestSpec, ...] = (
 class ReportSpec:
     slug: str
     reporter_slug: str
-    target_type: str  # "quest" or "user"
-    target_slug: str  # quest slug or user slug
+    target_type: str
+    target_slug: str
     category: str
     reason: str
-    forward_to: str = ""  # "", "quest_moderation", or "user_moderation"
+    forward_to: str = ""
 
 
 SHOWCASE_REPORTS: tuple[ReportSpec, ...] = (

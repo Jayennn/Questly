@@ -131,7 +131,6 @@ def decode_photo(
             code=ErrorCode.DOCUMENT_UNPROCESSABLE,
         ) from exc
     except (UnidentifiedImageError, OSError) as exc:
-        # 415, not 400: the bytes are not an image, whatever the filename said.
         raise ServiceError(
             "The file is not a readable image",
             415,
@@ -147,8 +146,6 @@ def decode_photo(
         )
 
     width, height = image.size
-    # Decided from the header, before the decode: a small file can declare
-    # dimensions that decode to gigabytes.
     if width * height > MAX_DECODED_PIXELS:
         raise ServiceError(
             "The image is too large to process",
@@ -174,8 +171,6 @@ def decode_photo(
         ) from exc
 
     return ValidatedEvidence(
-        # Re-encoded, which is what drops EXIF: a proof photo of a doorstep must
-        # not carry the GPS coordinates of the doorstep.
         data=_strip_metadata(image, fmt),
         content_type=f"image/{'jpeg' if fmt == 'JPEG' else fmt.lower()}",
         extension=ALLOWED_FORMATS[fmt],
@@ -212,8 +207,6 @@ def _store(key: str, evidence: ValidatedEvidence) -> None:
     try:
         evidence_storage().save(key, body)
     except Exception as exc:
-        # 503 rather than 500: storage being unreachable is a dependency failure,
-        # and the client should retry rather than conclude the request was wrong.
         raise ServiceError(
             "Object storage is unavailable", 503, code=ErrorCode.STORAGE_UNAVAILABLE
         ) from exc
@@ -257,8 +250,6 @@ def _assignment(quest: Quest, adventurer: User) -> QuestApplication | None:
 
 def is_participant(quest: Quest, viewer: User) -> bool:
     """Whether `viewer` is one of the two people the work is between, or an Admin."""
-    # The fk id, not `quest.quest_giver.id`: the latter is a query for a value
-    # already on the row. `cast` because django-stubs does not declare `<fk>_id`.
     if viewer.role == Role.ADMIN or cast(Any, quest).quest_giver_id == viewer.id:
         return True
     return _assignment(quest, viewer) is not None
@@ -313,9 +304,6 @@ def add_evidence(adventurer: User, quest_id: uuid.UUID, raw_file: Any) -> QuestE
         evidence_id = uuid.uuid4()
         key = object_key(quest.id, evidence_id, validated.extension)
 
-        # Outside the row's transaction boundary is not possible here — the quest
-        # row is locked — but the upload is a network call, so it happens before
-        # the insert and its failure leaves nothing behind.
         _store(key, validated)
 
         try:
@@ -332,8 +320,6 @@ def add_evidence(adventurer: User, quest_id: uuid.UUID, raw_file: Any) -> QuestE
                 moderation_reason=verdict.reason,
             )
         except Exception:
-            # The row did not commit, so the object is an orphan. Deleted here as
-            # well as by any sweep: the sweep is the safety net, not the plan.
             _delete(key)
             raise
 
@@ -349,9 +335,6 @@ def add_evidence(adventurer: User, quest_id: uuid.UUID, raw_file: Any) -> QuestE
             },
         )
 
-        # FR-037 / story 71, and the contract's matrix says "E-34 approved": a
-        # flagged item is still visible to both participants in the evidence
-        # list, but it is not announced as proof the work is done.
         if evidence.moderation_status == EvidenceModeration.APPROVED:
             notify(
                 recipient=quest.quest_giver,
@@ -474,7 +457,6 @@ def orphan_objects(now: Any = None) -> list[str]:
             continue
         modified = entry.last_modified
         if modified is not None and modified > cutoff:
-            # Too young to judge: the row may still be committing.
             continue
         orphans.append(key)
 

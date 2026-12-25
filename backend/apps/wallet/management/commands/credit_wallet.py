@@ -50,9 +50,6 @@ class Command(BaseCommand):
             else f"top_up:manual:{user.id}:{amount}:{_now_stamp()}"
         )
 
-        # Checked before posting so the command can tell "credited" from
-        # "already credited": an operator who reads "Credited" on a second run
-        # would believe the balance moved when it did not.
         already_posted = LedgerTransaction.objects.filter(idempotency_key=key).exists()
 
         journal = credit(user, amount, idempotency_key=key)

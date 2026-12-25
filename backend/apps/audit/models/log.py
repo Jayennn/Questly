@@ -22,7 +22,6 @@ class AuditAction(models.TextChoices):
     has a test.
     """
 
-    # Moderation
     MESSAGE_DELETED = "message_deleted"
     QUEST_DELETED = "quest_deleted"
     QUEST_DELETE_REFUSED = "quest_delete_refused"
@@ -35,15 +34,9 @@ class AuditAction(models.TextChoices):
     VERIFICATION_REJECTED = "verification_rejected"
     VERIFICATION_REVIEW_CLAIMED = "verification_review_claimed"
     VERIFICATION_EXPIRED = "verification_expired"
-    # Written every time a signed URL is issued for an identity document. The
-    # fact, never the URL: a signed URL is a bearer token for one KTP.
     KTP_DOCUMENT_VIEWED = "ktp_document_viewed"
-    # Written when the retention period runs out and the image is deleted. The
-    # row stays: what is purged is the identity document, not the record that a
-    # decision was made.
     KTP_DOCUMENT_PURGED = "ktp_document_purged"
 
-    # Financial
     ESCROW_HELD = "escrow_held"
     ESCROW_RELEASED = "escrow_released"
     TIP_SENT = "tip_sent"
@@ -51,19 +44,10 @@ class AuditAction(models.TextChoices):
     WITHDRAWAL_RESERVED = "withdrawal_reserved"
     WITHDRAWAL_SETTLED = "withdrawal_settled"
     WITHDRAWAL_FAILED = "withdrawal_failed"
-    # An Admin resolved a payout the gateway never answered. Distinct from the two
-    # above because the source is different: those are written by a callback or a
-    # sweep, this one by a person who read the gateway's dashboard, and the audit
-    # trail has to be able to tell the two apart.
     WITHDRAWAL_RECONCILED = "withdrawal_reconciled"
 
-    # Assignment
     ASSIGNMENT_CANCELLED = "assignment_cancelled"
 
-    # Quest evidence (E-34). Two writers: the Adventurer's upload, and an Admin
-    # removing a photo that must not be served. The upload is logged because it is
-    # the proof a completion rests on, and a proof with no record of when it
-    # arrived is not one.
     QUEST_EVIDENCE_ADDED = "quest_evidence_added"
     QUEST_EVIDENCE_REMOVED = "quest_evidence_removed"
 
@@ -95,8 +79,6 @@ class AuditLog(models.Model):
     action = models.CharField(max_length=40, choices=AuditAction.choices)
     object_type = models.CharField(max_length=32)
     object_id = models.UUIDField(null=True, blank=True)
-    # Free-form context: the before/after values that make the entry explain
-    # itself without a join to a table whose row may since have changed.
     metadata = models.JSONField(default=dict)
     created_at = models.DateTimeField(auto_now_add=True)
 

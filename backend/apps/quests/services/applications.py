@@ -95,9 +95,6 @@ def apply_to_quest(
                 code=ErrorCode.CANNOT_APPLY_TO_OWN_QUEST,
             )
 
-        # `applied` is accepted on purpose: the first application moves the quest
-        # there, and further Adventurers must still be able to apply or the
-        # Quest Giver would never have a choice.
         if quest.status not in {QuestStatus.OPEN, QuestStatus.APPLIED}:
             raise ServiceError(
                 "This quest is no longer accepting applications",
@@ -129,9 +126,6 @@ def apply_to_quest(
                 code=ErrorCode.APPLICATION_ALREADY_EXISTS,
             )
 
-        # Case 2: An Adventurer who withdrew after being accepted cannot re-apply
-        # to the same quest; one who withdrew while still pending gets at most
-        # one re-application.
         if QuestApplication.objects.filter(
             quest=quest,
             adventurer=adventurer,
@@ -156,7 +150,6 @@ def apply_to_quest(
                 code=ErrorCode.REAPPLY_LIMIT_REACHED,
             )
 
-        # EC-16: Cap concurrent active quests per Adventurer at 3.
         active_quests = QuestApplication.objects.filter(
             adventurer=adventurer,
             status=ApplicationStatus.ACCEPTED,
@@ -180,9 +173,6 @@ def apply_to_quest(
             quest.status = QuestStatus.APPLIED
             quest.save(update_fields=["status", "updated_at"])
 
-        # FR-036 / user story 69. Written in this transaction, so an application
-        # that rolls back leaves no notification behind, and the push is
-        # scheduled for after the commit (see `notify`).
         notify(
             recipient=quest.quest_giver,
             type=NotificationType.NEW_APPLICATION,
@@ -229,9 +219,6 @@ def approve_application(
                 code=ErrorCode.APPLICATION_NOT_DECIDABLE,
             )
 
-        # Re-checked here, not only at apply time: an Adventurer verified when
-        # applying may have been sanctioned since, and accepting would hand them
-        # the work and the precise location.
         applicant = application.adventurer
         if applicant.account_status != AccountStatus.ACTIVE:
             raise ServiceError(
@@ -264,8 +251,6 @@ def approve_application(
         application.save(update_fields=["status", "decided_at"])
         open_chat(application)
 
-        # Read before the bulk update: `.update()` returns a count, and a
-        # notification needs the applicant it belongs to.
         rejected_rows = list(
             QuestApplication.objects.filter(
                 quest=quest, status=ApplicationStatus.APPLIED
@@ -279,9 +264,6 @@ def approve_application(
         quest.accepted_at = now
         quest.save(update_fields=["status", "accepted_at", "updated_at"])
 
-        # FR-037 / story 70: the accepted Adventurer learns they got it, and
-        # every other applicant learns they did not. Both in one transaction
-        # with the decision, so the two cannot disagree.
         notify(
             recipient=application.adventurer,
             type=NotificationType.APPLICATION_APPROVED,
@@ -440,7 +422,6 @@ def reassign_applicant(
         accepted.save(update_fields=["status", "decided_at"])
         close_chat(accepted, now, accepted.status)
 
-        # Restore applicants auto-rejected at the same acceptance timestamp.
         restored = QuestApplication.objects.filter(
             quest=quest,
             status=ApplicationStatus.REJECTED,
@@ -544,7 +525,6 @@ def release_suspended_assignee(
         quest.started_at = None
         quest.save(update_fields=["status", "accepted_at", "started_at", "updated_at"])
 
-        # Resolve any open EC-23 moderation reports on this quest.
         resolved_reports = Report.objects.filter(
             target_type=ReportTargetType.QUEST,
             target_id=quest.id,

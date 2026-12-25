@@ -44,9 +44,6 @@ def verified_legal_name(user: User) -> str:
         .first()
     )
     if submission is None:
-        # Verified without a submission — seeded, or set by hand. There is no
-        # name to compare against, so the safe answer is to refuse rather than
-        # to skip the check that makes withdrawals safe.
         raise ServiceError(
             "This account has no approved identity on file, so a withdrawal "
             "cannot be matched to a name",

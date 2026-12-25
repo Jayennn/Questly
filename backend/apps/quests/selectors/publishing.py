@@ -52,15 +52,6 @@ def browse_quests(user: User, params: Mapping[str, Any]) -> QuestPage:
         if filters.statuses:
             queryset = queryset.filter(status__in=filters.statuses)
     elif filters.scope == "assigned":
-        # The Adventurer's half of the history: the quests whose accepted
-        # application is the caller's. `accepted` is the only application status
-        # a live or finished assignment keeps — it survives `in_progress`,
-        # `completed` and `paid` — while a withdrawal or a timeout ends the
-        # assignment and hands the quest back, so those quests are not this
-        # caller's any more.
-        #
-        # No `distinct()`: one accepted application per quest is a database
-        # constraint, so joining on it cannot repeat a row.
         queryset = queryset.filter(
             applications__adventurer=user,
             applications__status__in=LIVE_APPLICATION_STATUSES,
@@ -68,8 +59,6 @@ def browse_quests(user: User, params: Mapping[str, Any]) -> QuestPage:
         if filters.statuses:
             queryset = queryset.filter(status__in=filters.statuses)
     else:
-        # The Guild shows only what can still be applied for: open, not expired,
-        # and not the caller's own quest.
         queryset = queryset.filter(
             status=QuestStatus.OPEN,
             expires_at__gt=timezone.now(),
@@ -107,9 +96,6 @@ def browse_quests(user: User, params: Mapping[str, Any]) -> QuestPage:
         page=filters.page,
         page_size=filters.page_size,
         filters=filters,
-        # Empty when the caller gave no position, which is the normal case for
-        # `scope=mine` and `scope=assigned`: neither has a radius to measure
-        # from.
         distances={
             quest.id: distances[quest.id] for quest in window if quest.id in distances
         },
@@ -167,8 +153,6 @@ def _sorted(
     rows: list[Quest],
     distances: dict[uuid.UUID, float],
 ) -> list[Quest]:
-    # Every key falls back to the id, so two rows never swap places between
-    # pages of the same listing.
     if sort == "distance":
         return sorted(rows, key=lambda q: (distances[q.id], str(q.id)))
     if sort == "-distance":

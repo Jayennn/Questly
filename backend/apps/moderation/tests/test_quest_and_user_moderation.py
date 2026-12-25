@@ -81,8 +81,6 @@ class ReportedQuestQueueTests(TestCase):
         quest = make_quest(self.giver)
         first = report_quest(make_user(), quest, category="spam")
         second = report_quest(make_user(), quest, category="fraud")
-        # Force distinct timestamps: both were created in the same instant, and
-        # the tie-break would otherwise be the id.
         Report.objects.filter(id=first.id).update(
             created_at=timezone.now() - timedelta(hours=1)
         )
@@ -151,8 +149,6 @@ class QuestModerationReadTests(TestCase):
         self.assertEqual(data["escrow"]["status"], "held")
 
     def test_a_cancelled_quest_is_deletable_and_moves_no_money(self) -> None:
-        # R-11: the allowlist includes `cancelled`, and the hold is already
-        # refunded, so deleting must not refund again.
         fund(self.giver)
         quest = make_quest(self.giver, status=QuestStatus.CANCELLED)
         hold = hold_for_quest(self.giver, quest)
@@ -372,8 +368,6 @@ class DeleteQuestTests(TestCase):
             delete_quest(self.admin, quest.id, {"reason": "bad"})
 
         self.assertEqual(caught.exception.status_code, 400)
-        # A malformed deletion reason is a bad field, not a bad report: the
-        # report this deletion may cite is a separate, optional value.
         self.assertEqual(caught.exception.code, ErrorCode.VALIDATION_ERROR)
 
     def test_an_unknown_quest_is_not_found(self) -> None:
@@ -428,9 +422,6 @@ class ReportedUserQueueTests(TestCase):
             list_reported_users({"account_status": "ghosted"})
 
         self.assertEqual(caught.exception.status_code, 400)
-        # A filter value in a listing is a query-parameter problem, not a bad
-        # report: the same helper validates a report body and a filter, and only
-        # the caller knows which condition it is describing.
         self.assertEqual(caught.exception.code, ErrorCode.INVALID_QUERY_PARAMETERS)
 
 
@@ -449,8 +440,6 @@ class UserModerationReadTests(TestCase):
         self.assertEqual(data["gamification"]["level"], 1)
 
     def test_the_completion_rate_is_the_computed_one(self) -> None:
-        # Not a placeholder: an Admin judging a report needs the number the
-        # product shows, which is the one derived from stored events.
         user = make_user()
 
         data = read_user_for_moderation(user.id)
@@ -511,7 +500,6 @@ class SoftDeleteVisibilityTests(TestCase):
         quest = make_quest(self.giver)
         delete_quest(self.admin, quest.id, {"reason": DELETE_REASON})
 
-        # `browse_quests` takes the raw params and parses them itself.
         page = browse_quests(
             make_user(), {"latitude": "-7.771234", "longitude": "110.377890"}
         )
@@ -540,8 +528,6 @@ class SoftDeleteVisibilityTests(TestCase):
         self.assertEqual(caught.exception.status_code, 404)
 
     def test_the_moderation_read_still_finds_it(self) -> None:
-        # The report outlives the quest, so an Admin must be able to open the
-        # quest that was deleted and see why.
         quest = make_quest(self.giver)
         delete_quest(self.admin, quest.id, {"reason": DELETE_REASON})
 

@@ -95,14 +95,9 @@ def reconcile(request: Request, withdrawal_id: uuid.UUID) -> Response:
             "withdrawal": admin_withdrawal_payload(
                 withdrawal, ledger_transaction_id=None
             ),
-            # The financial impact, stated once, so the client does not derive it
-            # from the status and get the direction wrong.
             "refunded": (
                 {
                     "amount": str(withdrawal.total_debited),
-                    # Django provides `<fk>_id`; django-stubs does not declare it,
-                    # hence the cast. Reaching through `withdrawal.user` instead
-                    # would be a second query for an id already in hand.
                     "to_user_id": str(cast(Any, withdrawal).user_id),
                 }
                 if refunded

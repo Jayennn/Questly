@@ -25,7 +25,6 @@ class IsAdmin(BasePermission):
 
     message = "This action requires an administrator"
 
-    # The stubs declare `Literal[True]`; this permission can refuse.
     def has_permission(self, request: Request, view: APIView) -> bool:  # type: ignore[override]
         user = getattr(request, "user", None)
         if user is None or not getattr(user, "is_authenticated", False):

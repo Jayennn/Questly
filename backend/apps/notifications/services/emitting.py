@@ -29,9 +29,6 @@ from apps.users.models import User
 
 logger = logging.getLogger(__name__)
 
-# The payload is a small object of ids and display strings (contract §16.1).
-# This bound is a backstop against a caller passing a whole object; the emitters
-# are the real gate, and they pass identifiers only.
 MAX_PAYLOAD_KEYS = 12
 MAX_PAYLOAD_VALUE_LENGTH = 200
 
@@ -52,8 +49,6 @@ def _clean_payload(payload: Mapping[str, Any] | None) -> dict[str, Any]:
         elif isinstance(value, bool | int | float):
             cleaned[key] = value
         else:
-            # An id that arrives as a UUID is the common case; `str` is the only
-            # representation JSON can carry.
             cleaned[key] = str(value)[:MAX_PAYLOAD_VALUE_LENGTH]
     return cleaned
 
@@ -80,9 +75,6 @@ def notify(
             payload=_clean_payload(payload),
         )
     except Exception:
-        # Broad on purpose: this is the "a notification must not break the
-        # domain" boundary. The exception is logged with its traceback so the
-        # defect is visible, and the caller carries on with its own result.
         logger.exception(
             "Could not record a %s notification for user %s", type, recipient.pk
         )
@@ -125,8 +117,6 @@ def _schedule_push(notification: Notification) -> None:
     try:
         transaction.on_commit(lambda: _dispatch(notification))
     except Exception:
-        # Scheduling itself should not fail, but if it does the row is already
-        # written and the in-app list is still correct.
         logger.exception(
             "Could not schedule a push for notification %s", notification.id
         )
@@ -140,7 +130,6 @@ def _dispatch(notification: Notification) -> None:
     it, and a token removed in that window is one that should not.
     """
     try:
-        # Raw column: pyright's django-stubs does not model `<fk>_id`.
         recipient_id = notification.recipient_id  # type: ignore[attr-defined]
         tokens = list(
             PushDevice.objects.filter(user_id=recipient_id).values_list(
@@ -151,6 +140,4 @@ def _dispatch(notification: Notification) -> None:
             return
         get_dispatcher().dispatch(tokens=tokens, notification=notification)
     except Exception:
-        # A push failure is not the request's failure (contract §16.2). The row
-        # is the durable record; this is the optimisation that may be missed.
         logger.exception("Push dispatch failed for notification %s", notification.id)

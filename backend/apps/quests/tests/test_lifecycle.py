@@ -105,7 +105,6 @@ class StartWorkTests(QuestApiMixin):
     @override_settings(ASSIGNMENT_START_GRACE_HOURS=2)
     def test_starting_after_the_grace_window_is_refused(self) -> None:
         now = timezone.now()
-        # start_by + 2h is in the past, but the deadline is still ahead.
         self.quest.start_by = now - timedelta(hours=3)
         self.quest.expires_at = now + timedelta(days=1)
         self.quest.save()
@@ -123,7 +122,6 @@ class StartWorkTests(QuestApiMixin):
     @override_settings(ASSIGNMENT_START_GRACE_HOURS=2)
     def test_starting_inside_the_grace_window_is_allowed(self) -> None:
         now = timezone.now()
-        # 90 minutes late: inside a two-hour grace period.
         self.quest.start_by = now - timedelta(minutes=90)
         self.quest.expires_at = now + timedelta(days=1)
         self.quest.save()
@@ -360,7 +358,6 @@ class FullLifecycleTests(QuestApiMixin):
         fund(giver)
 
         self.authenticate(giver)
-        # The adventurer is level 1, and publish_body defaults to requiring 2.
         published = self.post("/api/v1/quests/", publish_body(minimum_level=1))
         self.assertEqual(published.status_code, 201)
         quest_id = self.body(published)["data"]["id"]
@@ -380,7 +377,6 @@ class FullLifecycleTests(QuestApiMixin):
         self.assertEqual(
             self.post(f"/api/v1/quests/{quest_id}/start/", {}).status_code, 200
         )
-        # Completion requires evidence (E-34); the row is what the service checks.
         attach_evidence(Quest.objects.get(id=quest_id), adventurer)
         self.assertEqual(
             self.post(f"/api/v1/quests/{quest_id}/complete/", {}).status_code, 200

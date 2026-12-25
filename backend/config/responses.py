@@ -61,9 +61,6 @@ def errorResponse(
                 "code": str(code),
                 "message": message,
                 "details": details if details is not None else {},
-                # Empty outside a request — a management command that builds an
-                # envelope has no id to name, and inventing one would point at
-                # nothing.
                 "request_id": current_request_id(),
             }
         },

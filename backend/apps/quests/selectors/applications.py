@@ -40,8 +40,6 @@ def list_applicants(
     if quest is None:
         raise ServiceError("Quest not found", 404, code=ErrorCode.QUEST_NOT_FOUND)
     if quest.quest_giver.id != giver.id:
-        # The quest's existence is already known to a caller who can name it, so
-        # this is a permission refusal rather than a concealment.
         raise ServiceError(
             "Only the quest giver can read the applicant list",
             403,
@@ -62,7 +60,6 @@ def list_applicants(
             )
         queryset = queryset.filter(status__in=statuses)
     else:
-        # A rejected application is history, not a decision waiting to be made.
         queryset = queryset.exclude(status=ApplicationStatus.REJECTED)
 
     errors: dict[str, list[str]] = {}
@@ -85,7 +82,6 @@ def list_applicants(
         )
 
     rows = list(queryset.order_by(APPLICANT_SORTS[sort], "id"))
-    # Keep active applicants above suspended ones while preserving the chosen sort.
     rows.sort(key=lambda row: row.adventurer.account_status == AccountStatus.SUSPENDED)
 
     return ApplicantList(

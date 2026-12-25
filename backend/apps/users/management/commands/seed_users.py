@@ -52,9 +52,6 @@ class Command(BaseCommand):
 
     def handle(self, *args: Any, **options: Any) -> None:
         if options["clear"]:
-            # Deletes every account, including the verified roster and any
-            # account registered through the API, because this command resets
-            # the demo population rather than one roster.
             deleted_count, _ = User.objects.all().delete()
             self.stdout.write(f"Cleared {deleted_count} existing users.")
 

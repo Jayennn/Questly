@@ -66,8 +66,6 @@ class DeactivationTests(ApiTestMixin):
         )
         self.user.refresh_from_db()
         self.assertEqual(self.user.account_status, AccountStatus.DEACTIVATED)
-        # The same token is now refused: `UserJWTAuthentication` reads the row,
-        # so deactivation is not waiting for the access token to expire.
         self.assertEqual(self.get("/api/v1/users/me/").status_code, 401)
 
     def test_a_deactivated_account_cannot_log_in_again(self) -> None:

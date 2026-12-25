@@ -61,10 +61,6 @@ def bank_account_default(request: Request, account_id: uuid.UUID) -> Response:
     names its destination by id — a default is a starting point the user can
     change, never a decision the API makes on its own.
     """
-    # `is_default: false` is the switch's off position. Anything else — an
-    # absent body, `true`, a client that sends the field by the account's
-    # name — means "make this one the default", which is the action the path
-    # names.
     requested = request.data
     is_default = not (
         isinstance(requested, dict) and requested.get("is_default") is False

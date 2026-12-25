@@ -59,10 +59,6 @@ class ExpireServiceTests(TestCase):
         self.assertIsNotNone(application.decided_at)
 
     def test_an_overdue_accepted_quest_whose_start_window_closed_is_T13s(self) -> None:
-        # The contract's ordering (T13 before T14): once the start window has
-        # closed, the timeout sweep owns the row and records the application as
-        # `timed_out`. This sweep must leave it alone, or the same event would be
-        # recorded two different ways depending on which job ran first.
         quest = overdue_quest(self.giver, status=QuestStatus.ACCEPTED)
         application = QuestApplication.objects.create(
             quest=quest,
@@ -78,9 +74,6 @@ class ExpireServiceTests(TestCase):
         self.assertEqual(application.status, ApplicationStatus.ACCEPTED)
 
     def test_an_overdue_accepted_quest_inside_its_start_window_expires(self) -> None:
-        # A short deadline that falls inside the grace period: `expires_at` has
-        # passed but the Adventurer could still have started, so this is T14's
-        # row and not T13's.
         now = timezone.now()
         quest = make_quest(
             self.giver,
@@ -111,8 +104,6 @@ class ExpireServiceTests(TestCase):
         self.assertEqual(quest.status, QuestStatus.EXPIRED)
 
     def test_a_completed_quest_does_not_expire(self) -> None:
-        # The work is done; the Quest Giver owes a confirmation, and a deadline
-        # passing must not erase that.
         quest = overdue_quest(self.giver, status=QuestStatus.COMPLETED)
 
         expire_quests()

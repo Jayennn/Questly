@@ -10,19 +10,10 @@ User=questly
 Group=questly
 WorkingDirectory=/srv/questly/backend
 
-# `direnv exec` is the local-development path; a deployment sets the environment
-# in this unit or an EnvironmentFile instead. Everything the sweeps need is a
-# database connection plus AUTO_RELEASE_* — no gateway credentials, because the
-# gateway reconciliation is a separate unit on its own cadence.
 EnvironmentFile=/srv/questly/backend/.env
 ExecStart=/srv/questly/backend/.venv/bin/python manage.py sweep
 
-# A sweep that overruns its interval must not overlap the next one: two runs
-# racing on the same rows is wasted work at best, and the row locks make the
-# second one block rather than fail.
 TimeoutStartSec=240
 
-# Journald captures the counts, which is the operational record of what the
-# scheduler did.
 StandardOutput=journal
 StandardError=journal

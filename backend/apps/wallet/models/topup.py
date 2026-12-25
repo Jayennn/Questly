@@ -53,9 +53,6 @@ class TopUp(models.Model):
     provider_ref = models.CharField(max_length=128, unique=True)
     external_id = models.CharField(max_length=128, unique=True)
 
-    # The payment instrument, not a link to one: for QRIS this is the payload the
-    # code encodes, so the app can draw it on our own screen instead of sending
-    # the payer to a page Xendit hosts.
     qr_string = models.TextField(blank=True)
     channel_code = models.CharField(max_length=32, blank=True)
 

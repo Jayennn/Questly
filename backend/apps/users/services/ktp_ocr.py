@@ -29,7 +29,6 @@ LOW_CONFIDENCE_THRESHOLD = 0.55
 _ENGINE_LOCK = threading.Lock()
 _ENGINE: Any = None
 
-# Flag constants recorded on `VerificationSubmission.ocr_flags`.
 FLAG_BLURRY_OR_UNREADABLE = "blurry_or_unreadable"
 FLAG_NIK_NOT_FOUND = "nik_not_found"
 FLAG_NIK_DATE_MISMATCH = "nik_date_mismatch"
@@ -136,7 +135,6 @@ def _normalize_engine_output(raw: Any) -> list[OcrLine]:
     if raw is None:
         return []
 
-    # RapidOCR v3 returns an object with `.txts` and `.scores`.
     txts = getattr(raw, "txts", None)
     scores = getattr(raw, "scores", None)
     if txts is not None:
@@ -150,7 +148,6 @@ def _normalize_engine_output(raw: Any) -> list[OcrLine]:
             lines.append(OcrLine(text=cleaned, score=max(0.0, min(1.0, raw_score))))
         return lines
 
-    # Fallback for RapidOCR v1/v2 tuple shape: ([[box, text, score], ...], elapse)
     rows = raw[0] if isinstance(raw, tuple) and raw else raw
     if isinstance(rows, list):
         lines = []
@@ -206,14 +203,12 @@ def decode_nik_birth_info(nik: str) -> tuple[date | None, str | None]:
 
 def _extract_nik(lines: Sequence[OcrLine]) -> str | None:
     """Locate a 16-digit NIK across OCR lines, tolerating common digit confusions."""
-    # Pass 1: exact 16-digit match after removing spaces/dashes.
     for line in lines:
         compact = re.sub(r"[\s\-:]", "", line.text)
         match = re.search(r"\d{16}", compact)
         if match:
             return match.group(0)
 
-    # Pass 2: lines near a "NIK" label or mostly numeric with OCR lookalikes.
     for idx, line in enumerate(lines):
         upper = line.text.upper()
         candidates = [line.text]
@@ -244,11 +239,9 @@ def _extract_labeled_value(
         upper = line.text.upper().strip()
         for prefix in label_prefixes:
             if upper.startswith(prefix):
-                # Same-line value after ":" or after the label itself.
                 remainder = line.text[len(prefix) :].lstrip(" :.-").strip()
                 if remainder and not _is_label_line(remainder):
                     return remainder
-                # Otherwise look at the immediate next line.
                 if idx + 1 < len(lines):
                     nxt = lines[idx + 1].text.lstrip(" :.-").strip()
                     if nxt and not _is_label_line(nxt):
@@ -333,7 +326,6 @@ def parse_ktp_lines(
     parsed_birth_date = _extract_birth_date(lines)
     birth_date = parsed_birth_date or nik_date
 
-    # Check consistency between NIK-encoded date and printed/submitted birth date.
     if nik_date is not None:
         dates_disagree = any(
             other is not None and other != nik_date

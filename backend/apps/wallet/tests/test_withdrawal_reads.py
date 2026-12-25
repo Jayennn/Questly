@@ -326,8 +326,6 @@ class AdminWithdrawalQueueTests(ThrottleIsolatedTestCase):
     def test_a_date_range_bounds_the_queue(self) -> None:
         request_withdrawal(self.payee)
 
-        # An inclusive window that starts after the row was created excludes it,
-        # which is the only way to tell a working filter from an ignored one.
         future = json.loads(self.get("?requested_from=2099-01-01T00:00:00Z").content)[
             "data"
         ]
@@ -413,7 +411,6 @@ class AdminWithdrawalQueueTests(ThrottleIsolatedTestCase):
 
         for forbidden in ("api_key", "secret", "signature", "callback_token", "raw"):
             self.assertNotIn(forbidden, row)
-        # The allowlist itself, so a field added later has to be a decision.
         self.assertEqual(
             set(row),
             {
@@ -430,8 +427,6 @@ class AdminWithdrawalQueueTests(ThrottleIsolatedTestCase):
                 "settled_at",
                 "age_minutes",
                 "ledger_transaction_id",
-                # E-66: the refund figure an operator needs, and who resolved the
-                # row (null when nobody did). Both are decisions, not accidents.
                 "refundable",
                 "reconciliation",
                 "owner",
@@ -574,7 +569,6 @@ class StatusVocabularyTests(ThrottleIsolatedTestCase):
             self.assertEqual(
                 fetch(self.api, f"{LIST_PATH}?status={status}").status_code, 200
             )
-        # `unknown` is a contract status this build does not implement.
         self.assertEqual(
             fetch(self.api, f"{LIST_PATH}?status=unknown").status_code, 400
         )

@@ -44,11 +44,6 @@ class QuestApplication(models.Model):
         default=ApplicationStatus.APPLIED,
     )
     message = models.CharField(max_length=300, blank=True)
-    # Why the Adventurer walked away, when they said. Stored on the assignment
-    # rather than on the quest: `Quest.cancellation_reason` is the Quest Giver's
-    # reason for calling the whole quest off, and the two are different events.
-    # Not `message`: overwriting what the applicant wrote when they applied would
-    # destroy the record of what the Quest Giver was shown before accepting.
     cancellation_reason = models.CharField(max_length=300, blank=True)
 
     applied_at = models.DateTimeField(auto_now_add=True)

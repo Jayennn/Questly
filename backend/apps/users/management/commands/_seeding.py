@@ -36,8 +36,6 @@ def seed_accounts(
     for account in accounts:
         fields: dict[str, Any] = dict(account)
         fields["password"] = make_password(fields["password"])
-        # Seeded demo accounts skip the OTP step; they are already in use and
-        # no mailbox receives their code.
         fields.setdefault("is_email_verified", True)
         email = fields.pop("email")
         legal_name = fields.pop("legal_name", "")
@@ -53,9 +51,6 @@ def seed_accounts(
                 status=VerificationDecision.APPROVED,
                 defaults={
                     "legal_name": legal_name,
-                    # A fixed, obviously-fake number. A real NIK is not something
-                    # a seeder should invent, and this one is not a valid NIK
-                    # check digit either.
                     "id_number": "0000000000000000",
                 },
             )

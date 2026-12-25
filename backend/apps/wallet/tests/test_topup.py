@@ -38,7 +38,6 @@ QR_PAYLOAD = (
     "ABCD"
 )
 
-# What Xendit answers when a QRIS payment request is created.
 PAYMENT_REQUEST = {
     "payment_request_id": "pr-123",
     "reference_id": "topup_abc",

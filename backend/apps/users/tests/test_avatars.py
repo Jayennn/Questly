@@ -195,8 +195,6 @@ class AvatarApiTests(ApiTestMixin):
         with private_bucket(AVATAR_BUCKET):
             self.send(upload())
 
-            # Read as the other account: a photo only its owner can see is not
-            # the "public" half the profile promises.
             self.use(self.login(self.other.email))
             data = self.body(self.get(f"/api/v1/users/{self.user.id}/"))["data"]
 
@@ -252,8 +250,6 @@ class OrphanSweepTests(TestCase):
             )
 
     def test_a_young_orphan_is_left_alone(self) -> None:
-        # The row may still be committing. Deleting inside that window would
-        # destroy the photo of an account whose save then succeeds.
         with private_bucket(AVATAR_BUCKET):
             self.store()
 
@@ -269,8 +265,6 @@ class OrphanSweepTests(TestCase):
             self.assertFalse(avatars.avatar_storage().exists(key))
 
     def test_an_account_without_a_photo_is_not_an_orphan(self) -> None:
-        # `avatar_key=""` is the "no photo" state. It must not be read as a
-        # reference to an object, and it must not make the sweep raise.
         with private_bucket(AVATAR_BUCKET):
             self.assertEqual(
                 avatars.orphan_objects(now=self.past_the_orphan_bound()), []

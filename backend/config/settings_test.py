@@ -41,26 +41,18 @@ import os
 
 from django.core.exceptions import ImproperlyConfigured
 
-# Dropped before the import below, not just ignored: `config.settings` validates
-# every `DJANGO_THROTTLE_<SCOPE>` it reads and refuses to start on a malformed
-# one, so leaving them in place would let a typo in a developer's `.env` fail the
-# suite at import — the same dependency on the environment, one step earlier.
 for _name in [key for key in os.environ if key.startswith("DJANGO_THROTTLE_")]:
     del os.environ[_name]
 
 from config.settings import *  # noqa: E402, F403
 from config.settings import REST_FRAMEWORK  # noqa: E402
 
-# The suite never talks to a real mail server. `config.settings` reads the
-# developer's `.env`, which may point at Gmail SMTP; a test that sends mail
-# should assert against `django.core.mail.outbox`, not deliver it.
 MAILERS = {
     "default": {
         "BACKEND": "django.core.mail.backends.locmem.EmailBackend",
     },
 }
 
-# The product values, copied from `config.settings` and never read from `.env`.
 CHAT_MODERATION_API_KEY = ""
 IMAGE_MODERATION_SIMULATION = True
 
@@ -96,39 +88,15 @@ REST_FRAMEWORK = {
     "DEFAULT_THROTTLE_RATES": TEST_THROTTLE_RATES,
 }
 
-# The cache, pinned to this process.
-#
-# `config.settings` uses a shared database table, which is right for a running
-# server and wrong for a suite: every throttle test would write rows to the test
-# database, `cache.clear()` would become a `DELETE` over a table the tests are
-# also using, and a suite that runs in parallel would have its tests counting
-# each other's requests.
-#
-# `LocMemCache` here is not the bug the production setting fixes — it is the
-# isolation. `ThrottleIsolatedTestCase` still clears it before each test, so a
-# counter cannot leak from one test into the next.
 CACHES = {
     "default": {
         "BACKEND": "django.core.cache.backends.locmem.LocMemCache",
-        # Named, so a second cache instance created by a test does not share
-        # this one's dictionary by accident.
         "LOCATION": "questly-tests",
     }
 }
 
-# The suite does not need the log it is asserting on.
-#
-# `config.settings` logs every 4xx at WARNING through `django.request`, which is
-# right for a running server and wrong for a suite: a test that asserts a 401 is
-# correct prints a JSON line per request, interleaved with the dots, and a real
-# failure is harder to spot in that noise.
-#
-# CRITICAL silences all of it, including the 500 a test triggers on purpose. The
-# tests that assert on logging (`apps/audit/tests/test_request_id.py`) use
-# `assertLogs`, which raises the level for the logger it names and restores it
-# afterwards — so the assertion still sees the record without the run printing it.
 LOGGING = {
-    **LOGGING,  # noqa: F405 - from `config.settings import *`
+    **LOGGING,  # noqa: F405
     "root": {"handlers": ["console"], "level": "CRITICAL"},
     "loggers": {
         **LOGGING["loggers"],  # noqa: F405

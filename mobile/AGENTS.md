@@ -18,16 +18,16 @@ Expo ships breaking changes every SDK release. APIs you remember are likely rena
 
 ## Commands
 
-Use `bunx` instead of `npx` if the project uses bun (`bun.lock` present).
+Use `bunx` instead of `npx` if the project uses bun (`bun.lock` present). Always install packages with `expo install` to resolve SDK-compatible versions.
 
 ```bash
-npx expo install <package>  # ALWAYS use instead of npm/yarn/pnpm/bun add — resolves SDK-compatible versions
-npx expo start              # start the dev server
-npx expo lint               # lint
-npx tsc --noEmit            # typecheck
-bun run test                # unit tests (Jest via jest-expo)
-npx expo-doctor             # diagnose dependency and config issues
-npx expo install --fix      # fix incompatible package versions
+npx expo install <package>
+npx expo start
+npx expo lint
+npx tsc --noEmit
+bun run test
+npx expo-doctor
+npx expo install --fix
 ```
 
 Run the tests, the typecheck and the linter before declaring any task done.
@@ -157,116 +157,116 @@ This is the tree as it exists today. Routes live under `src/app/`; everything el
 ```text
 mobile/
 ├── src/
-│   ├── app/                        # Expo Router routes — every file here is a screen
-│   │   ├── _layout.tsx             # Root stack, QueryClientProvider, SessionProvider, AuthGate
+│   ├── app/
+│   │   ├── _layout.tsx
 │   │   ├── (tabs)/
-│   │   │   ├── _layout.tsx         # Tab bar: Home, Explore, History, Profile
-│   │   │   ├── index.tsx           # Home: balance, running quest, nearby quests
-│   │   │   ├── explore.tsx         # Quest board
-│   │   │   ├── history.tsx         # Quest history (quests the caller published)
-│   │   │   └── profile.tsx         # Identity, standing, achievements, navigation
-│   │   ├── quest/[id].tsx          # Quest detail, presented as a transparent modal
-│   │   ├── quest/[id]/route.tsx    # Full-screen in-app map + route for one quest
-│   │   ├── publish.tsx             # Publish a quest, with the map pin picker
-│   │   ├── welcome.tsx             # Signed-out landing
-│   │   ├── login.tsx               # Sign in (react-hook-form)
-│   │   ├── register.tsx            # Create an account, then sign in (react-hook-form)
-│   │   ├── top-up.tsx              # QRIS top-up
-│   │   ├── withdraw.tsx            # Withdrawal; starts from the saved default destination
+│   │   │   ├── _layout.tsx
+│   │   │   ├── index.tsx
+│   │   │   ├── explore.tsx
+│   │   │   ├── history.tsx
+│   │   │   └── profile.tsx
+│   │   ├── quest/[id].tsx
+│   │   ├── quest/[id]/route.tsx
+│   │   ├── publish.tsx
+│   │   ├── welcome.tsx
+│   │   ├── login.tsx
+│   │   ├── register.tsx
+│   │   ├── top-up.tsx
+│   │   ├── withdraw.tsx
 │   │   ├── bank-accounts/
-│   │   │   ├── index.tsx           # Saved payout destinations (list)
-│   │   │   ├── intro.tsx           # Holder-must-match notice before the form
-│   │   │   ├── new.tsx             # Add a destination: bank picker, legal name, account number
-│   │   │   └── [id].tsx            # One destination: full details, default switch
-│   │   ├── verification.tsx        # e-KTP verification wizard
-│   │   ├── statement.tsx           # Wallet statement (ledger postings), pushed from Profile
-│   │   └── notifications.tsx       # The inbox: All/Unread, mark-all, deep links
+│   │   │   ├── index.tsx
+│   │   │   ├── intro.tsx
+│   │   │   ├── new.tsx
+│   │   │   └── [id].tsx
+│   │   ├── verification.tsx
+│   │   ├── statement.tsx
+│   │   └── notifications.tsx
 │   │
-│   ├── components/                 # Shared UI
-│   │   ├── ui/                     # gluestack v5 primitives (copied, see §1.1)
+│   ├── components/
+│   │   ├── ui/
 │   │   │   ├── box/, text/, heading/, hstack/, vstack/, pressable/,
 │   │   │   │   scroll-view/, flat-list/, image/, card/, badge/,
 │   │   │   │   form-control/, toast/, modal/, actionsheet/, switch/,
-│   │   │   │   avatar/, icon/, spinner/      # generated, one folder each
-│   │   │   ├── button/index.tsx               # generated compound Button
-│   │   │   ├── input/index.tsx                # generated compound Input
-│   │   │   ├── button.tsx                     # OUR adapter: text/variant/icon
-│   │   │   ├── input.tsx                      # OUR adapter: label/error/helperText
-│   │   │   ├── interop.tsx                    # StyledImage, StyledLinearGradient
-│   │   │   ├── gluestack-ui-provider/         # the provider the root layout mounts
-│   │   │   └── collapsible.tsx                # template leftover
-│   │   ├── themed-text.tsx, themed-view.tsx   # template leftovers, unused
+│   │   │   │   avatar/, icon/, spinner/
+│   │   │   ├── button/index.tsx
+│   │   │   ├── input/index.tsx
+│   │   │   ├── button.tsx
+│   │   │   ├── input.tsx
+│   │   │   ├── interop.tsx
+│   │   │   ├── gluestack-ui-provider/
+│   │   │   └── collapsible.tsx
+│   │   ├── themed-text.tsx, themed-view.tsx
 │   │   ├── animated-icon.tsx, animated-icon.web.tsx, animated-icon.module.css
-│   │   ├── map/                    # In-app maps — platform-split, see §2.1
-│   │   │   ├── types.ts            # QuestMapProps/MapMarker/MapCircle, shared by both renderers
-│   │   │   ├── quest-map.native.tsx # react-native-maps (iOS/Android)
-│   │   │   ├── quest-map.tsx       # Leaflet + OSM raster tiles (web), plus quest-map.css
-│   │   │   ├── quest-discovery-map.tsx # Guild pins, fuzzy rings, preview card, recenter
-│   │   │   ├── location-picker-map.tsx # Pin picker for the publish form
-│   │   │   ├── quest-mini-map.tsx  # Read-only preview in the quest sheet
-│   │   │   └── quest-route-view.tsx # Full-screen map, route polyline, distance/ETA
-│   │   ├── bank-account/           # The four bank-account screens' shared parts
-│   │   │   ├── styles.ts           # One sheet for all four, like components/withdraw
-│   │   │   ├── screen-header.tsx   # Close/back slot, centred title, action slot
-│   │   │   ├── bank-badge.tsx      # Bank code in a primaryLight circle (no logo files)
-│   │   │   ├── bank-picker-sheet.tsx # Searchable picker over GET /wallet/banks/
-│   │   │   └── success-banner.tsx  # Self-dismissing save confirmation
-│   │   ├── notification-bell.tsx   # Bell + live unread badge (Home and Explore headers)
-│   │   ├── quest-card.tsx          # Domain components — see the note below
+│   │   ├── map/
+│   │   │   ├── types.ts
+│   │   │   ├── quest-map.native.tsx
+│   │   │   ├── quest-map.tsx
+│   │   │   ├── quest-discovery-map.tsx
+│   │   │   ├── location-picker-map.tsx
+│   │   │   ├── quest-mini-map.tsx
+│   │   │   └── quest-route-view.tsx
+│   │   ├── bank-account/
+│   │   │   ├── styles.ts
+│   │   │   ├── screen-header.tsx
+│   │   │   ├── bank-badge.tsx
+│   │   │   ├── bank-picker-sheet.tsx
+│   │   │   └── success-banner.tsx
+│   │   ├── notification-bell.tsx
+│   │   ├── quest-card.tsx
 │   │   ├── quest-detail-sheet.tsx
-│   │   ├── quest-evidence.tsx      # Completion photos: upload, listing, complete, confirm
-│   │   ├── quest-rating.tsx        # Two-way ratings on a paid quest (E-37/E-38)
+│   │   ├── quest-evidence.tsx
+│   │   ├── quest-rating.tsx
 │   │   ├── running-mission-card.tsx
 │   │   └── wallet-balance.tsx
 │   │
 │   ├── constants/
-│   │   └── theme.ts                # Colors, colors, radius, Fonts, Spacing; imports global.css
+│   │   └── theme.ts
 │   │
 │   ├── hooks/
 │   │   ├── use-color-scheme.ts, use-color-scheme.web.ts
 │   │   └── use-theme.ts
 │   │
-│   ├── lib/                        # Infrastructure and the shared data layer
-│   │   ├── api.ts                  # The one axios instance, request(), ApiError
-│   │   ├── completion.ts           # Confirm-and-pay gating (E-36) and the footer mapping
-│   │   ├── evidence.ts             # Completion-evidence rules the screen renders
-│   │   ├── ratings.ts              # Rating eligibility, targets and review bounds
-│   │   ├── queries/                # Server-state hooks, one module per domain
-│   │   │   ├── index.ts            # The barrel every screen imports
-│   │   │   ├── keys.ts             # The one queryKeys registry
-│   │   │   ├── account.ts          # useMe, useUpdateProfile
-│   │   │   ├── quests.ts           # the Guild, one quest, apply, evidence, confirm, rate
-│   │   │   ├── notifications.ts    # inbox pages, the badge poll, mark read / mark all
-│   │   │   ├── ledger.ts           # balance, statement, invalidateLedger
-│   │   │   ├── topups.ts           # create, poll, simulate
-│   │   │   ├── withdrawals.ts      # destinations (list, add, delete, default), banks, request, poll, simulate
-│   │   │   ├── verification.ts     # the caller's own submission
-│   │   │   └── gamification.ts     # XP, level, Trust Score
-│   │   ├── types.ts                # API payload shapes the server sends back
-│   │   ├── verification.ts         # NIK/birth-date helpers the wizard shares
-│   │   ├── format.ts               # Label maps and display formatters
-│   │   ├── errorMessages.ts        # Backend error code -> Indonesian sentence
-│   │   ├── session.ts              # Token persistence (expo-secure-store)
-│   │   ├── session-provider.tsx    # SessionProvider / useSession
-│   │   ├── location.ts             # Foreground position + failure states; fallback for the Guild radius
-│   │   ├── use-location.ts         # The same fix as a hook; reports null, never a guess
-│   │   └── map.ts                  # Pure geo/privacy/routing helpers (tested)
+│   ├── lib/
+│   │   ├── api.ts
+│   │   ├── completion.ts
+│   │   ├── evidence.ts
+│   │   ├── ratings.ts
+│   │   ├── queries/
+│   │   │   ├── index.ts
+│   │   │   ├── keys.ts
+│   │   │   ├── account.ts
+│   │   │   ├── quests.ts
+│   │   │   ├── notifications.ts
+│   │   │   ├── ledger.ts
+│   │   │   ├── topups.ts
+│   │   │   ├── withdrawals.ts
+│   │   │   ├── verification.ts
+│   │   │   └── gamification.ts
+│   │   ├── types.ts
+│   │   ├── verification.ts
+│   │   ├── format.ts
+│   │   ├── errorMessages.ts
+│   │   ├── session.ts
+│   │   ├── session-provider.tsx
+│   │   ├── location.ts
+│   │   ├── use-location.ts
+│   │   └── map.ts
 │   │
-│   └── global.css                  # Tailwind v4 entry: @layer theme tokens, @theme inline
+│   └── global.css
 │
-├── babel.config.js                 # babel-preset-expo + nativewind/babel (react-native-css)
-├── metro.config.js                 # getDefaultConfig + withNativewind
-├── postcss.config.mjs              # @tailwindcss/postcss
-├── nativewind-env.d.ts             # nativewind types
-├── react-native-css-env.d.ts       # react-native-css types
+├── babel.config.js
+├── metro.config.js
+├── postcss.config.mjs
+├── nativewind-env.d.ts
+├── react-native-css-env.d.ts
 │
-├── assets/images/                  # Icons, splash, tab icons
+├── assets/images/
 ├── scripts/reset-project.js
 ├── types/
-│   └── globals.d.ts                # Tracked `/// <reference types="expo/types" />` — see below
-├── app.json                        # Expo config; native behaviour goes here, never in ios/ or android/
-├── eslint.config.js                # eslint-config-expo/flat
-├── tsconfig.json                   # extends expo/tsconfig.base, strict, @/* paths
+│   └── globals.d.ts
+├── app.json
+├── eslint.config.js
+├── tsconfig.json
 └── package.json
 ```
 
@@ -610,8 +610,8 @@ text. Adding a component test later would need the `nativewind` preset; do not a
 one speculatively.
 
 ```bash
-bun run test        # jest
-bunx tsc --noEmit   # the tests are TypeScript too, and are type-checked with the app
+bun run test
+bunx tsc --noEmit
 bunx expo lint
 ```
 

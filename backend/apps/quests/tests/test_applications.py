@@ -115,10 +115,6 @@ class ApplyTests(QuestApiMixin):
 
         response = self.post(f"/api/v1/quests/{self.quest.id}/apply/", {})
 
-        # 401, not the 403 the contract specifies: this build refuses a
-        # suspended account at authentication rather than letting it read and
-        # refusing only its writes. The outcome for this request is the same —
-        # no application is created — but a client sees a different code.
         self.assertEqual(response.status_code, 401)
         self.assertEqual(QuestApplication.objects.count(), 0)
 
@@ -189,7 +185,6 @@ class ApplyTests(QuestApiMixin):
         data = self.body(response)["data"]
         self.assertEqual(data["my_role"], "applicant")
         self.assertEqual(data["my_application"]["status"], ApplicationStatus.APPLIED)
-        # Still not a participant: applying does not grant the precise point.
         self.assertEqual(data["location"]["precision"], "fuzzy")
 
 
@@ -325,7 +320,6 @@ class ApproveTests(QuestApiMixin):
 
         data = self.body(response)["data"]
         self.assertEqual(data["my_role"], "accepted_adventurer")
-        # Accepting is what grants the precise point to the Adventurer.
         self.assertEqual(data["location"]["precision"], "precise")
         self.assertIn("point", data["location"])
 
@@ -500,8 +494,6 @@ class RejectTests(QuestApiMixin):
         self.authenticate(self.first)
         response = self.post(f"/api/v1/quests/{self.quest.id}/apply/", {})
 
-        # The partial unique index only covers live applications, so a rejected
-        # one does not lock the Adventurer out of a reopened quest.
         self.assertEqual(response.status_code, 201)
 
 
@@ -517,7 +509,7 @@ class FullFlowTests(QuestApiMixin):
         quest_id = self.body(published)["data"]["id"]
 
         adventurer = make_user()
-        adventurer.level = 2  # publish_body's default minimum_level
+        adventurer.level = 2
         adventurer.save()
         self.authenticate(adventurer)
         applied = self.post(f"/api/v1/quests/{quest_id}/apply/", {})

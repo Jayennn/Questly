@@ -64,7 +64,6 @@ class GamificationProfileEndpointTests(QuestApiMixin):
 
         data = self.body(self.get("/api/v1/gamification/me/"))["data"]
 
-        # One completion, no ratings yet: 0% * 0.6 + 100% * 0.4
         self.assertEqual(data["trust_score"], "40.00")
         self.assertEqual(data["completion_rate"], "100.00")
         self.assertEqual(data["completed_quests"], 1)

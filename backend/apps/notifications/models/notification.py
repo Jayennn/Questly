@@ -21,13 +21,6 @@ from django.db.models.expressions import RawSQL
 from apps.notifications.enums import NotificationType, PushPlatform
 from apps.users.models import User
 
-# The PostgreSQL sequence `seq` is drawn from.
-#
-# A notification's `seq` is its polling watermark and the total-order key a
-# cursor pages on (contract §3.10, §3.10.1). It is deliberately **not** the
-# primary key: the API identifies a notification by UUID, and `seq` must be a
-# monotonic integer. `bigserial` semantics without moving the primary key is a
-# sequence plus a column default, which is what `db_default` expresses.
 SEQ_SEQUENCE = "notifications_notification_seq"
 
 
@@ -41,11 +34,7 @@ class Notification(models.Model):
         related_name="notifications",
     )
     type = models.CharField(max_length=32, choices=NotificationType.choices)
-    # A small object of ids and display strings. `default=dict` rather than null,
-    # so a client never has to distinguish "no payload" from "empty payload".
     payload = models.JSONField(default=dict)
-    # Null means unread. There is no boolean beside it: two fields for one fact
-    # is two things to keep in step, and the contract exposes `read_at` only.
     read_at = models.DateTimeField(null=True, blank=True)
     created_at = models.DateTimeField(auto_now_add=True)
     seq = models.BigIntegerField(
@@ -58,14 +47,10 @@ class Notification(models.Model):
     class Meta:
         ordering = ("-seq",)
         indexes = [
-            # The inbox: one recipient's notifications, newest first.
             models.Index(
                 fields=["recipient", "-seq"],
                 name="notification_recipient_seq",
             ),
-            # The unread badge. Partial, because an unread count is the only
-            # query that wants this subset and the whole column is the bigger
-            # one.
             models.Index(
                 fields=["recipient"],
                 name="notification_unread",
@@ -97,8 +82,6 @@ class PushDevice(models.Model):
     )
     expo_push_token = models.CharField(max_length=128, unique=True)
     platform = models.CharField(max_length=8, choices=PushPlatform.choices)
-    # Refreshed on every registration, so a stale row is recognisable without a
-    # second table.
     last_seen_at = models.DateTimeField()
     created_at = models.DateTimeField(auto_now_add=True)
 
@@ -109,6 +92,4 @@ class PushDevice(models.Model):
         ]
 
     def __str__(self) -> str:
-        # The token is a delivery address, not a secret, but a log line is a copy
-        # of it — the tail is enough to tell two devices apart.
         return f"{self.platform} …{self.expo_push_token[-6:]}"

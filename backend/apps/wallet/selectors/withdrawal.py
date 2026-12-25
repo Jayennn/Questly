@@ -24,13 +24,8 @@ from apps.wallet.models import LedgerTransaction, Withdrawal
 from apps.wallet.params import choice, date_bounds, pagination, status_filter
 from config.errors import ErrorCode, ServiceError
 
-# The ledger transaction that committed a withdrawal's funds. `_reserve` posts
-# under exactly this key, so the id is derivable without a column of its own.
 _RESERVE_KEY = "withdrawal_reserve:{}"
 
-# The contract's `sort` values, mapped onto the column this build stores. The
-# parameter values are kept as the contract spells them so a client that already
-# sends `requested_at` is not asked to learn a second vocabulary.
 _SORT_ORDERS: dict[str, tuple[str, str]] = {
     "requested_at": ("created_at", "id"),
     "-requested_at": ("-created_at", "id"),
@@ -121,8 +116,6 @@ def list_withdrawals_for_admin(params: Mapping[str, Any]) -> AdminWithdrawalPage
         params, allowed=WithdrawalStatus.values, default=(WithdrawalStatus.PROCESSING,)
     )
 
-    # `reconciled_by` too: the payload names the deciding operator on every
-    # reconciled row, and without this that is a query per row.
     queryset = Withdrawal.objects.select_related("user", "reconciled_by")
     if statuses:
         queryset = queryset.filter(status__in=statuses)

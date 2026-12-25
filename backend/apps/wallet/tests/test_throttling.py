@@ -55,8 +55,6 @@ class TopUpThrottleTests(ThrottleIsolatedTestCase):
         self.api.force_authenticate(self.user)
 
     def create(self) -> int:
-        # A fresh id per call: the gateway's id is unique, and a stub that
-        # repeats it would fail on that constraint rather than on the throttle.
         unique = dict(PAYMENT_REQUEST, payment_request_id=f"pr-{next(_SEQUENCE)}")
         with patch.object(xendit, "create_qris_payment", return_value=unique):
             response = cast(
@@ -158,8 +156,6 @@ class WebhookThrottleTests(ThrottleIsolatedTestCase):
                     format="json",
                 ),
             )
-            # 401: the token is wrong, so it is refused for that reason — the
-            # point is that the throttle did not answer 429 first.
             self.assertEqual(response.status_code, 401)
 
 
@@ -192,11 +188,7 @@ class SettingsProbe(ThrottleIsolatedTestCase):
         the tests that run after it.
         """
         probe_env = dict(os.environ if env is None else env)
-        # Named outright, not `setdefault`: the parent process exports
-        # DJANGO_SETTINGS_MODULE, so a child would inherit the suite's module
-        # and the probe would read the wrong settings.
         probe_env["DJANGO_SETTINGS_MODULE"] = module
-        # The suite's own key, so the subprocess gets past the SECRET_KEY check.
         probe_env["DJANGO_SECRET_KEY"] = "subprocess-not-a-real-secret"
         result = subprocess.run(
             [
@@ -277,8 +269,6 @@ class TestSettingsTests(SettingsProbe):
             for key, value in os.environ.items()
             if not key.startswith("DJANGO_THROTTLE_")
         }
-        # One raised, one malformed: the first would let a test walk past the
-        # limit, the second makes `config.settings` refuse to import at all.
         env["DJANGO_THROTTLE_LOGIN"] = "999/min"
         env["DJANGO_THROTTLE_TOP_UP"] = "not-a-rate"
 
@@ -307,7 +297,6 @@ class TestSettingsTests(SettingsProbe):
                 "os.environ.setdefault("
                 "'DJANGO_SETTINGS_MODULE', 'config.settings_test');"
                 "django.setup();"
-                # A scope added to the product settings and forgotten here.
                 "import config.settings;"
                 "config.settings.REST_FRAMEWORK['DEFAULT_THROTTLE_RATES']["
                 "'new-scope'] = '5/hour';"

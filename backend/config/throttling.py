@@ -45,12 +45,10 @@ class MethodScopedThrottle(ScopedRateThrottle):
     def allow_request(self, request: Request, view: Any) -> bool:
         methods = getattr(view, "throttle_methods", None)
         if methods and request.method.upper() not in methods:
-            # Not an operation this limit covers: spend nothing, count nothing.
             return True
         return super().allow_request(request, view)
 
 
-# Exported so a view module can name the class without importing DRF directly.
 THROTTLE_CLASS = MethodScopedThrottle
 
 

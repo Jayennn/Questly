@@ -38,8 +38,6 @@ from config.errors import ErrorCode, ServiceError
 DEFAULT_LIMIT = 20
 MAX_LIMIT = 100
 
-# Domain separation: a signature minted for a cursor must not verify anywhere
-# else, even if another feature later signs a similar payload.
 CURSOR_SALT = "notifications.cursor"
 
 TRUE_VALUES = {"true", "1", "yes", "on"}
@@ -90,8 +88,6 @@ def _parse_limit(params: Mapping[str, Any]) -> int:
     value = _read_int(params, "limit", minimum=1)
     if value is None:
         return DEFAULT_LIMIT
-    # Clamped, not refused: §3.7 makes an oversized page size a clamp, and a
-    # limit is the same kind of preference.
     return min(value, MAX_LIMIT)
 
 
@@ -106,7 +102,6 @@ def _parse_types(params: Mapping[str, Any]) -> tuple[str, ...]:
             "Invalid notification type filter",
             {"type": [f"unknown: {', '.join(sorted(unknown))}"]},
         )
-    # Sorted and de-duplicated so the cursor fingerprint of `a,b` equals `b,a`.
     return tuple(sorted(set(values)))
 
 
@@ -207,8 +202,6 @@ def list_notifications(user: User, params: Mapping[str, Any]) -> dict[str, Any]:
         last_seq = _decode_cursor(str(cursor), unread_only=unread_only, types=types)
         queryset = queryset.filter(seq__lt=last_seq)
 
-    # One extra row answers `has_more` without a second query and without a
-    # count over a table that grows forever.
     rows = list(queryset.order_by("-seq")[: limit + 1])
     has_more = len(rows) > limit
     page = rows[:limit]

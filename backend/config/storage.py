@@ -38,9 +38,6 @@ class KTPStorage(S3Storage):
     """Identity documents. Private, signed reads only."""
 
     def __init__(self, **params: Any) -> None:
-        # Built from settings per instance rather than at class definition, so a
-        # test can point this at a different bucket or endpoint without the class
-        # having already captured the old values.
         defaults: dict[str, Any] = {
             "bucket_name": settings.KTP_BUCKET_NAME,
             "access_key": settings.AWS_ACCESS_KEY_ID or None,
@@ -49,16 +46,11 @@ class KTPStorage(S3Storage):
             "region_name": settings.AWS_S3_REGION_NAME,
             "addressing_style": settings.AWS_S3_ADDRESSING_STYLE,
             "signature_version": settings.AWS_S3_SIGNATURE_VERSION,
-            # Explicitly None: `public-read` on an identity document is the
-            # single worst default in the S3 API, and some client versions still
-            # apply it when the setting is absent.
             "default_acl": None,
             "querystring_auth": True,
             "querystring_expire": settings.PRESIGNED_URL_TTL_SECONDS,
             "file_overwrite": False,
             "custom_domain": None,
-            # The bucket holds nothing a browser should cache: a signed URL is
-            # valid for ten minutes and a CDN copy would outlive it.
             "object_parameters": {
                 "CacheControl": "private, no-store",
                 "ContentDisposition": "inline",

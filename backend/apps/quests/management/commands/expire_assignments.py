@@ -22,9 +22,6 @@ class Command(BaseCommand):
         due = due_for_assignment_timeout().order_by("start_by")
 
         if options["dry_run"]:
-            # This command moves a quest and can refund escrow, so the list is
-            # worth seeing first. It reads the same query the sweep does, so the
-            # two cannot disagree about which assignments are due.
             count = due.count()
             if count == 0:
                 self.stdout.write("Nothing to time out.")
@@ -46,7 +43,5 @@ class Command(BaseCommand):
             return
 
         for quest in timed_out:
-            # The status distinguishes the two outcomes: a reopened quest is
-            # still payable, an expired one has been refunded.
             self.stdout.write(f"Timed out: {quest.title} ({quest.status})")
         self.stdout.write(f"Timed out {len(timed_out)} assignment(s).")

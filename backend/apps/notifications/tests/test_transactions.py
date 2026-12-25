@@ -65,11 +65,9 @@ class NotificationSafetyTests(ThrottleIsolatedTestCase):
 
         with self.assertRaises(Boom), transaction.atomic():
             applications.apply_to_quest(applicant, quest.id)
-            # Written inside the transaction, so it exists right now…
             self.assertEqual(Notification.objects.filter(recipient=giver).count(), 1)
             raise Boom()
 
-        # …and is gone with everything else the transition did.
         self.assertEqual(Notification.objects.filter(recipient=giver).count(), 0)
 
     def test_the_push_is_not_dispatched_for_a_rolled_back_row(self) -> None:

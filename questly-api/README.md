@@ -2,13 +2,11 @@
 
 An [OpenCollection](https://docs.usebruno.com/opencollection-yaml/overview) YAML
 collection (`opencollection.yml` + `<folder>/folder.yml` + one `.yml` per request).
-Open it with **Bruno → Open Collection**, or run it headlessly:
+Open it with **Bruno → Open Collection**, or run the API and collection in separate terminals from the repository root.
 
 ```bash
-# terminal 1 — the API
 cd backend && direnv exec . .venv/bin/python manage.py runserver
 
-# terminal 2 — the collection, from its own root
 cd questly-api && bunx @usebruno/cli@latest run -r --env questly
 ```
 
@@ -311,10 +309,8 @@ endpoint: it calls the same `POST /api/v1/auth/register/` as `auth/Register` and
 captures the resulting id. It carries the `setup` tag, so it can be excluded:
 
 ```bash
-# with the fixture: Read Public Profile asserts the 200 body
 bunx @usebruno/cli@latest run -r --env questly
 
-# without it: Read Public Profile asserts the documented 404 instead
 bunx @usebruno/cli@latest run -r --env questly --exclude-tags=setup
 ```
 
@@ -330,8 +326,8 @@ HTTP call:
 
 ```bash
 cd backend
-direnv exec . .venv/bin/python manage.py expire_quests --dry-run   # preview
-direnv exec . .venv/bin/python manage.py expire_quests            # sweep
+direnv exec . .venv/bin/python manage.py expire_quests --dry-run
+direnv exec . .venv/bin/python manage.py expire_quests
 ```
 
 `open`, `applied`, `accepted` and `in_progress` quests expire; `completed` does
@@ -583,7 +579,7 @@ requires:
 
 ```bash
 cd backend
-direnv exec . .venv/bin/python manage.py sweep --dry-run   # counts, changes nothing
+direnv exec . .venv/bin/python manage.py sweep --dry-run
 direnv exec . .venv/bin/python manage.py sweep
 ```
 

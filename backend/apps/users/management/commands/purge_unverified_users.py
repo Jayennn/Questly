@@ -33,25 +33,20 @@ class Command(BaseCommand):
 
     def handle(self, *args: Any, **options: Any) -> None:
         cutoff = timezone.now() - timedelta(hours=User.UNVERIFIED_SIGNUP_MAX_AGE_HOURS)
-        stale = (
-            User.objects.filter(is_email_verified=False, created_at__lt=cutoff)
-            # No financial or quest activity: a row holding any of these has a
-            # history worth keeping and a PROTECT foreign key that forbids the
-            # delete anyway. An unverified account cannot normally reach them
-            # (it cannot sign in), so this guards imported or hand-made rows.
-            .filter(
-                wallet__isnull=True,
-                ledger_accounts__isnull=True,
-                top_ups__isnull=True,
-                withdrawals__isnull=True,
-                bank_accounts__isnull=True,
-                quests__isnull=True,
-                quest_applications__isnull=True,
-                quest_evidence__isnull=True,
-                xp_transactions__isnull=True,
-                ratings_given__isnull=True,
-                ratings_received__isnull=True,
-            )
+        stale = User.objects.filter(
+            is_email_verified=False, created_at__lt=cutoff
+        ).filter(
+            wallet__isnull=True,
+            ledger_accounts__isnull=True,
+            top_ups__isnull=True,
+            withdrawals__isnull=True,
+            bank_accounts__isnull=True,
+            quests__isnull=True,
+            quest_applications__isnull=True,
+            quest_evidence__isnull=True,
+            xp_transactions__isnull=True,
+            ratings_given__isnull=True,
+            ratings_received__isnull=True,
         )
 
         if options["dry_run"]:
@@ -61,9 +56,5 @@ class Command(BaseCommand):
             return
 
         count = stale.count()
-        # A bulk delete, not a loop: the rows the FK graph protects are
-        # precisely the ones an unverified account cannot have (PROTECT on
-        # wallet, quests, evidence, ratings, XP; CASCADE for verification
-        # submissions and notifications), so there is nothing to walk.
         stale.delete()
         self.stdout.write(f"Deleted {count} unverified account(s).")

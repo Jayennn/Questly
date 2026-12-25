@@ -131,15 +131,19 @@ Current deferred set — **do not assume any of these exist**:
 Run from the directory named. Every one of these is a CI gate, so a green local
 run means a green build.
 
+**Backend checks in `backend/`**
+
 ```bash
-# backend/ — static
 uv run ruff check apps config
 uv run ruff format --check apps config
 uvx pyright apps config
 uv run python manage.py check
 uv run python manage.py makemigrations --check --dry-run
+```
 
-# backend/ — the deployment gate (production env; see deploy/README.md)
+**Deployment checks in `backend/` with the production environment from `deploy/README.md`**
+
+```bash
 DJANGO_DEBUG=false DJANGO_SECRET_KEY=... DJANGO_ALLOWED_HOSTS=... \
 DJANGO_BEHIND_TLS_PROXY=true DJANGO_SECURE_SSL_REDIRECT=true \
 DJANGO_SECURE_COOKIES=true DJANGO_SECURE_HSTS_SECONDS=31536000 \
@@ -148,14 +152,23 @@ DJANGO_CONN_MAX_AGE=60 \
 EMAIL_HOST=smtp.gmail.com EMAIL_HOST_USER=ci@example.com \
 EMAIL_HOST_PASSWORD=ci-placeholder DEFAULT_FROM_EMAIL="Questly <ci@example.com>" \
 uv run python manage.py check --deploy
+```
 
-# backend/ — tests (PostgreSQL; one process at a time)
+**PostgreSQL tests in `backend/`**
+
+```bash
 uv run python manage.py test apps
+```
 
-# mobile/
+**Mobile checks in `mobile/`**
+
+```bash
 bun run test && bunx tsc --noEmit && bunx expo lint
+```
 
-# admin/
+**Admin checks in `admin/`**
+
+```bash
 bun run lint && bun run build
 ```
 

@@ -73,9 +73,6 @@ def update_profile(
         with transaction.atomic():
             return cast(User, serializer.save())
     except IntegrityError as exc:
-        # The check above and the write are not one statement. A concurrent
-        # claim of the same name lands on the case-insensitive constraint, and
-        # that is the same refusal, not a 500.
         if (
             User.objects.filter(username__iexact=username or "")
             .exclude(pk=user.pk)
@@ -102,8 +99,6 @@ def list_accounts(params: Mapping[str, Any]) -> AccountPage:
     account_status = params.get("account_status")
     search = params.get("search")
 
-    # An unrecognised value would otherwise filter to nothing and read as
-    # "no such account" rather than "no such status".
     if verification_status and verification_status not in VerificationStatus.values:
         raise ServiceError(
             "Unknown verification_status",
@@ -139,8 +134,6 @@ def list_accounts(params: Mapping[str, Any]) -> AccountPage:
     try:
         page = paginator.page(page_number)
     except EmptyPage:
-        # A page past the end is a client error, not an empty success: the
-        # caller asked for something that does not exist.
         raise ServiceError(
             "Page out of range", 404, code=ErrorCode.PAGE_OUT_OF_RANGE
         ) from None

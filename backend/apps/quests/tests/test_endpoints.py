@@ -24,8 +24,6 @@ class PublishQuestTests(QuestApiMixin):
     def setUp(self) -> None:
         self.api = APIClient()
         self.user = make_user(verified=True)
-        # Publishing holds escrow, so the Quest Giver needs funds before any of
-        # these tests can reach the behaviour they are named for.
         fund(self.user)
         self.authenticate(self.user)
 
@@ -35,8 +33,6 @@ class PublishQuestTests(QuestApiMixin):
         self.assertEqual(self.post("/api/v1/quests/", publish_body()).status_code, 401)
 
     def test_publishing_without_funds_is_refused(self) -> None:
-        # 402, not 400: publishing with money you do not have is an unfunded
-        # commitment, not a malformed request.
         broke = make_user(verified=True)
         self.authenticate(broke)
 
@@ -247,9 +243,6 @@ class BrowseQuestTests(QuestApiMixin):
 
     def test_guild_excludes_expired_quests(self) -> None:
         now = timezone.now()
-        # Both timestamps in the past, with the deadline still after the start
-        # window, so the row satisfies the ordering constraint while being
-        # genuinely past its deadline.
         make_quest(
             self.giver,
             start_by=now - timedelta(hours=2),
@@ -441,13 +434,9 @@ class BrowseQuestTests(QuestApiMixin):
         data = self.body(response)["data"]
         self.assertEqual(data["count"], 1)
         self.assertEqual(data["results"][0]["title"], "Live")
-        # The caller is the accepted Adventurer, so the payload says so rather
-        # than describing them as an applicant or a stranger.
         self.assertEqual(data["results"][0]["my_role"], "accepted_adventurer")
 
     def test_scope_assigned_keeps_finished_quests(self) -> None:
-        # `accepted` survives completion and payment, so the history is not just
-        # the quests still being worked on.
         for status in (QuestStatus.COMPLETED, QuestStatus.PAID):
             self.assign(make_quest(self.giver, status=status), self.viewer)
 
@@ -466,8 +455,6 @@ class BrowseQuestTests(QuestApiMixin):
     def test_scope_assigned_includes_pending_and_excludes_closed_applications(
         self,
     ) -> None:
-        # Pending (`applied`) applications are visible in the Adventurer's list
-        # so they can track or withdraw them; ended applications are excluded.
         pending = make_quest(self.giver, status=QuestStatus.APPLIED, title="Pending")
         self.assign(pending, self.viewer, status=ApplicationStatus.APPLIED)
         for status in (
@@ -496,8 +483,6 @@ class BrowseQuestTests(QuestApiMixin):
         self.assertEqual(results[0]["id"], str(paid.id))
 
     def test_scope_assigned_needs_no_coordinates(self) -> None:
-        # Unlike the Guild, the caller's own listings have no radius to measure
-        # from, so a request without a position is valid.
         self.assign(make_quest(self.giver), self.viewer)
 
         response = self.get("/api/v1/quests/?scope=assigned")
@@ -562,7 +547,6 @@ class ReadQuestTests(QuestApiMixin):
         location = self.body(response)["data"]["location"]
         self.assertEqual(location["precision"], "fuzzy")
         self.assertNotIn("point", location)
-        # The reported centre is a rounding of the true point, never the point.
         self.assertNotEqual(location["center"]["latitude"], str(BASE_LATITUDE))
 
     def test_a_non_participant_cannot_read_a_quest_that_is_not_open(self) -> None:

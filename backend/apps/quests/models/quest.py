@@ -6,9 +6,6 @@ from django.db.models import F, Q
 from apps.quests.enums import QuestCategory, QuestStatus
 from apps.users.models import User
 
-# Bounds that the database enforces. They mirror the API contract's rules for
-# POST /api/v1/quests, and they live here as well because a rule that exists only
-# in a serializer is not a rule — it is a convention the next writer can break.
 MIN_PAYMENT_AMOUNT = 10_000
 MAX_PAYMENT_AMOUNT = 5_000_000
 MIN_LEVEL = 1
@@ -68,35 +65,17 @@ class Quest(models.Model):
     start_by = models.DateTimeField()
     expires_at = models.DateTimeField()
 
-    # Lifecycle timestamps. Each is written by the transition that reaches the
-    # status it names, so the history of a quest is readable without replaying
-    # the audit log. All nullable: a quest that never got that far has no time.
     accepted_at = models.DateTimeField(null=True, blank=True)
     started_at = models.DateTimeField(null=True, blank=True)
     completed_at = models.DateTimeField(null=True, blank=True)
-    # Written once, at completion: `completed_at + AUTO_RELEASE_HOURS` under the
-    # policy in force then. Stored rather than derived so that changing the
-    # configured window cannot move the deadline of a quest already waiting on
-    # its Quest Giver — the promise was made when the work was finished.
-    #
-    # Null means no promise: the quest is not completed, or it was completed
-    # while the sweep was disabled. Such a quest waits for a manual confirmation.
     confirmation_deadline_at = models.DateTimeField(null=True, blank=True)
     paid_at = models.DateTimeField(null=True, blank=True)
     cancelled_at = models.DateTimeField(null=True, blank=True)
     cancellation_reason = models.CharField(max_length=300, blank=True)
-    # Number of times the Quest Giver used the 15-minute accidental-accept
-    # reassign grace window (capped at 1 per quest).
     reassign_count = models.PositiveSmallIntegerField(default=0)
-    # Number of times the Quest Giver requested evidence revision (capped at 2).
     revision_count = models.PositiveSmallIntegerField(default=0)
     revision_note = models.CharField(max_length=300, blank=True)
 
-    # Soft delete. The row is retained so financial and audit history stays
-    # intact and `LEDGER_ENTRY.reference_id` does not dangle; a hard delete would
-    # break both. `deleted_at` is what every read filters on, so a deleted quest
-    # disappears from the Guild and from non-participant reads without losing the
-    # record of what happened.
     deleted_at = models.DateTimeField(null=True, blank=True)
     deleted_by = models.ForeignKey(
         User,
@@ -110,9 +89,6 @@ class Quest(models.Model):
     created_at = models.DateTimeField(auto_now_add=True)
     updated_at = models.DateTimeField(auto_now=True)
 
-    # Two managers, and the default is named rather than implied by declaration
-    # order: Django uses the default for related-object lookups and `in_bulk`, and
-    # a default that included deleted rows would put them back into every read.
     all_objects = models.Manager()
     objects = LiveQuestManager()
 

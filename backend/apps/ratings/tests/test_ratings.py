@@ -37,7 +37,6 @@ def paid_quest(giver, adventurer, *, paid_hours_ago=0):
     confirm_completion(giver, quest.id)
     quest.refresh_from_db()
     if paid_hours_ago:
-        # Backdate after the fact so the payment itself stays on the real path.
         quest.paid_at = timezone.now() - timedelta(hours=paid_hours_ago)
         quest.save(update_fields=["paid_at"])
     return quest
@@ -73,7 +72,6 @@ class SubmitRatingTests(TestCase):
         self.assertEqual(
             str(self.adventurer.trust_score), str(result.state.trust.score)
         )
-        # 100% rating * 0.6 + 100% completion * 0.4
         self.assertEqual(str(self.adventurer.trust_score), "100.00")
 
     def test_a_review_is_optional(self) -> None:
@@ -222,9 +220,6 @@ class ReadRatingsTests(TestCase):
         self.assertEqual(caught.exception.code, ErrorCode.QUEST_NOT_FOUND)
 
     def test_an_unpaid_quest_reads_as_empty_with_no_window(self) -> None:
-        # Nothing can have been rated before payment, so the honest answer is an
-        # empty list rather than a refusal — and the contract lists only 401,
-        # 403 and 404 for this endpoint.
         quest = make_quest(self.giver)
 
         data = read(self.giver, quest.id)

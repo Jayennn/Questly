@@ -68,8 +68,6 @@ class AdminAccountListTests(ThrottleIsolatedTestCase):
         data = self.body(response)["data"]
         return {row["username"]: row for row in data["results"]}
 
-    # ------------------------------------------------------------ authorization
-
     def test_a_non_admin_is_refused(self) -> None:
         self.authenticate(self.active)
 
@@ -85,14 +83,11 @@ class AdminAccountListTests(ThrottleIsolatedTestCase):
 
         self.assertEqual(response.status_code, 401)
 
-    # ------------------------------------------------------------------- shape
-
     def test_a_row_carries_the_moderation_state(self) -> None:
         self.authenticate(self.admin)
 
         rows = self.rows(self.get("/api/v1/admin/users/"))
 
-        # The whole reason for the endpoint: the field the filter uses is visible.
         self.assertEqual(rows["banned_user"]["account_status"], AccountStatus.BANNED)
         self.assertEqual(
             rows["plain_user"]["verification_status"], VerificationStatus.VERIFIED
@@ -104,11 +99,7 @@ class AdminAccountListTests(ThrottleIsolatedTestCase):
 
         rows = self.rows(self.get("/api/v1/admin/users/"))
 
-        # A directory that prints every phone number is a contact list; the
-        # detail endpoint is where that field belongs.
         self.assertNotIn("phone_number", rows["plain_user"])
-
-    # ----------------------------------------------------------------- filters
 
     def test_the_account_status_filter_narrows_the_list(self) -> None:
         self.authenticate(self.admin)
@@ -131,15 +122,11 @@ class AdminAccountListTests(ThrottleIsolatedTestCase):
 
         response = self.get("/api/v1/admin/users/", {"account_status": "dormant"})
 
-        # A filter value that silently matches nothing reads as "no such
-        # account", which is the wrong answer to give an operator.
         self.assertEqual(response.status_code, 400)
         self.assertEqual(
             self.body(response)["error"]["code"],
             ErrorCode.INVALID_QUERY_PARAMETERS,
         )
-
-    # ------------------------------------------------- the public listing stays
 
     def test_the_public_listing_is_not_widened(self) -> None:
         self.authenticate(self.active)

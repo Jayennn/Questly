@@ -26,8 +26,6 @@ from django.urls import URLPattern, URLResolver, get_resolver, reverse
 
 from config.urls import API_PREFIX, API_VERSION
 
-# Django's own admin is not part of the API surface and is deliberately not
-# versioned: it is a deployment tool, not a client contract.
 NON_API_PREFIXES = ("admin/",)
 
 
@@ -103,7 +101,6 @@ class HardCutoverTests(TestCase):
         """Not a 404 for a different reason: the route exists and refuses."""
         response = self.client.get("/api/v1/wallet/")
 
-        # 401, not 404: the route resolved and authentication refused it.
         self.assertEqual(response.status_code, 401)
         self.assertEqual(response.json()["error"]["code"], "AUTHENTICATION_REQUIRED")
 

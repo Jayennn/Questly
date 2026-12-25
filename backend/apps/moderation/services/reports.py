@@ -49,8 +49,6 @@ from apps.quests.models import Quest, QuestApplication
 from apps.users.models import User
 from config.errors import ErrorCode, ServiceError
 
-# --------------------------------------------------------------------- reports
-
 
 @dataclass(frozen=True)
 class ReportPage:
@@ -68,8 +66,6 @@ def _target_visible_to(reporter: User, target_type: str, target_id: uuid.UUID) -
     way to enumerate the database.
     """
     if target_type == ReportTargetType.QUEST:
-        # `objects` already excludes deleted rows: a deleted quest is not
-        # reportable, because it is not visible to anyone.
         quest = Quest.objects.filter(id=target_id).select_related("quest_giver").first()
         if quest is None:
             raise ServiceError(
@@ -187,8 +183,6 @@ def list_reports(params: Mapping[str, Any]) -> ReportPage:
         )
         queryset = queryset.filter(target_type=target_type)
 
-    # Documented as inclusive bounds on the queue since the endpoint existed, and
-    # not applied until now: the parameters were accepted and silently ignored.
     queryset = date_range(params, queryset)
 
     page, page_size, total = _page(params, queryset)

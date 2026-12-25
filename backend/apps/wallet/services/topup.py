@@ -37,14 +37,9 @@ from config.errors import ErrorCode, ServiceError
 
 logger = logging.getLogger(__name__)
 
-# A top-up is bounded so that a mistyped amount is refused before an invoice
-# exists. The gateway has its own limits; these are the product's.
 MIN_AMOUNT = settings.TOP_UP_MIN_AMOUNT
 MAX_AMOUNT = settings.TOP_UP_MAX_AMOUNT
 
-# How long a simulated payment is given to settle before the caller is told it is
-# still pending. The gateway settled in about a second in practice; this is slack,
-# not an expectation.
 SIMULATE_POLL_ATTEMPTS = 6
 SIMULATE_POLL_SECONDS = 0.5
 
@@ -89,8 +84,6 @@ def _validated_amount(raw: Any) -> Decimal:
             code=ErrorCode.TOP_UP_ABOVE_MAXIMUM,
         )
 
-    # Stored at the ledger's scale, so the row and the balance agree to the
-    # decimal place a client reads back.
     return amount.quantize(Decimal("0.01"))
 
 
@@ -126,8 +119,6 @@ def create_top_up(user: User, raw_amount: Any) -> TopUp:
         amount=amount,
         status=TopUpStatus.PENDING,
         provider="xendit",
-        # Placeholder until the gateway answers. Both columns are unique, and the
-        # external id already is, so this cannot collide.
         provider_ref=external_id,
         external_id=external_id,
     )
@@ -136,7 +127,6 @@ def create_top_up(user: User, raw_amount: Any) -> TopUp:
         request = xendit.create_qris_payment(
             reference_id=external_id,
             amount=amount,
-            # Zulu, seconds precision: the format Xendit documents.
             expires_at=expires_at.strftime("%Y-%m-%dT%H:%M:%SZ"),
             description=f"Questly top-up {external_id}",
         )
@@ -212,8 +202,6 @@ def settle(
         credit(
             top_up.user,
             amount,
-            # The invoice id, not the request: the same payment delivered twice is
-            # one credit, and a different payment is a different key.
             idempotency_key=f"top_up:{top_up.provider_ref}",
             reference_type="top_up",
             reference_id=top_up.id,
@@ -279,7 +267,6 @@ def find_for_callback(payload: Mapping[str, Any]) -> TopUp:
         top_up = TopUp.objects.filter(external_id=str(reference_id)).first()
 
     if top_up is None:
-        # Not a client error: the gateway sent something we have no record of.
         raise ServiceError("Unknown top-up", 404, code=ErrorCode.TOP_UP_NOT_FOUND)
     return top_up
 
@@ -294,16 +281,11 @@ def apply_callback(payload: Mapping[str, Any]) -> TopUp:
     top_up = find_for_callback(payload)
     status = xendit.callback_status(payload)
 
-    # The raw payload, so a field the gateway renames is visible in the log
-    # rather than as a balance that quietly stopped moving. No token here: the
-    # token arrives in a header and is never part of the body.
     logger.info("Xendit callback for %s: %s", top_up.external_id, dict(payload))
 
     data = payload.get("data") or {}
 
     if status == xendit.SUCCEEDED:
-        # What captured, not what was requested: the two can differ and the
-        # wallet must hold what actually arrived.
         captures = data.get("captures") or []
         capture = captures[0] if captures else {}
         return settle(
@@ -341,14 +323,6 @@ def simulate_payment(user: User, top_up_id: uuid.UUID) -> TopUp:
 
     xendit.simulate_payment(top_up.provider_ref, top_up.amount)
 
-    # The gateway accepts the simulation and settles it a moment later, so ask
-    # until it answers. Without this the demo needs someone to run
-    # `reconcile_top_ups` between the tap and the balance, which is not a
-    # transaction a person can make.
-    #
-    # Bounded rather than indefinite: a simulation that has not settled within a
-    # few seconds is one the sweep will catch, and holding the request open
-    # longer only makes the button feel broken.
     for attempt in range(SIMULATE_POLL_ATTEMPTS):
         if attempt:
             time.sleep(SIMULATE_POLL_SECONDS)
@@ -368,5 +342,4 @@ def simulate_payment(user: User, top_up_id: uuid.UUID) -> TopUp:
                 payment_channel=str(request.get("channel_code", "")),
             )
 
-    # Still settling. The row stays pending and the sweep finishes the job.
     return top_up

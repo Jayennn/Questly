@@ -43,9 +43,6 @@ class RequestIDMiddleware:
         incoming = request.headers.get(HEADER, "").strip()
         request_id = incoming if is_acceptable(incoming) else new_request_id()
 
-        # On the request object too, so a view can name it without importing the
-        # contextvar — the common case is a call site that wants to include it in
-        # something it writes.
         request.request_id = request_id  # type: ignore[attr-defined]
 
         token = set_request_id(request_id)
@@ -53,8 +50,6 @@ class RequestIDMiddleware:
             try:
                 response = self.get_response(request)
             except Exception as exc:
-                # Exactly what Django's own wrapper would do with this exception,
-                # done here so the response exists to carry the header.
                 response = response_for_exception(request, exc)
 
             response[HEADER] = request_id

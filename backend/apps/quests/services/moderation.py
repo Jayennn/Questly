@@ -60,8 +60,6 @@ class LocalModerator:
     """
 
     def assess(self, *, width: int, height: int, byte_size: int) -> ModerationVerdict:
-        # The floor is already enforced by the validator; this is the band just
-        # above it — an image that passed but is still too coarse to show work.
         if width * height < 640 * 480:
             return ModerationVerdict(
                 status=EvidenceModeration.FLAGGED,

@@ -78,19 +78,6 @@ class WithdrawalStatus(models.TextChoices):
     REVERSED = "reversed"
 
 
-# Bank codes the platform will send to. A closed list rather than free text: a
-# typo in a bank code is a payout that fails after the money has been reserved,
-# and the failure surfaces as an unexplained "processing" row.
-#
-# It lives here rather than in a service because two of them need it — saving an
-# account and requesting a payout — and a service importing another service for a
-# constant is how import cycles start.
-#
-# The banks the platform will send to, with the names a screen renders. The
-# codes are what the payout gateway receives; the names are what the picker and
-# the detail card show. One table, so a bank added to the payout channel does
-# not have to be found in three places. (Declared before `SUPPORTED_BANKS`,
-# which is derived from it.)
 BANK_META: dict[str, tuple[str, str]] = {
     "BCA": ("Bank BCA", "PT Bank Central Asia Tbk"),
     "BNI": ("Bank BNI", "PT Bank Negara Indonesia (Persero) Tbk"),
@@ -106,9 +93,6 @@ BANK_META: dict[str, tuple[str, str]] = {
     "MEGA": ("Bank Mega", "PT Bank Mega Tbk"),
 }
 
-# Derived, not restated: a code added to the table is payable, and a code removed
-# from it stops being accepted by validation and dropped from the picker in one
-# edit.
 SUPPORTED_BANKS = frozenset(BANK_META)
 
 

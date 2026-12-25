@@ -46,8 +46,6 @@ def profile(user: User) -> dict[str, Any]:
         "completion_rate": str(state.trust.completion_rate),
         "completed_quests": state.inputs.completed_paid,
         "cancelled_after_approval": state.inputs.cancelled_after_approval,
-        # Badges need a catalogue this build does not have; an empty list is the
-        # truthful answer rather than a placeholder award.
         "badges": [],
         "xp_history": {
             "results": [

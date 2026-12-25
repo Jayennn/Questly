@@ -55,8 +55,6 @@ class Command(BaseCommand):
         total = 0
         for label, service in sweeps:
             for key in service.purge_orphans():
-                # The key is logged, not the URL: there is no URL, and a key names
-                # an object without granting access to it.
                 self.stdout.write(f"Deleted [{label}]: {key}")
                 total += 1
         self.stdout.write(f"Deleted {total} object(s).")

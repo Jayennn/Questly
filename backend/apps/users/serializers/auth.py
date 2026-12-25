@@ -5,41 +5,16 @@ from rest_framework import serializers
 
 from apps.users.models import User
 
-# E-01's password rule, in the units the contract states them: a character floor
-# because it is a usability bound, and a byte ceiling because bcrypt hashes at
-# most 72 bytes and silently ignores the rest — so a longer password would be
-# accepted here and truncated somewhere else, letting a different string
-# authenticate.
 PASSWORD_MIN_CHARACTERS = 8
 PASSWORD_MAX_BYTES = 72
 
-# E.164 as this platform stores it: `+62` and the subscriber number, nothing
-# else. The column is 15 characters, so the subscriber part is 8 to 12 digits —
-# a full 15-digit E.164 number cannot be written with its plus sign inside it.
 INDONESIAN_E164 = re.compile(r"^\+62[2-9]\d{7,11}$")
 
 
 class RegisterSerializer(serializers.ModelSerializer):
-    # Declared rather than generated, for the three fields whose model column
-    # cannot express the contract's rule: `username` is not a unique column (its
-    # uniqueness is a `Lower()` constraint DRF cannot see), `email` needs a
-    # case-insensitive duplicate check plus normalisation, and `password` needs
-    # the composition rule. Each is validated below.
     username = serializers.CharField(min_length=2, max_length=150)
-    # `max_length` restated because declaring the field explicitly drops the
-    # ceiling DRF would have generated from the column: without it a longer
-    # address reaches the database and fails there as a 500.
     email = serializers.EmailField(max_length=254)
-    # `trim_whitespace=False`: DRF's default would silently strip a leading or
-    # trailing space from the password before it is hashed, so the credential
-    # stored is not the one typed. A password is an opaque secret; it is neither
-    # padded nor trimmed.
     password = serializers.CharField(write_only=True, trim_whitespace=False)
-    # `phone_number` is a unique column, so declaring the field explicitly drops
-    # the `UniqueValidator` DRF would have generated: that validator refuses
-    # any duplicate, while this form must accept a number held by an unverified
-    # signup (the recovery path in `services.auth.register_user` clears it). The
-    # verified-only refusal lives in `validate_phone_number`.
     phone_number = serializers.CharField()
 
     class Meta:
@@ -133,8 +108,6 @@ class RegisterSerializer(serializers.ModelSerializer):
 
 class LoginSerializer(serializers.Serializer):
     email = serializers.EmailField()
-    # Untrimmed, matching `RegisterSerializer`: a password that begins or ends
-    # with a space must authenticate exactly as it was stored.
     password = serializers.CharField(write_only=True, trim_whitespace=False)
 
 

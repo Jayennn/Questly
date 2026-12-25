@@ -102,10 +102,7 @@ class ReconcileEndpointTests(ThrottleIsolatedTestCase):
         self.admin = make_user(role=Role.ADMIN)
         self.user = make_user()
         fund(self.user)
-        # Reserved: the money sits in clearing, not in the user's balance.
         self.withdrawal = in_flight(self.user)
-
-    # ------------------------------------------------------------------ helpers
 
     def authenticate(self, user: User) -> None:
         self.api.force_authenticate(user)
@@ -130,8 +127,6 @@ class ReconcileEndpointTests(ThrottleIsolatedTestCase):
     def available(self) -> Decimal:
         return balance_for(account_for(self.user)).available
 
-    # ------------------------------------------------------------- authorization
-
     def test_an_ordinary_account_is_refused(self) -> None:
         self.authenticate(self.user)
 
@@ -149,8 +144,6 @@ class ReconcileEndpointTests(ThrottleIsolatedTestCase):
 
         self.assertEqual(response.status_code, 401)
 
-    # ------------------------------------------------------------ to succeeded
-
     def test_reconciling_as_succeeded_settles_without_touching_the_balance(
         self,
     ) -> None:
@@ -163,11 +156,7 @@ class ReconcileEndpointTests(ThrottleIsolatedTestCase):
         self.withdrawal.refresh_from_db()
         self.assertEqual(self.withdrawal.status, WithdrawalStatus.SUCCEEDED)
         self.assertIsNotNone(self.withdrawal.settled_at)
-        # The reserve already debited the user; a settlement moves clearing to
-        # external and must not credit them back.
         self.assertEqual(self.available(), before)
-        # Nothing is left in the system: the clearing pot is empty and the
-        # gateway account holds the outflow.
         self.assertEqual(global_sum(), Decimal("0.00"))
 
     def test_reconciling_records_the_evidence_and_the_operator(self) -> None:
@@ -197,10 +186,7 @@ class ReconcileEndpointTests(ThrottleIsolatedTestCase):
         self.assertEqual(entry.metadata["new_status"], "succeeded")
         self.assertEqual(entry.metadata["reason"], REASON)
         self.assertEqual(entry.metadata["provider_reference"], "po-reconcile-1")
-        # The destination is a bank detail and must not be copied into the log.
         self.assertNotIn("account_number", entry.metadata)
-
-    # --------------------------------------------------------------- to failed
 
     def test_reconciling_as_failed_returns_the_whole_debit(self) -> None:
         self.authenticate(self.admin)
@@ -211,7 +197,6 @@ class ReconcileEndpointTests(ThrottleIsolatedTestCase):
         self.assertEqual(response.status_code, 200)
         self.withdrawal.refresh_from_db()
         self.assertEqual(self.withdrawal.status, WithdrawalStatus.FAILED)
-        # Amount *and* fee: a payout that did not happen costs nothing.
         self.assertEqual(self.available(), before + Decimal("102500.00"))
         self.assertEqual(global_sum(), Decimal("0.00"))
 
@@ -228,8 +213,6 @@ class ReconcileEndpointTests(ThrottleIsolatedTestCase):
 
         self.reconcile(outcome="failed")
 
-        # The ledger key is what makes the refund idempotent; a second posting of
-        # the same event would be refused by it.
         from apps.wallet.models import LedgerTransaction
 
         self.assertTrue(
@@ -251,8 +234,6 @@ class ReconcileEndpointTests(ThrottleIsolatedTestCase):
         )
         self.assertEqual(entry.metadata["new_status"], "failed")
 
-    # ------------------------------------------------------------- concurrency
-
     def test_a_second_reconciliation_is_refused(self) -> None:
         self.authenticate(self.admin)
         self.assertEqual(self.reconcile(outcome="failed").status_code, 200)
@@ -265,7 +246,6 @@ class ReconcileEndpointTests(ThrottleIsolatedTestCase):
             self.body(response)["error"]["code"],
             ErrorCode.WITHDRAWAL_ALREADY_RESOLVED,
         )
-        # The refused call moved no money.
         self.assertEqual(self.available(), balance_after_first)
 
     def test_a_settled_row_cannot_be_reconciled_as_failed(self) -> None:
@@ -284,8 +264,6 @@ class ReconcileEndpointTests(ThrottleIsolatedTestCase):
         self.assertEqual(self.reconcile(outcome="failed").status_code, 200)
         balance_after_refund = self.available()
 
-        # The gateway's own callback arrives afterwards saying the payout
-        # succeeded. Honouring it would mark money gone that has been returned.
         result = withdrawal_service.apply_callback(
             {
                 "status": PAYOUT_SUCCEEDED,
@@ -313,8 +291,6 @@ class ReconcileEndpointTests(ThrottleIsolatedTestCase):
 
         self.assertEqual(result.status, WithdrawalStatus.SUCCEEDED)
         self.assertEqual(self.available(), before)
-
-    # -------------------------------------------------------------- validation
 
     def test_a_missing_reason_is_refused(self) -> None:
         self.authenticate(self.admin)
@@ -363,14 +339,10 @@ class ReconcileEndpointTests(ThrottleIsolatedTestCase):
             self.body(response)["error"]["code"], ErrorCode.WITHDRAWAL_NOT_FOUND
         )
 
-    # ------------------------------------------------------------------ payload
-
     def test_the_queue_reports_who_reconciled_a_row(self) -> None:
         self.authenticate(self.admin)
         self.reconcile(outcome="succeeded")
 
-        # `status=` (empty) lists every row: the queue defaults to `processing`,
-        # and a reconciled row is no longer in flight.
         response = cast(
             HttpResponse, self.api.get("/api/v1/admin/withdrawals/?status=")
         )

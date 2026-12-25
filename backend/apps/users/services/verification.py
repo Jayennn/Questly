@@ -37,8 +37,6 @@ from apps.users.serializers import (
 from apps.users.services import documents, ktp_ocr
 from config.errors import ErrorCode, ServiceError
 
-# A submission is a queue, not a stream: the page size is small because a
-# reviewer works through them by hand.
 DEFAULT_PAGE_SIZE = 20
 MAX_PAGE_SIZE = 100
 
@@ -114,17 +112,11 @@ def submit(user: User, data: Mapping[str, Any]) -> VerificationSubmission:
     _ensure_nik_unique(user, cleaned["id_number"])
     document = documents.validate_document(data.get("file"))
 
-    # The id is chosen here rather than by the database, because the object key
-    # embeds it and the object is written before the row (§3.11 steps 2 and 3).
     submission_id = uuid.uuid4()
     key = documents.object_key(user.id, submission_id, document.extension)
 
-    # Outside the transaction: an upload is a network call, and holding a row
-    # lock across it would serialize every submission behind the slowest one.
     documents.store_document(key, document)
 
-    # Local RapidOCR runs outside the DB transaction so OCR latency never holds
-    # row locks, and any OCR error degrades gracefully to empty/flagged fields.
     ocr = ktp_ocr.extract_ktp(
         document.data,
         expected_name=cleaned["legal_name"],
@@ -147,14 +139,9 @@ def submit(user: User, data: Mapping[str, Any]) -> VerificationSubmission:
                 ocr_flags=ocr.ocr_flags,
             )
 
-            # The account's standing follows the submission, in the same
-            # transaction: a `pending` row that left the account `unverified`
-            # would let it publish nothing while appearing to be in the queue.
             user.verification_status = VerificationStatus.PENDING_REVIEW
             user.save(update_fields=["verification_status", "updated_at"])
     except Exception:
-        # The row did not commit, so the object is an orphan. Deleted here as
-        # well as by the sweep: the sweep is the safety net, not the plan.
         documents.delete_document(key)
         raise
 
@@ -173,9 +160,6 @@ def extract_ktp_preview(uploaded_file: Any) -> dict[str, Any]:
 
 
 def _locked(submission_id: Any) -> VerificationSubmission:
-    # `of=("self",)` locks only this row. Without it Postgres refuses the query
-    # outright, because `reviewed_by` is nullable and therefore joins as an outer
-    # join, and a nullable side cannot be locked.
     submission = (
         VerificationSubmission.objects.select_for_update(of=("self",))
         .select_related("user", "reviewed_by")
@@ -200,7 +184,6 @@ def _audit_decision(
     and kept longer than the submission, and a full NIK in a log is a value that
     leaks by being retained.
     """
-    # Raw column: pyright's django-stubs does not model `<fk>_id`.
     applicant_id = submission.user_id  # type: ignore[attr-defined]
 
     from apps.moderation.models import ModerationAction, ModerationActionType
@@ -284,9 +267,6 @@ def approve(
 
         now = timezone.now()
         submission.name_matches_document = True
-        # The retention clock starts at the decision, not at submission: the
-        # document is kept because it is the record of an identity check that
-        # happened, so the period runs from when it happened.
         submission.retention_until = _retention_deadline(now)
         submission.save(update_fields=["name_matches_document", "retention_until"])
         _release_claim(submission)
@@ -295,9 +275,6 @@ def approve(
         submission.user.save(update_fields=["verification_status", "updated_at"])
         _audit_decision(submission, reviewer, approved=True)
 
-        # Story 74 / SD-019. `account_status` travels with the approval because
-        # an approval never clears a sanction (§3.5): the sentence the client
-        # shows must be able to say "approved, suspension still in force".
         notify(
             recipient=submission.user,
             type=NotificationType.VERIFICATION_APPROVED,
@@ -359,8 +336,6 @@ def reject(
         )
 
         now = timezone.now()
-        # Null stays null: a rejection may be for a blurred photograph, in which
-        # case nobody compared the names and the flag must not claim they did.
         submission.name_matches_document = name_matches_document
         submission.retention_until = _retention_deadline(now)
         submission.save(update_fields=["name_matches_document", "retention_until"])
@@ -370,8 +345,6 @@ def reject(
         submission.user.verification_status = VerificationStatus.REJECTED
         submission.user.save(update_fields=["verification_status", "updated_at"])
 
-        # Story 74: the refusal carries its reason, which is the only way the
-        # account holder learns what to correct.
         notify(
             recipient=submission.user,
             type=NotificationType.VERIFICATION_REJECTED,
@@ -427,14 +400,11 @@ def claim(admin: User, submission_id: Any) -> ReviewClaim:
 
         if existing is not None and existing.expires_at > now:
             if existing.admin_id != admin.id:
-                # The holder is not disclosed: naming them would tell one Admin
-                # who else is working, which is not theirs to know.
                 raise ServiceError(
                     "Another reviewer is currently handling that submission",
                     409,
                     code=ErrorCode.VERIFICATION_CLAIMED_BY_OTHER,
                 )
-            # Renewal by the same Admin: same row, later expiry.
             existing.expires_at = expires_at
             existing.save(update_fields=["expires_at"])
             return existing
@@ -552,8 +522,6 @@ def purge_expired_documents(now: Any = None) -> list[VerificationSubmission]:
                 "retention_until": submission.retention_until.isoformat()
                 if submission.retention_until
                 else None,
-                # The key, not a URL: a key names the object without granting
-                # access to it, and after this call there is nothing there.
                 "object_key": key,
             },
         )
@@ -618,8 +586,6 @@ def expire_stale(now: Any = None) -> list[VerificationSubmission]:
             _release_claim(submission)
 
             user = submission.user
-            # Only if this is still the account's standing: a later submission
-            # may already have moved it.
             if user.verification_status == VerificationStatus.PENDING_REVIEW:
                 user.verification_status = VerificationStatus.UNVERIFIED
                 user.save(update_fields=["verification_status", "updated_at"])

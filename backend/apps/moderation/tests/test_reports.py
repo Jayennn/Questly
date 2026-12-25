@@ -70,8 +70,6 @@ class CreateReportTests(TestCase):
         self.assertEqual(report.reporter, self.reporter)
 
     def test_a_quest_the_reporter_cannot_see_is_not_found(self) -> None:
-        # The quest is `applied` and the reporter is a stranger, so it has left
-        # the Guild and is invisible to them.
         quest = make_quest(self.giver, status=QuestStatus.APPLIED)
 
         with self.assertRaises(ServiceError) as caught:
@@ -260,8 +258,6 @@ class ReportQueueTests(TestCase):
         self.assertEqual(list_reports({"category": "spam"}).count, 1)
 
     def test_the_counts_ignore_the_status_filter(self) -> None:
-        # The dashboard tabs each need their own number, which is why the counts
-        # are computed without the status filter the page was asked for.
         self.seed(2)
         report = Report.objects.first()
         assert report is not None
@@ -434,8 +430,6 @@ class ResolveForDecisionTests(TestCase):
         self.assertEqual(self.report.resolution, "quest_deleted")
 
     def test_a_decision_about_a_different_object_is_refused(self) -> None:
-        # Otherwise an Admin acting on quest A could close a report about quest B
-        # by passing its id.
         with self.assertRaises(ServiceError) as caught:
             resolve_for_decision(
                 self.admin,

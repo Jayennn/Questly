@@ -29,8 +29,6 @@ from config.errors import ErrorCode, ServiceError
 
 logger = logging.getLogger(__name__)
 
-# The counter-account for money that arrives from outside the system. Every
-# credit to a user has to come from somewhere; this is that somewhere.
 EXTERNAL_GATEWAY_CODE = "EXTERNAL_GATEWAY"
 
 ZERO = Decimal("0.00")
@@ -197,8 +195,6 @@ def post(
         )
 
     if existing is not None:
-        # The fast path, before any lock is taken: a retry that already landed is
-        # the common case, and it should not pay for locking.
         if not _matches_existing(
             existing,
             event_type=event_type,
@@ -218,10 +214,6 @@ def post(
         ZERO,
     )
     if debits != credits:
-        # Not a client error: this is a programming mistake. The client is told
-        # only that an invariant broke — the amounts are accounting structure and
-        # API-STANDARD §2 forbids exposing them — while the diagnosis goes to the
-        # log.
         logger.error(
             "Unbalanced ledger transaction %s: debits %s != credits %s",
             idempotency_key,
@@ -246,8 +238,6 @@ def post(
         )
 
     with db_transaction.atomic():
-        # Lock every USER_AVAILABLE account this posting touches, debited or
-        # credited, in ascending primary-key order.
         touched = {
             line.account.pk: line.account
             for line in lines
@@ -263,10 +253,6 @@ def post(
                 locked[account.pk] = account
             missing = set(touched) - set(locked)
             if missing:
-                # A posting naming an account that is not in the database is a
-                # caller bug — an unsaved instance, or one that was rolled back.
-                # Without this the balance lookup below would raise `KeyError`,
-                # which says nothing about what went wrong.
                 logger.error(
                     "Posting %s names %s account(s) that do not exist: %s",
                     idempotency_key,
@@ -279,9 +265,6 @@ def post(
                     code=ErrorCode.LEDGER_INVARIANT_VIOLATED,
                 )
 
-        # Re-check under the locks. The fast path above is a read outside this
-        # transaction, so two callers can both pass it; whichever arrives second
-        # finds the winner's row here and returns it instead of inserting.
         raced = LedgerTransaction.objects.filter(
             idempotency_key=idempotency_key
         ).first()
@@ -296,7 +279,6 @@ def post(
                 raise _conflicting_key(idempotency_key)
             return raced
 
-        # The balance is read only now, with the accounts held.
         deltas: dict[uuid.UUID, Decimal] = {}
         for line in lines:
             if line.account.account_type != AccountType.USER_AVAILABLE:
@@ -308,7 +290,6 @@ def post(
 
         for account_id, delta in deltas.items():
             if delta >= ZERO:
-                # A net credit cannot take an account below zero.
                 continue
             available = balance_for(locked[account_id]).available
             if available + delta < ZERO:
@@ -326,8 +307,6 @@ def post(
                 )
 
         try:
-            # A savepoint, so a lost race can be recovered from without the
-            # outer transaction having been aborted by the failed statement.
             with db_transaction.atomic():
                 journal = LedgerTransaction.objects.create(
                     event_type=event_type,
@@ -347,10 +326,6 @@ def post(
                     ]
                 )
         except IntegrityError as exc:
-            # Which constraint fired is not in the exception, so the key is what
-            # decides. If no transaction carries it, this was not a lost race —
-            # a CHECK or foreign-key violation, say — and the original error is
-            # the useful one.
             winner = LedgerTransaction.objects.filter(
                 idempotency_key=idempotency_key
             ).first()

@@ -39,7 +39,6 @@ class RequestIDHeaderTests(TestCase):
         response: Any = APIClient().get("/api/v1/health/")
 
         self.assertEqual(response.status_code, 200)
-        # UUID4, canonical form: an id a person can read out loud.
         self.assertEqual(len(response.headers[HEADER]), 36)
         self.assertEqual(response.headers[HEADER].count("-"), 4)
 
@@ -59,8 +58,6 @@ class RequestIDHeaderTests(TestCase):
         self.assertNotEqual(first, second)
 
     def test_an_unusable_id_is_replaced_rather_than_echoed(self) -> None:
-        # A newline in a response header is a header-injection attempt, and the
-        # same value would forge a line in the log. The caller's id is dropped.
         response: Any = APIClient().get("/api/v1/health/", headers={HEADER: "abc\ndef"})
 
         self.assertNotEqual(response.headers[HEADER], "abc\ndef")
@@ -75,8 +72,6 @@ class RequestIDHeaderTests(TestCase):
         client = APIClient()
         client.get("/api/v1/health/", headers={HEADER: "first-request"})
 
-        # Outside a request the context is empty. If the binding were not reset
-        # the second request's logs would claim the first one's id.
         self.assertEqual(current_request_id(), "")
 
     def test_a_refusal_carries_the_same_id_in_the_body(self) -> None:
@@ -89,8 +84,6 @@ class RequestIDHeaderTests(TestCase):
         self.assertEqual(response.headers[HEADER], "support-ticket-9001")
 
     def test_a_domain_refusal_carries_the_id_too(self) -> None:
-        # 404 from a view, not from the authentication layer: the id must be on
-        # the response the view built, which is the one an operator reads.
         response: Any = APIClient().get(
             "/api/v1/quests/00000000-0000-4000-8000-000000000000/",
             headers={HEADER: "support-ticket-9002"},
@@ -217,10 +210,6 @@ class LogRecordTests(TestCase):
 
         logger = logging.getLogger("django.request")
         previous_level = logger.level
-        # The suite pins this logger to CRITICAL; the line under test is a WARNING.
-        # The handlers already on it are muted for the duration, or the same line
-        # would also be printed to stdout and make the suite's output noisier than
-        # the fix that quieted it.
         muted = {existing: existing.level for existing in logger.handlers}
         for existing in muted:
             existing.setLevel(logging.CRITICAL)
@@ -245,15 +234,12 @@ class LogRecordTests(TestCase):
         )
 
     def test_outside_a_request_the_id_is_a_dash(self) -> None:
-        # A sweep has no request; an empty field would read as a missing value
-        # rather than as "not applicable".
         self.assertEqual(self._render()["request_id"], "-")
 
     def test_extra_fields_are_nested_rather_than_flattened(self) -> None:
         line = self._render(quest_id="abc-123")
 
         self.assertEqual(line["extra"], {"quest_id": "abc-123"})
-        # A call site cannot shadow the keys the format owns.
         self.assertNotIn("quest_id", {k for k in line if k != "extra"})
 
 
@@ -274,7 +260,6 @@ class RedactionTests(TestCase):
         self.assertNotIn("hunter2", redact("login failed password: hunter2"))
 
     def test_a_presigned_url_signature_is_removed(self) -> None:
-        # The value that reaches a log through a URL, not through a header.
         line = redact(
             "GET https://s3.example/ktp.jpg?X-Amz-Signature=deadbeef&X-Amz-Expires=60"
         )
@@ -282,8 +267,6 @@ class RedactionTests(TestCase):
         self.assertIn("X-Amz-Signature=[redacted]", line)
 
     def test_a_named_account_number_is_removed(self) -> None:
-        # The Xendit callback logs its whole payload, and that body is
-        # attacker-controlled: the key name is what identifies the value.
         for key in ("account_number", "id_number", "nik", "card_number"):
             with self.subTest(key=key):
                 self.assertNotIn(
@@ -294,13 +277,9 @@ class RedactionTests(TestCase):
         self.assertNotIn("3201234567890123", redact("NIK 3201234567890123 on file"))
 
     def test_a_shorter_number_is_left_alone(self) -> None:
-        # An amount, a quest id fragment, a port: redacting those would make the
-        # log useless, and none of them is a national identity number.
         self.assertIn("1234567890", redact("account 1234567890"))
 
     def test_an_oversized_message_is_truncated(self) -> None:
-        # An unauthenticated endpoint can post an 8 KB body; a log line a person
-        # has to scroll past is a log line nobody reads.
         record = logging.LogRecord(
             name="apps.wallet.services.topup",
             level=logging.INFO,
@@ -332,8 +311,6 @@ class RedactionTests(TestCase):
         self.assertNotIn("leaked", JsonFormatter().format(record))
 
     def test_a_stream_handler_writes_one_line_per_record(self) -> None:
-        # The wiring, not just the formatter: a handler without the filter would
-        # render `request_id` as a missing attribute rather than a value.
         stream = StringIO()
         handler = logging.StreamHandler(stream)
         handler.setFormatter(JsonFormatter())

@@ -26,10 +26,6 @@ class Command(BaseCommand):
         due = due_for_auto_release().order_by("completed_at")
 
         if not auto_release_enabled():
-            # Reported as its own fact rather than as "nothing to release": a
-            # deployment with the sweep switched off accumulates a backlog by
-            # design, and an operator reading the log needs to tell that apart
-            # from an empty queue.
             self.stdout.write(
                 "Auto-release is disabled (AUTO_RELEASE_ENABLED=false); "
                 f"{due.count()} quest(s) are waiting for confirmation."
@@ -37,9 +33,6 @@ class Command(BaseCommand):
             return
 
         if options["dry_run"]:
-            # This command moves money that has already been held, so seeing the
-            # list first is worth the few lines. It reads the same query the
-            # sweep does, so the two cannot disagree about which quests are due.
             count = due.count()
             if count == 0:
                 self.stdout.write("Nothing to release.")

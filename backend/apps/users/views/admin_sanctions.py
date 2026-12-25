@@ -74,16 +74,10 @@ def ban_user(request: Request, user_id: uuid.UUID) -> Response:
         return serviceErrorResponse(exc)
 
     data = _sanction_payload(result)
-    # Reported explicitly rather than omitted: a ban that quietly closed four
-    # quests and released one assignment is a decision the Admin should see the
-    # size of.
     data["resolved"] = {
         "cancelled_quests": result.cancelled_quests,
         "released_assignments": result.released_assignments,
         "closed_applications": result.closed_applications,
-        # Every token stops authenticating because authentication refuses a
-        # non-active account. There is no session table to count, so the count is
-        # zero by construction rather than by nothing having happened.
         "sessions_revoked": 0,
     }
     return successResponse(message="Account banned", data=data)
@@ -101,8 +95,5 @@ def lift_sanction(request: Request, user_id: uuid.UUID) -> Response:
         return serviceErrorResponse(exc)
 
     data = _sanction_payload(result)
-    # Always 0: a lift restores the account, not the sessions. A banned user must
-    # log in again, and the field exists so the response says so rather than
-    # leaving it to be discovered.
     data["sessions_restored"] = 0
     return successResponse(message="Sanction lifted", data=data)

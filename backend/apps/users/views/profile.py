@@ -73,8 +73,6 @@ def avatar(request: Request) -> Response:
             data=ProfileSerializer(user).data,
         )
 
-    # DRF merges multipart files into `request.data`, so one lookup covers both
-    # a real upload and a malformed body that has no file at all.
     uploaded = cast(dict[str, Any], request.data).get("file")
     try:
         user = services.set_avatar(request.user, uploaded)

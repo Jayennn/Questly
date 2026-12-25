@@ -74,7 +74,6 @@ class RetentionTests(TestCase):
             purge_expired_documents()
 
             submission.refresh_from_db()
-            # The decision is history and stays; the image is data and goes.
             self.assertEqual(submission.status, "approved")
             self.assertEqual(submission.document_state, "purged")
             self.assertEqual(submission.object_key, "")
@@ -104,7 +103,6 @@ class RetentionTests(TestCase):
             self.assertTrue(documents.ktp_storage().exists(submission.object_key))
 
     def test_an_undecided_submission_is_never_purged(self) -> None:
-        # No decision means no deadline, and the pending sweep owns that case.
         with private_bucket():
             submission = self.a_submission(retention_until=None)
 
@@ -129,8 +127,6 @@ class RetentionTests(TestCase):
             self.assertEqual(submission.document_state, "purged")
 
     def test_a_submission_with_no_object_is_not_a_purge_target(self) -> None:
-        # Made before storage existed: there is no image, so there is nothing to
-        # delete and no audit entry to write.
         with private_bucket():
             self.a_submission(
                 retention_until=timezone.now() - timedelta(days=1), key=""
@@ -139,10 +135,6 @@ class RetentionTests(TestCase):
             self.assertEqual(purge_expired_documents(), [])
 
     def test_a_failed_delete_leaves_the_object_for_the_orphan_sweep(self) -> None:
-        # `delete_document` tolerates a failure, so the row is marked purged even
-        # when the bucket was unreachable. The object then has no reference, which
-        # is exactly what the orphan sweep looks for: a failed delete degrades to
-        # a deferred one rather than to a silent leak.
         with private_bucket():
             submission = self.a_submission(
                 retention_until=timezone.now() - timedelta(days=1)

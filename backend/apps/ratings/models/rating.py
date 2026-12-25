@@ -38,22 +38,15 @@ class Rating(models.Model):
     class Meta:
         ordering = ("created_at", "id")
         constraints = [
-            # Ratings are immutable (user story 51), so a second submission is a
-            # conflict rather than an edit.
             models.UniqueConstraint(
                 fields=["quest", "reviewer"],
                 name="one_rating_per_reviewer_per_quest",
             ),
-            # The range is a rule, not a convention the next writer can break:
-            # a 0 or a 6 would silently skew every average computed from this
-            # table.
             models.CheckConstraint(
                 condition=models.Q(score__gte=MIN_SCORE)
                 & models.Q(score__lte=MAX_SCORE),
                 name="rating_score_between_1_and_5",
             ),
-            # A reviewer cannot be their own reviewee, which is the database half
-            # of "the client cannot choose a reviewee".
             models.CheckConstraint(
                 condition=~models.Q(reviewer=models.F("reviewee")),
                 name="rating_reviewer_is_not_reviewee",
@@ -61,8 +54,6 @@ class Rating(models.Model):
         ]
 
     def __str__(self) -> str:
-        # Raw columns: pyright's django-stubs does not model `<fk>_id`, and
-        # reading the related objects here would query inside `__str__`.
         reviewer_id = self.reviewer_id  # type: ignore[attr-defined]
         reviewee_id = self.reviewee_id  # type: ignore[attr-defined]
         return f"{reviewer_id} rated {reviewee_id} {self.score}/5"

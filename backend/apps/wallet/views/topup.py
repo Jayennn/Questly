@@ -72,7 +72,6 @@ def top_up_webhook(request: Request) -> Response:
     non-2xx triggers six retries of a message we will never handle differently.
     """
     try:
-        # DRF types `headers` as an opaque class; it is a mapping at runtime.
         xendit.verify_callback(cast(Any, request.headers))
     except ServiceError as exc:
         return serviceErrorResponse(exc)
@@ -80,8 +79,6 @@ def top_up_webhook(request: Request) -> Response:
     try:
         top_up = services.apply_callback(cast(dict[str, Any], request.data))
     except ServiceError as exc:
-        # An unknown invoice is worth a 404 to the gateway's log but not a retry
-        # storm: it will not become known on the second attempt.
         return serviceErrorResponse(exc)
 
     return successResponse(

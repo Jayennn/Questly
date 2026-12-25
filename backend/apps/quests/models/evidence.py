@@ -90,7 +90,5 @@ class QuestEvidence(models.Model):
         verbose_name_plural = "quest evidence"
 
     def __str__(self) -> str:
-        # `cast`: Django provides `<fk>_id` on every instance, and django-stubs
-        # does not declare it.
         quest_id = cast(Any, self).quest_id
         return f"QuestEvidence({quest_id} {self.moderation_status})"

@@ -37,9 +37,6 @@ def withdrawal_payload(withdrawal: Withdrawal) -> dict[str, Any]:
         "total_debited": str(withdrawal.total_debited),
         "status": withdrawal.status,
         "provider": withdrawal.provider,
-        # `getattr` rather than the attribute: Django provides `<fk>_id` on the
-        # instance, but django-stubs does not declare it, and reaching through
-        # `withdrawal.bank_account` instead would cost a query per row.
         "bank_account_id": _fk_id(withdrawal, "bank_account_id"),
         "bank_code": withdrawal.bank_code,
         "account_number": mask_account_number(withdrawal.account_number),
@@ -49,9 +46,6 @@ def withdrawal_payload(withdrawal: Withdrawal) -> dict[str, Any]:
             withdrawal.settled_at.isoformat() if withdrawal.settled_at else None
         ),
         "created_at": withdrawal.created_at.isoformat(),
-        # The sandbox has no domestic payout channel, so `…/simulate/` exists to
-        # finish a row there. In live mode the route answers 404, so the client
-        # is told not to offer it rather than learning from a failed request.
         "simulatable": settings.XENDIT_MODE == "test",
     }
 
@@ -111,8 +105,6 @@ def admin_withdrawal_payload(
         "ledger_transaction_id": (
             str(ledger_transaction_id) if ledger_transaction_id else None
         ),
-        # `select_related("reconciled_by")` on the queue's queryset makes this
-        # free; without it this is a query per reconciled row.
         "reconciliation": (
             {
                 "reconciled_at": withdrawal.reconciled_at.isoformat(),
@@ -124,10 +116,7 @@ def admin_withdrawal_payload(
             and withdrawal.reconciled_by is not None
             else None
         ),
-        # `select_related("user")` on the queue's queryset makes this free.
         "owner": {
-            # `getattr` for the same reason as `withdrawal_payload`: Django
-            # provides `<fk>_id`, django-stubs does not declare it.
             "id": _fk_id(withdrawal, "user_id"),
             "username": withdrawal.user.username,
         },

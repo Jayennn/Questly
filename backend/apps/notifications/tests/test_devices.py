@@ -51,8 +51,6 @@ class RegisterDeviceTests(NotificationApiMixin):
 
         self.assertEqual(response.status_code, 201)
         device = PushDevice.objects.get(expo_push_token=TOKEN)
-        # The device changed hands: one row, now the caller's. Two rows would
-        # deliver one account's notifications to another.
         self.assertEqual(device.user_id, self.user.id)
         self.assertEqual(PushDevice.objects.filter(expo_push_token=TOKEN).count(), 1)
 

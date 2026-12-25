@@ -87,8 +87,6 @@ class ErrorCode(StrEnum):
     is what a client sees.
     """
 
-    # Transport — the request never reached a business rule. Raised by the DRF
-    # exception handler for a failure that happens before any view runs.
     AUTHENTICATION_REQUIRED = "AUTHENTICATION_REQUIRED"
     PERMISSION_DENIED = "PERMISSION_DENIED"
     METHOD_NOT_ALLOWED = "METHOD_NOT_ALLOWED"
@@ -96,69 +94,35 @@ class ErrorCode(StrEnum):
     UNSUPPORTED_MEDIA_TYPE = "UNSUPPORTED_MEDIA_TYPE"
     RATE_LIMITED = "RATE_LIMITED"
     INTERNAL_ERROR = "INTERNAL_ERROR"
-    # A 404 that is deliberately indistinguishable from an absent resource: the
-    # route exists but is not a capability here, and saying so would let a client
-    # discover a money-moving endpoint by probing it.
     RESOURCE_NOT_FOUND = "RESOURCE_NOT_FOUND"
 
-    # Request shape — the caller sent something the API cannot parse, and no
-    # business rule was reached. API-STANDARD §3 asks for the generic code here
-    # and reserves specific ones for business rules, so there are exactly three:
-    # a malformed body, a malformed query string, and a page past the end of a
-    # listing.
-    #
-    # `PAGE_OUT_OF_RANGE` is separate because it is not malformed — the request
-    # was well formed and names a page that does not exist, which a client fixes
-    # by clamping rather than by correcting an input. An unknown `status`, an
-    # unknown `sort`, an unparseable date and a page that is not a positive
-    # integer are all the same condition to a client ("a query parameter is
-    # wrong"), and the field is named in `details`, so they share one code. A
-    # specific code per parameter would be a branch a client takes to render the
-    # same sentence.
     VALIDATION_ERROR = "VALIDATION_ERROR"
     INVALID_QUERY_PARAMETERS = "INVALID_QUERY_PARAMETERS"
     PAGE_OUT_OF_RANGE = "PAGE_OUT_OF_RANGE"
 
-    # Cursors (contract §3.7, rules 4 and 5). Two codes because a client fixes
-    # them differently: an invalid or expired cursor means "start the list
-    # again", a filter mismatch means "this cursor belongs to another view".
     INVALID_CURSOR = "INVALID_CURSOR"
     CURSOR_FILTER_MISMATCH = "CURSOR_FILTER_MISMATCH"
 
-    # Sessions and credentials.
     INVALID_CREDENTIALS = "INVALID_CREDENTIALS"
     REFRESH_TOKEN_REQUIRED = "REFRESH_TOKEN_REQUIRED"
     REFRESH_TOKEN_INVALID = "REFRESH_TOKEN_INVALID"
     REFRESH_TOKEN_REVOKED = "REFRESH_TOKEN_REVOKED"
     REFRESH_TOKEN_WRONG_USER = "REFRESH_TOKEN_WRONG_USER"
 
-    # Email verification. Registration issues no session until the address is
-    # proven with a six-digit code; login for an unverified account is refused
-    # with EMAIL_NOT_VERIFIED and triggers a fresh code when the cooldown allows.
     EMAIL_NOT_VERIFIED = "EMAIL_NOT_VERIFIED"
     OTP_INVALID = "OTP_INVALID"
     OTP_EXPIRED = "OTP_EXPIRED"
     OTP_COOLDOWN = "OTP_COOLDOWN"
 
-    # Accounts. A sanction is a separate axis from identity: an account can be
-    # suspended and verified at once, and the two refusals mean different things.
     USER_NOT_FOUND = "USER_NOT_FOUND"
     ACCOUNT_SUSPENDED = "ACCOUNT_SUSPENDED"
     ACCOUNT_BANNED = "ACCOUNT_BANNED"
     ACCOUNT_DEACTIVATED = "ACCOUNT_DEACTIVATED"
     PROFILE_NOT_PUBLIC = "PROFILE_NOT_PUBLIC"
-    # A duplicate phone number is refused at registration by the serializer's
-    # uniqueness validator, which answers VALIDATION_ERROR with the field in
-    # `details`. There is no phone-change endpoint to raise a dedicated code
-    # from: the number is a contact identifier and is read-only after sign-up.
     USERNAME_TAKEN = "USERNAME_TAKEN"
-    # Deactivation is refused while anything is still running: a quest in
-    # flight, escrow held for one, or a payout the bank has not answered. The
-    # account is not gone, so closing it would strand the other party.
     ACCOUNT_HAS_ACTIVE_QUESTS = "ACCOUNT_HAS_ACTIVE_QUESTS"
     ACCOUNT_HAS_PENDING_WITHDRAWAL = "ACCOUNT_HAS_PENDING_WITHDRAWAL"
 
-    # Sanctions, as imposed by an Admin.
     SANCTION_INVALID = "SANCTION_INVALID"
     SELF_SANCTION_PROHIBITED = "SELF_SANCTION_PROHIBITED"
     ADMIN_SANCTION_PROHIBITED = "ADMIN_SANCTION_PROHIBITED"
@@ -167,7 +131,6 @@ class ErrorCode(StrEnum):
     SANCTION_PERIOD_COMPLETED_INVALID = "SANCTION_PERIOD_COMPLETED_INVALID"
     SANCTION_SELF_LIFT_PROHIBITED = "SANCTION_SELF_LIFT_PROHIBITED"
 
-    # Identity verification.
     IDENTITY_VERIFICATION_REQUIRED = "IDENTITY_VERIFICATION_REQUIRED"
     IDENTITY_NOT_ON_FILE = "IDENTITY_NOT_ON_FILE"
     ACCOUNT_ALREADY_VERIFIED = "ACCOUNT_ALREADY_VERIFIED"
@@ -179,8 +142,6 @@ class ErrorCode(StrEnum):
     VERIFICATION_CLAIMED_BY_OTHER = "VERIFICATION_CLAIMED_BY_OTHER"
     VERIFICATION_NOT_CLAIMED = "VERIFICATION_NOT_CLAIMED"
 
-    # The identity document itself. Each refusal names what was wrong with the
-    # bytes, because "invalid file" gives a user nothing to correct.
     DOCUMENT_TOO_LARGE = "DOCUMENT_TOO_LARGE"
     DOCUMENT_UNREADABLE = "DOCUMENT_UNREADABLE"
     DOCUMENT_FORMAT_UNSUPPORTED = "DOCUMENT_FORMAT_UNSUPPORTED"
@@ -188,7 +149,6 @@ class ErrorCode(StrEnum):
     DOCUMENT_UNPROCESSABLE = "DOCUMENT_UNPROCESSABLE"
     STORAGE_UNAVAILABLE = "STORAGE_UNAVAILABLE"
 
-    # Quests.
     QUEST_NOT_FOUND = "QUEST_NOT_FOUND"
     QUEST_INVALID = "QUEST_INVALID"
     QUEST_NOT_ACCEPTING_APPLICATIONS = "QUEST_NOT_ACCEPTING_APPLICATIONS"
@@ -206,7 +166,6 @@ class ErrorCode(StrEnum):
     CANNOT_APPLY_TO_OWN_QUEST = "CANNOT_APPLY_TO_OWN_QUEST"
     APPLICANT_LIST_FORBIDDEN = "APPLICANT_LIST_FORBIDDEN"
 
-    # Applications, which is the Adventurer's side of a quest.
     APPLICATION_NOT_FOUND = "APPLICATION_NOT_FOUND"
     APPLICATION_INVALID = "APPLICATION_INVALID"
     APPLICATION_ALREADY_EXISTS = "APPLICATION_ALREADY_EXISTS"
@@ -227,17 +186,12 @@ class ErrorCode(StrEnum):
     APPLICANT_ACCOUNT_INACTIVE = "APPLICANT_ACCOUNT_INACTIVE"
     APPLICANT_NOT_VERIFIED = "APPLICANT_NOT_VERIFIED"
 
-    # Quest evidence (E-34/E-35). The *file* refusals reuse the DOCUMENT_* codes
-    # above: "too large", "unreadable", "unsupported" are the same conditions
-    # whether the bytes are a KTP or a proof photo, and a second name for each
-    # would split a client's branch in two. Only the sentences differ.
     EVIDENCE_INVALID = "EVIDENCE_INVALID"
     EVIDENCE_NOT_FOUND = "EVIDENCE_NOT_FOUND"
     EVIDENCE_FORBIDDEN = "EVIDENCE_FORBIDDEN"
     EVIDENCE_LIMIT_REACHED = "EVIDENCE_LIMIT_REACHED"
     EVIDENCE_REQUIRED = "EVIDENCE_REQUIRED"
 
-    # Ratings.
     RATING_INVALID = "RATING_INVALID"
     RATING_WINDOW_CLOSED = "RATING_WINDOW_CLOSED"
     RATING_ALREADY_EXISTS = "RATING_ALREADY_EXISTS"
@@ -255,7 +209,6 @@ class ErrorCode(StrEnum):
     DEPENDENCY_UNAVAILABLE = "DEPENDENCY_UNAVAILABLE"
     FORBIDDEN_RESOURCE = "FORBIDDEN_RESOURCE"
 
-    # Reports and moderation.
     REPORT_INVALID = "REPORT_INVALID"
     REPORT_NOT_FOUND = "REPORT_NOT_FOUND"
     REPORT_TARGET_NOT_FOUND = "REPORT_TARGET_NOT_FOUND"
@@ -265,7 +218,6 @@ class ErrorCode(StrEnum):
     REPORT_TARGET_MISMATCH = "REPORT_TARGET_MISMATCH"
     SELF_REPORT_PROHIBITED = "SELF_REPORT_PROHIBITED"
 
-    # Money in.
     AMOUNT_INVALID = "AMOUNT_INVALID"
     AMOUNT_NOT_WHOLE = "AMOUNT_NOT_WHOLE"
     AMOUNT_MUST_BE_POSITIVE = "AMOUNT_MUST_BE_POSITIVE"
@@ -274,14 +226,10 @@ class ErrorCode(StrEnum):
     TOP_UP_BELOW_MINIMUM = "TOP_UP_BELOW_MINIMUM"
     TOP_UP_ABOVE_MAXIMUM = "TOP_UP_ABOVE_MAXIMUM"
 
-    # Money out.
     WITHDRAWAL_NOT_FOUND = "WITHDRAWAL_NOT_FOUND"
     WITHDRAWAL_NOT_IN_FLIGHT = "WITHDRAWAL_NOT_IN_FLIGHT"
     WITHDRAWAL_BELOW_MINIMUM = "WITHDRAWAL_BELOW_MINIMUM"
     WITHDRAWAL_ABOVE_MAXIMUM = "WITHDRAWAL_ABOVE_MAXIMUM"
-    # E-66: an Admin resolved a payout. Two conditions, two codes, because they
-    # need different answers: one means "the request was incomplete", the other
-    # "the money has already moved and cannot be moved again".
     WITHDRAWAL_ALREADY_RESOLVED = "WITHDRAWAL_ALREADY_RESOLVED"
     WITHDRAWAL_RECONCILIATION_INVALID = "WITHDRAWAL_RECONCILIATION_INVALID"
     INSUFFICIENT_BALANCE = "INSUFFICIENT_BALANCE"
@@ -294,12 +242,9 @@ class ErrorCode(StrEnum):
     BANK_ACCOUNT_ALREADY_SAVED = "BANK_ACCOUNT_ALREADY_SAVED"
     PAYOUT_REQUEST_FAILED = "PAYOUT_REQUEST_FAILED"
 
-    # Escrow.
     ESCROW_NOT_FOUND = "ESCROW_NOT_FOUND"
     ESCROW_ALREADY_SETTLED = "ESCROW_ALREADY_SETTLED"
 
-    # The gateway, and its callbacks. A client cannot fix any of these, which is
-    # why they are separated from the request refusals above.
     PAYMENT_GATEWAY_NOT_CONFIGURED = "PAYMENT_GATEWAY_NOT_CONFIGURED"
     PAYMENT_GATEWAY_REJECTED = "PAYMENT_GATEWAY_REJECTED"
     PAYMENT_GATEWAY_UNREACHABLE = "PAYMENT_GATEWAY_UNREACHABLE"
@@ -308,9 +253,6 @@ class ErrorCode(StrEnum):
     WEBHOOK_TOKEN_INVALID = "WEBHOOK_TOKEN_INVALID"
     SIMULATION_DISABLED = "SIMULATION_DISABLED"
 
-    # A guard that should be unreachable. 500, and deliberately vague to the
-    # client: the specific invariant is a fact about the implementation, and the
-    # standard forbids exposing it.
     LEDGER_INVARIANT_VIOLATED = "LEDGER_INVARIANT_VIOLATED"
 
 

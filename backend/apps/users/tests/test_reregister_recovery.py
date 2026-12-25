@@ -75,7 +75,6 @@ class ReregisterUnverifiedEmailTests(ApiTestMixin):
         )
         self.assertEqual(User.objects.filter(email=self.stale.email).count(), 1)
         self.assertEqual(len(mail.outbox), 2)
-        # The code in the newest email verifies the row it was sent to.
         self.assertEqual(
             self.post(
                 "/api/v1/auth/verify-otp/",
@@ -97,7 +96,6 @@ class ReregisterUnverifiedEmailTests(ApiTestMixin):
         self.assertEqual(revived.id, self.stale.id)
         self.assertEqual(revived.username, "renamed")
         self.assertEqual(revived.phone_number, "+6280000000202")
-        # The old password is gone, the new one authenticates.
         self.assertFalse(check_password(PASSWORD, revived.password))
         self.assertTrue(check_password("NewPassword456!", revived.password))
 
@@ -105,8 +103,6 @@ class ReregisterUnverifiedEmailTests(ApiTestMixin):
         result = self.reregister()
 
         self.assertEqual(result["response"].status_code, 201)
-        # One email total: registration's, not a second one — the code already
-        # in that inbox is still valid inside the resend window.
         self.assertEqual(len(mail.outbox), 1)
 
 
@@ -150,8 +146,6 @@ class ReregisterOverStaleIdentifiersTests(ApiTestMixin):
         self.assertFalse(User.objects.filter(email="ghost@questly.app").exists())
 
     def test_a_verified_account_is_never_deleted_as_stale(self) -> None:
-        # The verified account holds an unrelated name; the unverified ghost
-        # holds the phone. Only the ghost may be cleared.
         self.verified = User.objects.create(
             username="verified-hero",
             email="verified-ghost@questly.app",
@@ -208,8 +202,6 @@ class VerifiedCollisionTests(ApiTestMixin):
         self.assertEqual(response.status_code, 400)
         body = self.body(response)
         self.assertEqual(body["error"]["code"], ErrorCode.VALIDATION_ERROR)
-        # The recovery sweep never ran: the stale row survives alongside the
-        # verified account it collided against.
         self.assertTrue(User.objects.filter(email=self.stale.email).exists())
         self.assertTrue(User.objects.filter(email=self.verified.email).exists())
 
@@ -235,8 +227,6 @@ class PurgeUnverifiedUsersTests(TestCase):
             password=PASSWORD,
             is_email_verified=False,
         )
-        # `created_at` is `auto_now_add`, so the age has to be backdated with an
-        # UPDATE after the insert; passing it to `create()` is silently ignored.
         User.objects.filter(pk=self.old.pk).update(
             created_at=timezone.now() - timedelta(hours=25)
         )

@@ -46,29 +46,14 @@ logger = logging.getLogger(__name__)
 PAYMENT_REQUESTS_PATH = "/v3/payment_requests"
 PAYOUTS_PATH = "/v3/payouts"
 
-# Payouts are versioned separately from payments: the header value differs, so
-# each call site names the version it was written against rather than one
-# constant pretending to cover both.
 PAYOUT_API_VERSION = "2025-09-01"
 
-# Xendit versions this API by header. Sending the version we were written
-# against means a later default cannot silently change a field's meaning.
 API_VERSION = "2024-11-11"
 
-# The header Xendit puts its configured callback token in.
 CALLBACK_TOKEN_HEADER = "x-callback-token"
 
-# The payment method this build offers. QRIS is the Indonesian standard and
-# covers mobile banking and every consumer e-wallet, so one code serves almost
-# everyone. Stored per row, so adding a channel later is additive.
 CHANNEL_QRIS = "QRIS"
 
-# Payout statuses, as the gateway spells them. The full set from the v3 payout
-# webhook contract: ACCEPTED, PENDING_COMPLIANCE_ASSESSMENT, REJECTED, ROUTING,
-# REQUESTED, READY, LOCKED, EXPIRED, FAILED, SUCCEEDED, CANCELLED, REVERSED.
-# Only the terminal ones are named here; the in-flight ones need no constant
-# because the correct action for all of them is the same — do nothing and let the
-# next callback or the sweep decide.
 PAYOUT_ACCEPTED = "ACCEPTED"
 PAYOUT_SUCCEEDED = "SUCCEEDED"
 PAYOUT_FAILED = "FAILED"
@@ -78,21 +63,16 @@ PAYOUT_CANCELLED = "CANCELLED"
 PAYOUT_EXPIRED = "EXPIRED"
 PAYOUT_PENDING_COMPLIANCE = "PENDING_COMPLIANCE_ASSESSMENT"
 
-# The payout statuses after which no money will ever move again, and the funds
-# must therefore go back to the user. `REVERSED` is handled separately because it
-# is terminal in the opposite direction: the money left and then came back.
 PAYOUT_TERMINAL_FAILURES = frozenset(
     {PAYOUT_FAILED, PAYOUT_REJECTED, PAYOUT_CANCELLED, PAYOUT_EXPIRED}
 )
 
-# Payment request statuses, as the gateway spells them.
 REQUIRES_ACTION = "REQUIRES_ACTION"
 PENDING = "PENDING"
 SUCCEEDED = "SUCCEEDED"
 EXPIRED = "EXPIRED"
 FAILED = "FAILED"
 
-# The descriptor that identifies the QR payload among a request's actions.
 QR_STRING = "QR_STRING"
 
 
@@ -138,9 +118,6 @@ def _request(
     request.add_header("Content-Type", "application/json")
     request.add_header("Accept", "application/json")
     if idempotency_key:
-        # The gateway deduplicates on this. It is our own withdrawal id, so a
-        # retried request cannot send the money twice — which is the one mistake
-        # in this system that costs real money.
         request.add_header("idempotency-key", idempotency_key)
 
     try:
@@ -153,15 +130,10 @@ def _request(
             "The payment gateway refused the request",
             502,
             code=ErrorCode.PAYMENT_GATEWAY_REJECTED,
-            # Carried through because a caller cannot otherwise tell a request
-            # the gateway refused outright from one it may have accepted before
-            # the answer was lost. See `outcome_is_unknown`.
             provider_status=exc.code,
             provider_error_code=_error_code_from(detail),
         ) from exc
     except urllib.error.URLError as exc:
-        # No response at all: a timeout, a reset, or DNS. The request may still
-        # have been processed, so this is the ambiguous case by construction.
         logger.error("Xendit unreachable at %s: %s", url, exc.reason)
         raise ServiceError(
             "The payment gateway is unreachable",
@@ -199,9 +171,6 @@ def _error_code_from(detail: str) -> str:
     return str(code)
 
 
-# The provider error code that means "we already have a payout for this
-# idempotency key". Re-sending with the same key and body returns the original
-# payout; re-sending with a different body is a bug on our side.
 DUPLICATE_ERROR = "DUPLICATE_ERROR"
 
 
@@ -222,21 +191,14 @@ def outcome_is_unknown(exc: ServiceError) -> bool:
     status = exc.provider_status
 
     if status is None:
-        # No HTTP response at all: timeout, reset, DNS. The request may have
-        # been sent and processed.
         return True
 
     if status == 409 and exc.provider_error_code == DUPLICATE_ERROR:
-        # A payout already exists under this idempotency key.
         return True
 
     if status >= 500:
-        # The gateway failed while handling it; it may have done the work first.
         return True
 
-    # 4xx: the gateway rejected the request before acting on it. A 409 with any
-    # other error code is a real conflict (for example `ACCOUNT_ALREADY_LINKED`),
-    # not evidence that our payout exists.
     return not (400 <= status < 500)
 
 
@@ -288,8 +250,6 @@ def create_qris_payment(
             code=ErrorCode.PAYMENT_GATEWAY_INVALID_RESPONSE,
         )
     if not qr_string_from(request):
-        # A request with no QR payload cannot be shown, and a row we cannot show
-        # is a row the user will stare at forever.
         logger.error("Xendit payment request has no QR action: %s", request)
         raise ServiceError(
             "The payment gateway returned no QR code",
@@ -342,8 +302,6 @@ def verify_callback(headers: Mapping[str, str]) -> None:
     """
     expected = settings.XENDIT_WEBHOOK_TOKEN
     if not expected:
-        # Failing closed. An endpoint that accepts unverified callbacks when the
-        # token is missing is worse than one that is down.
         logger.error("XENDIT_WEBHOOK_TOKEN is not set; refusing every callback")
         raise ServiceError(
             "The payment gateway is not configured",
@@ -394,8 +352,6 @@ def create_payout(
         "recipient": {
             "type": "INDIVIDUAL",
             "given_name": account_holder_name,
-            # `relationship` is required by the API and has no default; every
-            # recipient here is a customer of the platform.
             "relationship": "CUSTOMER",
             "account_details": {
                 "currency": "IDR",

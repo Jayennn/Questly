@@ -15,16 +15,8 @@ request's id into the other's logs.
 import uuid
 from contextvars import ContextVar
 
-# Set by `RequestIDMiddleware` for the duration of one request. Empty outside a
-# request — a management command, a shell — which is why `current_request_id`
-# returns `""` rather than raising: a log line from a sweep is still a log line.
 _request_id: ContextVar[str] = ContextVar("request_id", default="")
 
-# What an incoming header may look like. A request id ends up in a log line, a
-# response header and an error body, so a value carrying newlines, quotes or
-# control characters is a log-forging attempt rather than an id. Rejected values
-# are replaced with a fresh one rather than sanitised: the caller's id was not
-# usable, and quietly mangling it would make two different requests look related.
 _MAX_LENGTH = 64
 _ALLOWED = frozenset(
     "abcdefghijklmnopqrstuvwxyzABCDEFGHIJKLMNOPQRSTUVWXYZ0123456789-._"

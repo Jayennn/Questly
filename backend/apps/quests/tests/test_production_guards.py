@@ -79,7 +79,6 @@ class RevisionCapAndAutoReleaseTests(QuestApiMixin):
         approve_application(self.giver, self.quest.id, app.id)
 
     def test_revision_capped_at_two_and_auto_release_is_idempotent(self) -> None:
-        # Simulate completed quest twice -> 2 revisions allowed, 3rd refused.
         for expected_count in (1, 2):
             Quest.objects.filter(id=self.quest.id).update(
                 status=QuestStatus.COMPLETED,
@@ -103,7 +102,6 @@ class RevisionCapAndAutoReleaseTests(QuestApiMixin):
         self.assertEqual(caught.exception.status_code, 400)
         self.assertEqual(caught.exception.code, ErrorCode.REVISION_LIMIT_REACHED)
 
-        # EC-18: auto_release_escrows releases escrow once and is idempotent on re-run.
         with override_settings(AUTO_RELEASE_ENABLED=True):
             out1 = StringIO()
             call_command("auto_release_escrows", stdout=out1)
@@ -151,7 +149,6 @@ class WalletBankAndWithdrawalGuardsTests(QuestApiMixin):
             },
         )
 
-        # EC-21b: Another user cannot register the same bank account number.
         with self.assertRaises(ServiceError) as dup:
             bank_accounts.add(
                 self.user_b,
@@ -164,7 +161,6 @@ class WalletBankAndWithdrawalGuardsTests(QuestApiMixin):
         self.assertEqual(dup.exception.status_code, 400)
         self.assertEqual(dup.exception.code, ErrorCode.BANK_ACCOUNT_IN_USE)
 
-        # EC-20: Deleting bank account with pending/processing withdrawal is blocked.
         w = Withdrawal.objects.create(
             user=self.user_a,
             bank_account=acct_a,
@@ -184,14 +180,12 @@ class WalletBankAndWithdrawalGuardsTests(QuestApiMixin):
         )
         self.assertTrue(BankAccount.objects.filter(pk=acct_a.pk).exists())
 
-        # Once withdrawal settles/fails, deletion succeeds.
         w.status = WithdrawalStatus.FAILED
         w.save(update_fields=["status"])
         bank_accounts.delete(self.user_a, acct_a.id)
         self.assertFalse(BankAccount.objects.filter(pk=acct_a.pk).exists())
 
     def test_failed_withdrawal_refunds_full_balance_atomically(self) -> None:
-        # EC-19: Failing a withdrawal returns 100% of amount to available balance.
         fund(self.user_a, "100000")
         acct = bank_accounts.add(
             self.user_a,
@@ -231,7 +225,6 @@ class AntiFraudAndSuspendActiveQuestTests(QuestApiMixin):
         self.assertEqual(caught.exception.status_code, 400)
         self.assertEqual(caught.exception.code, ErrorCode.IDENTITY_NUMBER_ALREADY_USED)
 
-        # Also blocked if u1 was banned (ban evasion).
         u1.account_status = AccountStatus.BANNED
         u1.verification_status = VerificationStatus.UNVERIFIED
         u1.save(update_fields=["account_status", "verification_status"])
@@ -289,7 +282,6 @@ class AntiFraudAndSuspendActiveQuestTests(QuestApiMixin):
         adv = make_user()
         fund(giver, "200000")
 
-        # 1. Quest Giver releases suspended assignee when no evidence exists.
         q1 = publish_quest(giver, publish_body(payment_amount=50_000, minimum_level=1))
         app1 = apply_to_quest(adv, q1.id).application
         approve_application(giver, q1.id, app1.id)
@@ -315,7 +307,6 @@ class AntiFraudAndSuspendActiveQuestTests(QuestApiMixin):
             ).exists()
         )
 
-        # 2. If evidence already exists, Quest Giver is refused (400), Admin succeeds.
         adv2 = make_user()
         q2 = publish_quest(giver, publish_body(payment_amount=50_000, minimum_level=1))
         app2 = apply_to_quest(adv2, q2.id).application
@@ -366,8 +357,6 @@ class AntiFraudAndSuspendActiveQuestTests(QuestApiMixin):
         apply_to_quest(active_adv, q.id, "Pelamar aktif")
         suspend(admin, suspended_adv.id, {"reason": "Pelanggaran sementara"})
 
-        # Quest Giver sees both applicants (active first, suspended with
-        # is_suspended=True) while application_count counts only active ones (1).
         self.authenticate(giver)
         giver_detail = self.body(self.get(f"/api/v1/quests/{q.id}/"))["data"]
         self.assertEqual(giver_detail["application_count"], 1)
@@ -381,7 +370,6 @@ class AntiFraudAndSuspendActiveQuestTests(QuestApiMixin):
         )
         self.assertTrue(giver_detail["applicants"][1]["is_suspended"])
 
-        # Approving the suspended applicant is refused.
         suspended_app_id = giver_detail["applicants"][1]["id"]
         approve_resp = self.post(
             f"/api/v1/quests/{q.id}/approve/",
@@ -393,7 +381,6 @@ class AntiFraudAndSuspendActiveQuestTests(QuestApiMixin):
             ErrorCode.APPLICANT_ACCOUNT_INACTIVE,
         )
 
-        # Other Adventurer (active applicant) never sees suspended applicants.
         self.authenticate(active_adv)
         adv_detail = self.body(self.get(f"/api/v1/quests/{q.id}/"))["data"]
         self.assertIsNone(adv_detail["application_count"])

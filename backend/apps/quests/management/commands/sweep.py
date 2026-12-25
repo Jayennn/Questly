@@ -52,9 +52,6 @@ class Command(BaseCommand):
             self._report()
             return
 
-        # Each step runs in its own try block: a failure in one must not stop the
-        # others. A stuck auto-release, for instance, must not prevent a quest
-        # from expiring and refunding its escrow.
         self._run("assignments timed out", self._timeout_assignments)
         self._run("quests expired", self._expire_quests)
         self._run("quests auto-released", self._auto_release)
@@ -63,9 +60,6 @@ class Command(BaseCommand):
         self._run("chat images reviewed", review_pending)
 
         if not auto_release_enabled():
-            # Reported on the real run too, not only in a dry run: an operator
-            # reading the journal needs to know that completed quests are
-            # accumulating by configuration rather than because nothing was due.
             self.stdout.write(
                 "auto-release is disabled (AUTO_RELEASE_ENABLED=false); "
                 "completed quests are waiting for their Quest Giver"
@@ -98,9 +92,6 @@ class Command(BaseCommand):
         try:
             count = step()
         except ServiceError as exc:
-            # A domain refusal here means one row could not be resolved; the
-            # sweeps already log the individual quest. Reported so the operator
-            # sees it in the timer's journal rather than only in the app log.
             self.stderr.write(f"{label}: failed ({exc.message})")
             return
         self.stdout.write(f"{label}: {count}")
@@ -118,10 +109,6 @@ class Command(BaseCommand):
         return len(expire_suspensions())
 
     def _expire_verifications(self) -> int:
-        # An undecided submission past twice `PENDING_MAX_AGE_HOURS` expires, so
-        # the account returns to `unverified` and can submit again. Without this
-        # the account sits at `pending_review` forever — a lock with no key,
-        # because `pending_review` can neither publish nor withdraw.
         return len(expire_stale())
 
     def _due_verifications(self) -> int:

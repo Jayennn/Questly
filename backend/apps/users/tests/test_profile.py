@@ -55,8 +55,6 @@ class ProfileTests(ApiTestMixin):
         self.assertEqual(self.user.username, "hero_two")
 
     def test_phone_number_is_read_only(self) -> None:
-        # Changing the login/contact number without a verification step is an
-        # account takeover path, and no SMS provider exists to run one.
         response = self.patch("/api/v1/users/me/", {"phone_number": "+6280000000099"})
 
         self.assertEqual(response.status_code, 400)

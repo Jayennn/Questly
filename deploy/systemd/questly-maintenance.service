@@ -10,25 +10,11 @@ User=questly
 Group=questly
 WorkingDirectory=/srv/questly/backend
 
-# Storage, not quest state. Kept out of `sweep` on purpose: both commands here
-# touch S3, and a storage outage must not be able to delay a quest from expiring.
-#
-#   purge_orphan_objects    an object whose row never committed — an identity
-#                           document, a completion photo or a profile photo
-#                           with nothing explaining why it exists
-#   purge_expired_documents an identity document past its five-year retention
-#                           deadline; the submission row survives, marked purged
-#   purge_unverified_users  a signup whose OTP was never confirmed within 24h;
-#                           frees the email, username and phone it claimed
-#
-# Each is idempotent, so a missed run is caught up by the next one.
 EnvironmentFile=/srv/questly/backend/.env
 ExecStart=/srv/questly/backend/.venv/bin/python manage.py purge_orphan_objects
 ExecStart=/srv/questly/backend/.venv/bin/python manage.py purge_expired_documents
 ExecStart=/srv/questly/backend/.venv/bin/python manage.py purge_unverified_users
 
-# Daily is the right cadence: the upload paths delete their own objects when a
-# row fails, so these sweeps only catch the residue of a process dying mid-write.
 TimeoutStartSec=600
 
 StandardOutput=journal

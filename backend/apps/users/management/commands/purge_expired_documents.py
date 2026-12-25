@@ -47,7 +47,5 @@ class Command(BaseCommand):
             return
 
         for submission in purged:
-            # The submission id, not the key: after this the object is gone, and
-            # the id is what someone would look up to see why.
             self.stdout.write(f"Purged: {submission.id}")
         self.stdout.write(f"Purged {len(purged)} document(s).")

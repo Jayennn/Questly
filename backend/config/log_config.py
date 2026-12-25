@@ -40,36 +40,18 @@ from typing import Any
 
 from config.request_context import current_request_id
 
-# Long, structured tokens first: a JWT contains dots and base64url characters, so
-# matching it before the generic `key=value` rule keeps its parts from being
-# half-redacted.
 _JWT = re.compile(r"\beyJ[A-Za-z0-9_-]{8,}\.[A-Za-z0-9_-]{8,}\.[A-Za-z0-9_-]*")
 _BEARER = re.compile(r"(?i)\b(bearer)\s+[A-Za-z0-9._~+/=-]+")
 _SECRET_PAIR = re.compile(
-    # Single-quoted raw string: a double quote needs no escape here, and an
-    # escaped one inside `r"..."` would be a literal backslash followed by a
-    # quote — which silently matches nothing.
     r"(?i)\b("
     r"password|passwd|token|secret|api[_-]?key|authorization|signature"
-    # Identity and account numbers arrive as *keys* in a webhook body — the
-    # Xendit callback logs its whole payload — so the key name is the only thing
-    # that identifies them. A 16-digit run is caught by the rule below; these
-    # catch the shorter account numbers and the named fields.
     r"|account[_-]?number|id[_-]?number|nik|card[_-]?number|bank[_-]?account"
-    # The key may be quoted, because a logged dict renders as
-    # `{'account_number': '123'}` and that is the shape the callback writes.
     r""")(['"]?\s*[:=]\s*)(['"]?[^\s,;'"}]+['"]?)"""
 )
-# 16 digits with nothing word-like on either side. A NIK, a card number, a bank
-# account: all the same shape and none of them a log's business.
 _SIXTEEN_DIGITS = re.compile(r"(?<![0-9A-Za-z])\d{16}(?![0-9A-Za-z])")
 
 REDACTED = "[redacted]"
 
-# A log line is read by a person and stored by a machine; neither wants an
-# attacker-controlled body pasted whole into the journal. The Xendit callback logs
-# its payload, and that endpoint is unauthenticated, so an 8 KB body is a line a
-# reader has to scroll past to find the next event.
 _MAX_MESSAGE = 2000
 
 
@@ -90,11 +72,6 @@ class RequestIDFilter(logging.Filter):
     """
 
     def filter(self, record: logging.LogRecord) -> bool:
-        # The contextvar is the normal source. The fallback is for the log lines
-        # Django writes *above* the middleware — `django.request`'s "Unauthorized:
-        # /path" is emitted after the middleware chain has returned, so by then
-        # the binding is gone. Django attaches the request to the record, and the
-        # middleware put the id on it, so the summary line keeps the id too.
         record.request_id = (
             current_request_id()
             or getattr(getattr(record, "request", None), "request_id", "")
@@ -112,7 +89,6 @@ class JsonFormatter(logging.Formatter):
     instance is information, and `str()` of it is what a reader wants anyway.
     """
 
-    # Keys the format string owns. Anything else a call site added is `extra`.
     _RESERVED = frozenset(
         {
             "args",
@@ -145,13 +121,9 @@ class JsonFormatter(logging.Formatter):
     def format(self, record: logging.LogRecord) -> str:
         message = redact(record.getMessage())
         if len(message) > _MAX_MESSAGE:
-            # Truncated after redaction, so a cut cannot split a token in half
-            # and leave the remainder looking like ordinary text.
             message = f"{message[:_MAX_MESSAGE]}…[truncated]"
 
         payload: dict[str, Any] = {
-            # ISO 8601 with an offset, so a line from a container in another time
-            # zone is still orderable against the database's timestamps.
             "time": datetime.fromtimestamp(record.created, UTC).isoformat(
                 timespec="milliseconds"
             ),
@@ -173,8 +145,6 @@ class JsonFormatter(logging.Formatter):
             }
 
         if record.exc_info:
-            # The traceback can carry a value the message does not — an exception
-            # raised with a NIK in its text — so it goes through `redact` too.
             payload["exception"] = redact(self.formatException(record.exc_info))
 
         if record.stack_info:

@@ -190,9 +190,6 @@ def withdraw(request: Request, quest_id: uuid.UUID) -> Response:
     state = result.gamification
     application = result.application
     if application is None:
-        # Unreachable: `withdraw_assignment` either raises or closes an
-        # assignment, so it always carries one. The branch exists so the type is
-        # narrowed here rather than every caller asserting.
         return errorResponse(
             code=ErrorCode.APPLICATION_NOT_FOUND,
             message="Assignment not found",

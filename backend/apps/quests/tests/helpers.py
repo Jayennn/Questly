@@ -21,8 +21,6 @@ from config.testing import ThrottleIsolatedTestCase
 PASSWORD = "Password123!"
 _SEQUENCE = count(1)
 
-# A campus reference point in Yogyakarta. One degree of latitude is ~111 km, so
-# 0.005 degrees is ~0.55 km and 0.03 degrees is ~3.3 km.
 BASE_LATITUDE = Decimal("-7.771234")
 BASE_LONGITUDE = Decimal("110.377890")
 

@@ -24,9 +24,6 @@ ADMIN_USERS = [
         "phone_number": "+6281234567899",
         "password": "Password123!",
         "role": Role.ADMIN,
-        # An admin decides verification; it does not need to be verified itself,
-        # but a reviewer that cannot publish is one that cannot reproduce a
-        # report, so it is verified as well.
         "verification_status": VerificationStatus.VERIFIED,
     },
 ]

@@ -8,10 +8,6 @@ http:
   url: "{{baseUrl}}/api/v1/quests/?scope=assigned"
   auth:
     type: bearer
-    # The second applicant, because this is the account that gets accepted:
-    # `quests/Reject Applicant` rejects applicant one and
-    # `quests/Approve Applicant` accepts the remaining candidate. Reading this
-    # scope as the rejected applicant would assert that a refusal is a history.
     token: "{{applicantTwoToken}}"
 
 runtime:

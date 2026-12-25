@@ -114,8 +114,6 @@ class CompletionWritesTheDeadlineTests(TestCase):
 
     @override_settings(AUTO_RELEASE_ENABLED=False)
     def test_no_deadline_is_written_when_the_sweep_is_disabled(self) -> None:
-        # A promise the worker will not keep is worse than no promise: the quest
-        # waits for a manual confirmation and the API reports no deadline.
         quest = in_progress_quest(self.giver, self.adventurer)
 
         attach_evidence(quest, self.adventurer)
@@ -142,7 +140,6 @@ class AutoReleaseServiceTests(TestCase):
         self.assertIsNotNone(quest.paid_at)
 
     def test_the_payout_is_the_same_one_a_confirmation_makes(self) -> None:
-        # 50 000 at 10 percent: 45 000 net, 5 000 commission.
         quest = completed_quest(self.giver, self.adventurer)
 
         auto_release_quests()
@@ -167,7 +164,6 @@ class AutoReleaseServiceTests(TestCase):
     def test_a_quest_completed_while_disabled_is_never_paid_retroactively(
         self,
     ) -> None:
-        # The column is null, so enabling the sweep later does not release it.
         quest = completed_quest(
             self.giver, self.adventurer, confirmation_deadline_at=None
         )
@@ -190,8 +186,6 @@ class AutoReleaseServiceTests(TestCase):
         )
 
     def test_a_quest_that_is_not_completed_is_untouched(self) -> None:
-        # A past deadline on a quest that moved on must not be paid out: the
-        # status decides, not the timestamp.
         quest = completed_quest(
             self.giver, self.adventurer, status=QuestStatus.IN_PROGRESS
         )
@@ -218,15 +212,12 @@ class AutoReleaseServiceTests(TestCase):
 
         self.assertEqual(auto_release_quests(), [])
 
-        # The Adventurer was paid once, not twice.
         self.assertEqual(
             balance_for(account_for(self.adventurer)).available,
             Decimal("45000.00"),
         )
 
     def test_one_broken_quest_does_not_strand_the_others(self) -> None:
-        # A completed quest with no escrow hold cannot be released. It must not
-        # stop the rest of the sweep from paying people who are owed money.
         broken = make_quest(
             self.giver,
             status=QuestStatus.COMPLETED,
@@ -295,8 +286,6 @@ class AutoReleaseCommandTests(TestCase):
 
     @override_settings(AUTO_RELEASE_ENABLED=False)
     def test_says_disabled_rather_than_nothing_to_release(self) -> None:
-        # The two are different facts: a disabled sweep has a backlog by design,
-        # and an operator reading the log must be able to tell them apart.
         completed_quest(self.giver, make_user())
 
         output = self.run_command()

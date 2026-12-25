@@ -48,8 +48,6 @@ PASSWORD = "Password123!"
 _SEQUENCE = count(1)
 LEGAL_NAME = "Budi Santoso"
 
-# A bucket for evidence, distinct from the KTP one the identity tests use. The
-# settings are overridden per class so `evidence_storage()` builds against it.
 EVIDENCE_BUCKET = "questly-evidence-test"
 
 
@@ -164,8 +162,6 @@ class UploadTests(EvidenceApiMixin):
         data = self.body(response)["data"]["evidence"]
         self.assertEqual(data["content_type"], "image/jpeg")
         self.assertEqual(data["moderation_status"], "approved")
-        # A signed URL, not a key: the bucket is private and a key would be an
-        # invitation to build a URL the platform did not authorize.
         self.assertIn("X-Amz-Signature", data["url"])
         self.assertEqual(QuestEvidence.objects.filter(quest=self.quest).count(), 1)
 
@@ -174,7 +170,6 @@ class UploadTests(EvidenceApiMixin):
 
         row = QuestEvidence.objects.get(quest=self.quest)
         self.assertTrue(row.object_key.startswith(f"evidence/{self.quest.id}/"))
-        # The uploaded filename is never part of the key.
         self.assertNotIn("passwd", row.object_key)
         self.assertNotIn("..", row.object_key)
 
@@ -212,8 +207,6 @@ class UploadTests(EvidenceApiMixin):
 
         self.assertEqual(self.upload().status_code, 401)
 
-    # ------------------------------------------------------------- state guards
-
     def test_uploading_before_the_work_starts_is_refused(self) -> None:
         self.quest.status = QuestStatus.ACCEPTED
         self.quest.save(update_fields=["status"])
@@ -226,8 +219,6 @@ class UploadTests(EvidenceApiMixin):
         )
 
     def test_uploading_after_completion_is_refused(self) -> None:
-        # Adding to a submitted completion would change what the Quest Giver is
-        # being asked to accept.
         self.quest.status = QuestStatus.COMPLETED
         self.quest.save(update_fields=["status"])
 
@@ -248,8 +239,6 @@ class UploadTests(EvidenceApiMixin):
             self.body(response)["error"]["code"], ErrorCode.EVIDENCE_LIMIT_REACHED
         )
 
-    # -------------------------------------------------------------- validation
-
     def test_a_non_image_masquerading_as_a_jpeg_is_refused(self) -> None:
         response = self.upload(b"this is not an image at all", name="proof.jpg")
 
@@ -260,7 +249,6 @@ class UploadTests(EvidenceApiMixin):
         self.assertFalse(QuestEvidence.objects.filter(quest=self.quest).exists())
 
     def test_an_unsupported_format_is_refused(self) -> None:
-        # A real, decodable image in a format the contract does not accept.
         from PIL import Image
 
         buffer = BytesIO()
@@ -321,10 +309,6 @@ class ReadTests(EvidenceApiMixin):
 
     @override_settings(AWS_S3_PUBLIC_ENDPOINT_URL="http://192.168.2.109:9000")
     def test_the_signed_url_uses_the_public_endpoint(self) -> None:
-        # A phone reaches storage through the LAN address or `adb reverse`, not
-        # the loopback the API writes through. A URL signed for `127.0.0.1`
-        # renders as a broken image on the device, and its signature cannot be
-        # rewritten afterwards.
         url = self.body(self.listing())["data"]["results"][0]["url"]
 
         self.assertTrue(url.startswith("http://192.168.2.109:9000/"))
@@ -525,8 +509,6 @@ class OrphanSweepTests(EvidenceApiMixin):
         self.assertTrue(evidence.evidence_storage().exists(row.object_key))
 
     def test_a_removed_photo_keeps_its_key_from_being_swept(self) -> None:
-        # The object is already gone, but the row is the record of what was
-        # removed. The sweep must not treat the key as free to reuse.
         self.upload()
         row = QuestEvidence.objects.get(quest=self.quest)
         self.authenticate(self.admin)
@@ -539,8 +521,6 @@ class OrphanSweepTests(EvidenceApiMixin):
         self.assertEqual(evidence.orphan_objects(now=self.past_the_orphan_bound()), [])
 
     def test_a_young_orphan_is_left_alone(self) -> None:
-        # The row may still be committing. Deleting inside that window would
-        # destroy a photo for a quest that then has evidence pointing nowhere.
         self.store()
 
         self.assertEqual(evidence.orphan_objects(now=timezone.now()), [])

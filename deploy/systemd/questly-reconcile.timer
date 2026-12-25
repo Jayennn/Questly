@@ -2,9 +2,6 @@
 Description=Reconcile Questly payments with the gateway every 30 minutes
 
 [Timer]
-# Mirrors RECONCILE_INTERVAL_MINUTES. Slower than the sweep on purpose: each run
-# makes outbound calls, and a gateway outage must not be able to delay a quest
-# from expiring.
 OnBootSec=5min
 OnUnitActiveSec=30min
 AccuracySec=1min

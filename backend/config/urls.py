@@ -36,16 +36,13 @@ from django.urls import include, path
 
 from config.health import liveness, readiness
 
-# Stated once. Every router below is mounted beneath it.
 API_VERSION = "v1"
 API_PREFIX = f"api/{API_VERSION}/"
 
 
 urlpatterns = [
     path("admin/", admin.site.urls),
-    # Liveness: the process is up, no dependency touched.
     path(f"{API_PREFIX}health/", liveness, name="health"),
-    # Readiness: PostgreSQL and the shared cache both answer, or `503`.
     path(f"{API_PREFIX}health/ready/", readiness, name="health-ready"),
     path(API_PREFIX, include("apps.users.urls")),
     path(API_PREFIX, include("apps.quests.urls")),

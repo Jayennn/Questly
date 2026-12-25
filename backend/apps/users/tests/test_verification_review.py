@@ -103,8 +103,6 @@ class ClaimTests(StorageBackedTestCase):
         with self.assertRaises(ServiceError) as caught:
             claim(self.other, self.submission.id)
 
-        # Naming the holder would tell one Admin who else is working, which is
-        # not theirs to know.
         self.assertNotIn(self.admin.username, caught.exception.message)
 
     def test_the_same_admin_may_renew(self) -> None:
@@ -222,15 +220,12 @@ class DecisionTests(StorageBackedTestCase):
         self.submission.refresh_from_db()
         self.assertTrue(self.submission.name_matches_document)
         self.assertIsNotNone(self.submission.retention_until)
-        # Five years from the decision, which is the configured period.
         self.assertGreater(
             self.submission.retention_until,
             timezone.now() + timedelta(days=364 * 5),
         )
 
     def test_an_approval_that_says_the_name_did_not_match_is_refused(self) -> None:
-        # Recording a failed comparison and approving anyway would store a check
-        # that failed, and the withdrawal rule rests on this flag.
         with self.assertRaises(ServiceError) as caught:
             approve(self.admin, self.submission.id, name_matches_document=False)
 
@@ -240,8 +235,6 @@ class DecisionTests(StorageBackedTestCase):
         self.assertEqual(self.submission.status, VerificationDecision.PENDING)
 
     def test_a_rejection_may_leave_the_name_check_unanswered(self) -> None:
-        # A blurred photograph means nobody compared the names, and the flag must
-        # not claim they did.
         reject(self.admin, self.submission.id, "The photograph is unreadable.")
 
         self.submission.refresh_from_db()
@@ -355,8 +348,6 @@ class StaleSubmissionTests(StorageBackedTestCase):
         self.submission.refresh_from_db()
         self.applicant.refresh_from_db()
         self.assertEqual(self.submission.status, VerificationDecision.EXPIRED)
-        # Otherwise the account sits at `pending_review` forever — a lock with no
-        # key, because `pending_review` can neither publish nor withdraw.
         self.assertEqual(
             self.applicant.verification_status, VerificationStatus.UNVERIFIED
         )
@@ -408,7 +399,6 @@ class StaleSubmissionTests(StorageBackedTestCase):
 class ClaimEndpointTests(VerificationApiMixin):
     def setUp(self) -> None:
         super().setUp()
-        # `submit()` returns the response, not the id: the body carries it.
         self.submission_id = self.body(self.submit())["data"]["id"]
 
     def test_claiming_returns_the_lease(self) -> None:
@@ -438,8 +428,6 @@ class ClaimEndpointTests(VerificationApiMixin):
         data = self.body(response)["data"]
         self.assertEqual(data["id_number"], "3201234567890123")
         self.assertEqual(data["retention"]["retention_years"], 5)
-        # A signed URL, not a bucket URL: the object is private and this is the
-        # only way in.
         self.assertIn("X-Amz-Signature", data["document_url"])
         self.assertIsNotNone(data["document_url_expires_at"])
         self.assertIsNone(data["document_url_note"])
@@ -463,8 +451,6 @@ class ClaimEndpointTests(VerificationApiMixin):
         self.assertEqual(data["birth_date"], "1990-02-28")
 
     def test_issuing_a_document_url_is_audited(self) -> None:
-        # The fact is recorded, the URL never is: a signed URL is a bearer token
-        # for one identity document.
         self.authenticate(self.admin)
         self.post(f"/api/v1/admin/verifications/{self.submission_id}/claim/")
 

@@ -7,11 +7,6 @@ from apps.users.models import User
 
 from ._seeding import seed_accounts
 
-# Accounts that have already passed identity verification.
-#
-# The phone numbers continue the +62812345678xx series but skip 01-05, so this
-# roster and seed_users' roster can both be seeded without colliding on the
-# unique phone_number column.
 VERIFIED_USERS = [
     {
         "username": "verified_sarah",

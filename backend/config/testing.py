@@ -19,6 +19,5 @@ class ThrottleIsolatedTestCase(TestCase):
     """
 
     def _pre_setup(self) -> None:
-        # Django's own hook; the stubs do not declare it on SimpleTestCase.
         super()._pre_setup()  # type: ignore
         cache.clear()

@@ -54,8 +54,6 @@ class RecordTests(TestCase):
         self.assertEqual(entry.actor_label, "system")
 
     def test_there_is_no_update_path(self) -> None:
-        # Append-only is the property the log exists for. Nothing in the service
-        # module updates a row; this asserts the module's surface stays that way.
         from apps.audit import services
 
         writers = [
@@ -127,8 +125,6 @@ class ReadTests(TestCase):
         self.assertEqual(read({"actor_id": str(self.admin.id)})["count"], 2)
 
     def test_an_unknown_action_is_refused_rather_than_ignored(self) -> None:
-        # A filter that silently matched nothing would hide the fact that the
-        # caller asked for an event that does not exist.
         with self.assertRaises(ServiceError) as caught:
             read({"action": "not_a_real_action"})
 

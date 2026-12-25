@@ -39,8 +39,6 @@ class ReviewClaim(models.Model):
         ordering = ("-claimed_at",)
 
     def __str__(self) -> str:
-        # Raw columns: pyright's django-stubs does not model `<fk>_id`, and
-        # reading the related rows here would query inside `__str__`.
         submission_id = self.submission_id  # type: ignore[attr-defined]
         admin_id = self.admin_id  # type: ignore[attr-defined]
         return f"claim on {submission_id} by {admin_id}"
@@ -72,42 +70,16 @@ class VerificationSubmission(models.Model):
     )
     legal_name = models.CharField(max_length=150)
     id_number = models.CharField(max_length=32)
-    # The date of birth printed on the card. Nullable rather than defaulted: a
-    # submission made before this field existed has no answer, and inventing one
-    # would put a false fact in front of a reviewer.
     birth_date = models.DateField(null=True, blank=True)
 
-    # `ktp` is the only value this build accepts, and the field exists because the
-    # contract's E-05 takes `document_type` and rejects anything else with its own
-    # error code. Storing it means a future document type is a value rather than a
-    # schema change.
     document_type = models.CharField(max_length=16, default="ktp")
-    # Where the object lives in the private bucket. Empty when no document was
-    # stored — a submission made before storage existed, or one whose upload
-    # never committed. Never returned to the account holder: a key is an
-    # identifier for a stored document, and the only way to read one is a signed
-    # URL issued to a claiming reviewer.
     object_key = models.CharField(max_length=255, blank=True)
-    # `retained` is the only value the MVP produces. `purged` is reserved for a
-    # retention schedule that deletes the object; the field is here so a client
-    # does not have to change shape when one exists.
     document_state = models.CharField(max_length=16, default="retained")
 
-    # When the document may be deleted. Stored rather than derived, for the same
-    # reason `confirmation_deadline_at` is: a retention period is a promise made
-    # about this submission, and changing the configured period later must not
-    # move it. Null until a decision, because the clock starts when the business
-    # relationship's record stops being needed — not when the row was created.
     retention_until = models.DateTimeField(null=True, blank=True)
 
-    # Set by the reviewer: did the typed legal name match the name on the
-    # document? Null means nobody recorded an answer, which is different from
-    # `False` and must not be read as either. The withdrawal's name-match rule
-    # rests on this being `True`.
     name_matches_document = models.BooleanField(null=True, blank=True)
 
-    # Local RapidOCR extraction metadata recorded at submission time to assist
-    # Admin reviewers. Empty/null on legacy rows or when OCR could not read.
     ocr_nik = models.CharField(max_length=32, blank=True, default="")
     ocr_full_name = models.CharField(max_length=150, blank=True, default="")
     ocr_confidence = models.FloatField(null=True, blank=True)
@@ -138,9 +110,6 @@ class VerificationSubmission(models.Model):
             models.Index(fields=["user", "-submitted_at"]),
         ]
         constraints = [
-            # One open attempt at a time. Two pending rows would let a reviewer
-            # approve one while the other sat in the queue, and the account's
-            # standing would then depend on which they happened to open.
             models.UniqueConstraint(
                 fields=["user"],
                 condition=models.Q(status=VerificationDecision.PENDING),

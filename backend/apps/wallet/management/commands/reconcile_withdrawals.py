@@ -22,9 +22,6 @@ from apps.wallet.services import withdrawals as withdrawal_service
 from apps.wallet.services import xendit
 from config.errors import ServiceError
 
-# A payout the gateway accepted more than two days ago and never reported on is
-# one whose callback is gone. An unbounded scan would re-check ancient rows
-# forever.
 DEFAULT_WINDOW_HOURS = 48
 
 
@@ -57,16 +54,8 @@ class Command(BaseCommand):
         dry_run: bool = options["dry_run"]
 
         if options["withdrawal_id"]:
-            # Deliberately unfiltered by status. A bounceback arrives *after* a
-            # payout succeeded, so an operator asking about one specific
-            # withdrawal needs the gateway's answer regardless of what we
-            # currently believe — otherwise the `reversed` case is unreachable
-            # from here.
             queryset = Withdrawal.objects.filter(pk=options["withdrawal_id"])
         else:
-            # The sweep is the other way round: only in-flight rows, because
-            # re-asking about every settled payout ever would be a request per
-            # historical row for an answer that cannot change.
             since = timezone.now() - timedelta(hours=options["hours"])
             queryset = Withdrawal.objects.filter(
                 status=WithdrawalStatus.PROCESSING, created_at__gte=since
@@ -77,10 +66,6 @@ class Command(BaseCommand):
             checked += 1
 
             if dry_run and withdrawal.provider_ref == withdrawal.external_id:
-                # The replay is a `POST /v3/payouts`, and on a row that never
-                # learned a payout id it is the request that *creates* one. A dry
-                # run must not send money, so the branch that would issue it is
-                # reported and skipped instead. Every other row is a `GET`.
                 would_replay += 1
                 self.stdout.write(
                     f"would replay {withdrawal.external_id} "
@@ -91,18 +76,12 @@ class Command(BaseCommand):
             try:
                 payout = _resolve(withdrawal)
             except ServiceError as exc:
-                # One unreachable payout should not stop the sweep: the rest may
-                # still be settleable, and the next run retries this one.
                 self.stderr.write(f"{withdrawal.external_id}: {exc.message}")
                 continue
 
             status = str(payout.get("status", "")).upper()
             failure_code = str(payout.get("failure_code", ""))
 
-            # A replayed request that succeeded tells us the payout id we never
-            # learned. Recording it means the next run uses `fetch_payout`
-            # instead of replaying again, and a later callback can be matched on
-            # the id rather than the reference.
             learned_ref = str(payout.get("payout_id") or payout.get("id") or "")
             if (
                 not dry_run
@@ -122,9 +101,6 @@ class Command(BaseCommand):
                     self.style.SUCCESS(f"settled {withdrawal.external_id}")
                 )
             elif status in xendit.PAYOUT_TERMINAL_FAILURES:
-                # FAILED, REJECTED, CANCELLED, EXPIRED: no money will move, so
-                # the reserve goes back. Treating the last two as terminal is what
-                # stops a cancelled payout sitting in clearing forever.
                 if not dry_run:
                     withdrawal_service.fail(withdrawal.id, code=failure_code or status)
                 failed += 1
@@ -177,8 +153,6 @@ def _resolve(withdrawal: Withdrawal) -> dict[str, Any]:
         return xendit.fetch_payout(withdrawal.provider_ref)
 
     if withdrawal.status != WithdrawalStatus.PROCESSING:
-        # Nothing to ask the gateway: the row already reached a terminal state
-        # without ever having a payout id, which means no payout was made.
         return {
             "status": (
                 xendit.PAYOUT_SUCCEEDED

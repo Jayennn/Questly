@@ -2,8 +2,6 @@
 Description=Run the Questly storage maintenance sweep daily
 
 [Timer]
-# Once a day, off the hour so it does not line up with the sweeps that run every
-# five minutes and compete for the same database connection pool.
 OnCalendar=*-*-* 03:17:00
 Persistent=true
 RandomizedDelaySec=600

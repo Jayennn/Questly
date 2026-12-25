@@ -24,7 +24,6 @@ def list_reported_users(params: Mapping[str, Any]) -> dict[str, Any]:
             "account_status",
             ErrorCode.INVALID_QUERY_PARAMETERS,
         )
-        # Restricted before paging, so the total matches what the filter selects.
         eligible = User.objects.filter(account_status=str(account_status)).values("id")
 
     ids, page, page_size, total = sorted_reported(

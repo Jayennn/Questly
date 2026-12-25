@@ -38,8 +38,6 @@ def admin_index(request: Request) -> Response:
             "count": page.total,
             "page": page.page,
             "page_size": page.page_size,
-            # Same envelope as every other admin listing, so the console's
-            # pagination control does not need a per-screen special case.
             "total_pages": page.total_pages,
             "results": AdminAccountSerializer(page.users, many=True).data,
         },

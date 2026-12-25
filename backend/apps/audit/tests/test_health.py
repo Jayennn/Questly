@@ -27,9 +27,6 @@ class LivenessTests(TestCase):
         self.assertEqual(body(response), {"status": "ok"})
 
     def test_it_touches_no_dependency(self) -> None:
-        # Liveness failing should mean "restart me", so it must not fail because
-        # a downstream service is down: the fault would be reported against the
-        # wrong thing, and every replica would be restarted for it.
         with (
             mock.patch.object(health, "_database_ok", side_effect=AssertionError),
             mock.patch.object(health, "_cache_ok", side_effect=AssertionError),
@@ -50,8 +47,6 @@ class ReadinessTests(TestCase):
         )
 
     def test_the_database_check_is_a_real_query(self) -> None:
-        # Not a socket check: a process can hold a connection to a database that
-        # refuses every statement, and the ledger is the thing being probed for.
         with mock.patch.object(health.connection, "cursor") as cursor:
             cursor.return_value.__enter__.return_value.fetchone.return_value = (1,)
 
@@ -67,8 +62,6 @@ class ReadinessTests(TestCase):
         self.assertEqual(response.status_code, 503)
         self.assertEqual(body(response)["status"], "unavailable")
         self.assertEqual(body(response)["checks"]["database"], "unavailable")
-        # The cache is reported independently: an operator needs to know which
-        # dependency to look at, not merely that something is wrong.
         self.assertEqual(body(response)["checks"]["cache"], "ok")
 
     def test_a_failing_cache_is_503(self) -> None:
@@ -79,8 +72,6 @@ class ReadinessTests(TestCase):
         self.assertEqual(body(response)["checks"]["cache"], "unavailable")
 
     def test_a_database_exception_does_not_escape_into_the_body(self) -> None:
-        # A driver error names the host, the port and sometimes the user. The
-        # probe returns one word instead.
         with mock.patch.object(
             health.connection,
             "cursor",
@@ -109,8 +100,6 @@ class ReadinessTests(TestCase):
             self.assertNotIn(leaked, text)
 
     def test_the_cache_probe_round_trips_a_value(self) -> None:
-        # `set` then `get`, not `get` alone: a backend that silently drops writes
-        # would pass a read-only probe, and the throttle counters are writes.
         with mock.patch.object(health.cache, "set") as store:
             health._cache_ok()
 
@@ -121,8 +110,6 @@ class ReadinessTests(TestCase):
 @override_settings(DEBUG=False)
 class ProbeExposureTests(TestCase):
     def test_neither_probe_needs_authentication(self) -> None:
-        # The caller is a load balancer and has no token. Both are public by
-        # design, which is what makes the no-leak assertions above necessary.
         self.assertEqual(self.client.get("/api/v1/health/").status_code, 200)
         self.assertEqual(self.client.get("/api/v1/health/ready/").status_code, 200)
 

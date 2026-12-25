@@ -200,8 +200,6 @@ class WalletEndpointTests(TestCase):
         self.authenticate()
 
     def post(self, path: str, data: dict) -> HttpResponse:
-        # rest_framework ships no type stubs, so the client methods resolve to a
-        # union that includes the RequestFactory return type.
         return cast(HttpResponse, self.api.post(path, data, format="json"))
 
     def authenticate(self) -> None:
@@ -243,7 +241,6 @@ class WalletEndpointTests(TestCase):
         self.assertEqual(data["total_balance"], "50000.00")
 
     def test_the_balance_is_a_string_not_a_float(self) -> None:
-        # A JSON number would let a client round it differently from the ledger.
         credit(self.user, Decimal("50000"), idempotency_key="top_up:1")
 
         data = self.body(self.get("/api/v1/wallet/"))["data"]
@@ -265,7 +262,6 @@ class WalletEndpointTests(TestCase):
         data = self.body(self.get("/api/v1/wallet/transactions/"))["data"]
 
         self.assertEqual(data["count"], 2)
-        # Newest first: the most recent row carries the final balance.
         self.assertEqual(data["results"][0]["balance_after"], "75000.00")
         self.assertEqual(data["results"][1]["balance_after"], "50000.00")
 
@@ -330,8 +326,6 @@ class CreditCommandTests(TestCase):
         self.out = StringIO()
         output = self.run_credit(self.user.email, "50000", "--reference", "invoice-1")
 
-        # Saying "Credited" for a no-op would make an operator believe the
-        # balance moved when it did not.
         self.assertIn("Already credited", output)
         self.assertNotIn("Credited 50000", output)
 

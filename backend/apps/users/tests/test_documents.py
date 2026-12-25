@@ -45,12 +45,9 @@ def image_bytes(
 
     kwargs: dict[str, object] = {}
     if exif:
-        # A minimal EXIF block. GPS rationals need `IFDRational`, so the marker is
-        # the camera make: any tag proves the point, and this one is a string that
-        # cannot fail to encode.
         exif_block = Image.Exif()
-        exif_block[0x0112] = 1  # Orientation
-        exif_block[0x010F] = "SecretCameraMaker"  # Make
+        exif_block[0x0112] = 1
+        exif_block[0x010F] = "SecretCameraMaker"
         kwargs["exif"] = exif_block.tobytes()
 
     image.save(buffer, format=fmt, **kwargs)
@@ -142,8 +139,6 @@ class ValidateDocumentTests(TestCase):
         with self.assertRaises(ServiceError) as caught:
             documents.validate_document(UploadFile(image_bytes()))
 
-        # 413, not 400: the request is well-formed, the file is simply too big,
-        # and a client should not resend it unchanged.
         self.assertEqual(caught.exception.status_code, 413)
         self.assertEqual(caught.exception.code, ErrorCode.DOCUMENT_TOO_LARGE)
 
@@ -156,7 +151,6 @@ class ValidateDocumentTests(TestCase):
         self.assertIn("too small", caught.exception.message)
 
     def test_the_dimension_check_uses_the_decoded_image_not_the_name(self) -> None:
-        # The file claims nothing about its size; the pixels decide.
         small = image_bytes(size=(100, 100))
 
         with self.assertRaises(ServiceError) as caught:
@@ -181,8 +175,6 @@ class ValidateDocumentTests(TestCase):
 
         result = documents.validate_document(UploadFile(with_metadata))
 
-        # Re-encoded, so the metadata is gone. An identity photograph that
-        # carries coordinates is worse than the one that was asked for.
         self.assertNotIn(b"Exif", result.data)
         self.assertNotIn(b"SecretCameraMaker", result.data)
 
@@ -202,8 +194,6 @@ class ValidateDocumentTests(TestCase):
         self.assertNotIn(b"SecretCameraMaker", result.data)
 
     def test_an_image_above_the_pixel_ceiling_is_refused_before_decoding(self) -> None:
-        # No IDAT, so a decoder that ran first would fail on the missing data.
-        # The message proves the size check answered instead.
         with self.assertRaises(ServiceError) as caught:
             documents.validate_document(UploadFile(forged_png(20000, 10000)))
 
@@ -212,7 +202,6 @@ class ValidateDocumentTests(TestCase):
         self.assertIn("too large", caught.exception.message)
 
     def test_a_decompression_bomb_is_refused_rather_than_decoded(self) -> None:
-        # 400 megapixels: past twice Pillow's own ceiling, so `open` raises.
         with self.assertRaises(ServiceError) as caught:
             documents.validate_document(UploadFile(forged_png(20000, 20000)))
 
@@ -238,8 +227,6 @@ class ObjectKeyTests(TestCase):
         self.assertEqual(key, f"ktp/{user_id}/{submission_id}.jpg")
 
     def test_a_hostile_filename_cannot_reach_the_key(self) -> None:
-        # `object_key` takes no filename at all, which is the point: there is no
-        # argument through which `../../etc/passwd` could arrive.
         key = documents.object_key(uuid.uuid4(), uuid.uuid4(), "png")
 
         self.assertNotIn("..", key)
@@ -260,8 +247,6 @@ class StorageTests(TestCase):
             self.assertEqual(storage.size(key), document.byte_size)
 
     def test_the_object_is_stored_with_its_image_type(self) -> None:
-        # Not the default `binary/octet-stream`: the type is what lets a signed
-        # URL open as an image in the reviewer's browser instead of downloading.
         with private_bucket():
             document = documents.validate_document(UploadFile(image_bytes()))
             key = documents.object_key(uuid.uuid4(), uuid.uuid4(), "jpg")
@@ -278,8 +263,6 @@ class StorageTests(TestCase):
             documents.store_document(key, document)
 
             storage = documents.ktp_storage()
-            # No ACL was set, so the object inherits the bucket's private policy
-            # and its plain URL is not a way in.
             self.assertIsNone(storage.get_object_parameters(key).get("ACL"))
 
     def test_a_presigned_url_carries_a_signature_and_an_expiry(self) -> None:
@@ -376,8 +359,6 @@ class OrphanTests(TestCase):
             )
 
     def test_a_young_orphan_is_left_alone(self) -> None:
-        # The row may still be committing. Deleting inside that window would
-        # destroy a document for a submission that then exists without one.
         with private_bucket():
             self.store()
 
@@ -393,8 +374,6 @@ class OrphanTests(TestCase):
             self.assertFalse(documents.ktp_storage().exists(key))
 
     def test_a_submission_without_an_object_is_not_an_orphan(self) -> None:
-        # A submission made before storage existed has an empty key, and an empty
-        # key must not be treated as a reference to some object.
         with private_bucket():
             VerificationSubmission.objects.create(
                 user=self.user,

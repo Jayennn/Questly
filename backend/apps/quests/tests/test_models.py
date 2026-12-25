@@ -142,14 +142,11 @@ class QuestOwnershipTests(TestCase):
         make_quest(quest_giver=giver)
         make_quest(quest_giver=giver, title="Collect a parcel")
 
-        # Queried through Quest rather than the `quests` reverse accessor:
-        # django-stubs cannot infer a reverse relation declared in another app.
         self.assertEqual(Quest.objects.filter(quest_giver=giver).count(), 2)
 
 
 class QuestEnumTests(TestCase):
     def test_the_status_vocabulary_is_closed_and_matches_the_contract(self) -> None:
-        # A client branches on these strings, so a rename is a breaking change.
         self.assertEqual(
             QuestStatus.values,
             [
@@ -165,8 +162,6 @@ class QuestEnumTests(TestCase):
         )
 
     def test_draft_is_not_persistable(self) -> None:
-        # The form phase is client-side; a stored draft would be a state no
-        # endpoint can return.
         self.assertNotIn("draft", QuestStatus.values)
 
     def test_the_category_vocabulary_is_the_seven_permitted_categories(self) -> None:

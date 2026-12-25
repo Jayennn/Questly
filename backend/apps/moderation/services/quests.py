@@ -37,9 +37,6 @@ from apps.users.models import User
 from apps.wallet.enums import EscrowStatus
 from config.errors import ErrorCode, ServiceError
 
-# The statuses a quest may be deleted in (E-56's allowlist). Everything from
-# `accepted` upward is refused: deleting it would destroy money owed for work
-# performed, or hand the Adventurer a loss with no adjudication path.
 DELETABLE_STATUSES = frozenset(
     {
         QuestStatus.OPEN,
@@ -75,8 +72,6 @@ def read_quest_for_moderation(quest_id: uuid.UUID) -> dict[str, Any]:
     Admin never gets the true coordinate on any path: moderation needs to know
     where a quest is in the aggregate, not to stand at the door.
     """
-    # `all_objects`: a report outlives the quest it is about, so an Admin must be
-    # able to open a quest that has already been deleted and see why.
     quest = Quest.all_objects.select_related("quest_giver").filter(id=quest_id).first()
     if quest is None:
         raise ServiceError("Quest not found", 404, code=ErrorCode.QUEST_NOT_FOUND)
@@ -176,8 +171,6 @@ def delete_quest(
         field="reason",
         minimum=MIN_REASON_LENGTH,
         maximum=MAX_DECISION_REASON,
-        # A malformed deletion reason is a bad field, not a bad report: the
-        # report this deletion may cite is a separate, optional value.
         code=ErrorCode.VALIDATION_ERROR,
     )
     report_id = data.get("report_id")
@@ -193,9 +186,6 @@ def delete_quest(
         with transaction.atomic():
             return _delete_quest_locked(admin, quest_id, reason, parsed_report, escrow)
     except _DeleteRefused as exc:
-        # Recorded outside the transaction, because the row written inside the
-        # block that raised would be rolled back with it — leaving a refusal
-        # nobody can see, which looks exactly like a button that did nothing.
         audit.record(
             action=AuditAction.QUEST_DELETE_REFUSED,
             object_type="quest",
@@ -227,9 +217,6 @@ def _delete_quest_locked(
     escrow: Any,
 ) -> dict[str, Any]:
     """The body of the deletion, inside the caller's transaction."""
-    # `all_objects`: a repeat call must find the row it already deleted and
-    # replay the outcome, rather than answering 404 as though the quest never
-    # existed.
     quest = (
         Quest.all_objects.select_for_update()
         .select_related("quest_giver")
@@ -240,9 +227,6 @@ def _delete_quest_locked(
         raise ServiceError("Quest not found", 404, code=ErrorCode.QUEST_NOT_FOUND)
 
     if quest.deleted_at is not None:
-        # A repeat call is not an error: an Admin who double-clicks a
-        # destructive button must not see a failure, and must never cause a
-        # second refund.
         return {
             "quest": {
                 "id": str(quest.id),
@@ -256,9 +240,6 @@ def _delete_quest_locked(
         }
 
     if quest.status not in DELETABLE_STATUSES:
-        # The refusal is itself a decision worth recording: SD-015 shows the
-        # Admin being told no. `_DeleteRefused` carries the status so the
-        # caller can audit it after the rollback.
         raise _DeleteRefused(
             "A quest with an accepted adventurer cannot be deleted",
             quest.status,
@@ -278,12 +259,7 @@ def _delete_quest_locked(
     escrow_block: dict[str, Any] = {"status": "none", "amount": None}
 
     if hold is not None:
-        # Whether *this call* moved money, not whether the hold ends up
-        # refunded: a `cancelled` quest is already refunded, and reporting a
-        # refund there would claim a movement that never happened.
         was_held = hold.status == EscrowStatus.HELD
-        # `refund_escrow` is itself conditional on `held`, so this is the
-        # single place that decides whether money moves.
         escrow.refund_escrow(quest, quest.quest_giver)
         hold.refresh_from_db()
         escrow_block = {
@@ -296,9 +272,6 @@ def _delete_quest_locked(
                 "amount": str(hold.amount),
             }
 
-    # Undecided applications are closed, so no applicant waits on a quest that
-    # can no longer be decided. Read before the bulk update: the notification is
-    # for the applicant, and `.update()` returns a count.
     closed_rows = list(
         QuestApplication.objects.filter(
             quest=quest, status=ApplicationStatus.APPLIED
@@ -340,10 +313,6 @@ def _delete_quest_locked(
         },
     )
 
-    # E-56 is an emitter of `quest_cancelled` (§16.2): an applicant whose
-    # application was closed by an Admin deletion is told the quest is gone, not
-    # that they were rejected. The reason is deliberately absent — a moderation
-    # decision is not the applicant's business.
     notify_many(
         recipients=[row.adventurer for row in closed_rows],
         type=NotificationType.QUEST_CANCELLED,

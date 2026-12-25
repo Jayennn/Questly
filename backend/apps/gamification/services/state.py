@@ -44,9 +44,6 @@ def recalculate(user: User) -> GamificationState:
     level, current_min, next_min = level_for(experience)
 
     now = timezone.now()
-    # Written only when a value actually moved: `profile()` recomputes on every
-    # read, and a GET that rewrites the row every time is a write amplification
-    # nobody asked for.
     if (
         user.experience != experience
         or user.level != level

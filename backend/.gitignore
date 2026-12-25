@@ -1,4 +1,3 @@
-# Python virtualenv & caches
 .venv/
 __pycache__/
 *.py[cod]
@@ -9,9 +8,5 @@ __pycache__/
 !.env.example
 .direnv/
 
-# `manage.py collectstatic` output. Built per deployment, never committed —
-# except the directory's own marker: WhiteNoise warns at startup when
-# STATIC_ROOT is missing, and an ignored directory cannot be re-included
-# by a file rule, so the contents are ignored rather than the directory.
 staticfiles/*
 !staticfiles/.gitkeep

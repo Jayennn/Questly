@@ -19,14 +19,8 @@ from config.responses import serviceErrorResponse, successResponse
 from config.throttling import throttled
 
 
-# Submissions only. Each one queues an identity review for a person, which is
-# what the 3/day ceiling protects; reading your own status costs nothing and must
-# stay possible while the ceiling is spent.
 @throttled("verification", methods=("POST",))
 @api_view(["GET", "POST"])
-# Multipart because the submission carries a document. DRF's default parser set
-# already includes it, but naming it here says why the endpoint accepts one form
-# and not JSON: a JSON body cannot carry a five-megabyte image.
 @parser_classes([MultiPartParser, FormParser, JSONParser])
 @permission_classes([IsAuthenticated])
 def my_verification(request: Request) -> Response:
@@ -43,10 +37,6 @@ def my_verification(request: Request) -> Response:
                 message="Verification retrieved successfully",
                 data=None,
             )
-        # The submission plus the two facts a client needs to explain the state:
-        # the account's standing, and the retention policy the document is kept
-        # under. Without the policy the client cannot say how long an identity
-        # image is held, which UU 27/2022 requires to be stated.
         data = services.payload(submission)
         data["verification_status"] = request.user.verification_status
         data["account_status"] = request.user.account_status

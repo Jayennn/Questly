@@ -11,9 +11,6 @@ from decimal import Decimal
 
 EARTH_RADIUS_KM = 6371.0088
 
-# Rounding to 3 decimal places puts the true point inside a cell of roughly
-# 111 m by 111 m, so the maximum error from the reported centre is ~79 m on a
-# diagonal. The radius below is the stated uncertainty, with margin.
 FUZZY_DECIMAL_PLACES = 3
 FUZZY_RADIUS_M = 150
 

@@ -28,8 +28,6 @@ jobs:
           --health-retries 10
 
     env:
-      # Not a credential: CI generates nothing worth stealing, and settings.py
-      # refuses to start without the variable.
       DJANGO_SECRET_KEY: ci-only-not-a-real-secret
       POSTGRES_DB: questly
       POSTGRES_USER: questly
@@ -48,8 +46,6 @@ jobs:
       - name: Install dependencies
         run: uv sync --frozen
 
-      # Lint and format first: they are the fastest failure and the cheapest
-      # thing to fix, so a style slip should not wait behind a two-minute suite.
       - name: Lint
         run: uv run ruff check apps config
 
@@ -59,11 +55,6 @@ jobs:
       - name: Django system checks
         run: uv run python manage.py check
 
-      # The deployment checks, with the environment a deployment sets. Every
-      # hardening switch is off by default so local development needs no
-      # configuration, which means the only thing that can catch a missing one is
-      # this step — `check --deploy` reports each as a `security.W*` warning.
-      # `deploy/README.md` documents the block and the expected output.
       - name: Deployment checks
         env:
           DJANGO_DEBUG: "false"
@@ -89,10 +80,6 @@ jobs:
       - name: Type check
         run: uvx pyright apps config
 
-  # The console and the app are separate packages with their own lockfiles, so
-  # they get their own jobs: a TypeScript slip must not be able to hide behind a
-  # slow Django suite, and a backend-only change should not reinstall 600 MB of
-  # node_modules. Neither job runs a server — both gates are static.
   admin:
     runs-on: ubuntu-latest
     defaults:
@@ -106,17 +93,12 @@ jobs:
         with:
           bun-version: latest
 
-      # `--frozen-lockfile` so CI installs exactly what the lockfile pins; a
-      # drifted lockfile is a failure, not something CI silently repairs.
       - name: Install dependencies
         run: bun install --frozen-lockfile
 
       - name: Lint
         run: bun run lint
 
-      # `bun run build` is `tsc -b && vite build`, so this is both the type
-      # check and the bundle: a console that type-checks but does not build is
-      # not a console that ships.
       - name: Type check and build
         run: bun run build
 
@@ -136,10 +118,6 @@ jobs:
       - name: Install dependencies
         run: bun install --frozen-lockfile
 
-      # The unit tests are pure logic over `src/lib` (see mobile/AGENTS.md §13),
-      # so they need no simulator and no device — but they do need to run before
-      # the type checker and the linter, because a failing test is a failure of
-      # behaviour rather than of style.
       - name: Test
         run: bun run test
 

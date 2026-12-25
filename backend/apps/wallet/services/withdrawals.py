@@ -133,9 +133,6 @@ def _reserve(withdrawal: Withdrawal) -> None:
         ),
     ]
     if withdrawal.fee > ZERO:
-        # The fee is platform revenue, so it leaves the user's balance and lands
-        # on the commission account in the same transaction. Charging it in a
-        # second posting would let a withdrawal happen without its fee.
         from apps.wallet.services.escrow import commission_account
 
         entries.append(
@@ -252,10 +249,6 @@ def request_withdrawal(user: User, data: Mapping[str, Any]) -> tuple[Withdrawal,
     account_number = account.account_number
     holder = account.account_holder_name
 
-    # Checked again here, and not only when the account was saved: an identity can
-    # be re-verified with a corrected name afterwards, and a saved account must
-    # not keep routing money to the name that was superseded. This is the check
-    # that stands between a stale row and a payout.
     legal_name = verified_legal_name(user)
     if not names_match(holder, legal_name):
         raise ServiceError(
@@ -264,16 +257,10 @@ def request_withdrawal(user: User, data: Mapping[str, Any]) -> tuple[Withdrawal,
             code=ErrorCode.BANK_ACCOUNT_HOLDER_MISMATCH,
         )
 
-    # An identical withdrawal already in flight is this request, retried — the
-    # client never learned whether the first one worked. Returning it is what
-    # keeps a retry from minting a second payout.
     existing = _identical_in_flight(user, amount, bank_code, account_number)
     if existing is not None:
         return existing, False
 
-    # Quantized like the amount: `Decimal("2500")` prints as `2500`, and a fee
-    # that renders differently from the balance it is subtracted from reads as a
-    # different number to anyone comparing them.
     fee = Decimal(str(FEE)).quantize(Decimal("0.01"))
     total = amount + fee
 
@@ -290,16 +277,6 @@ def request_withdrawal(user: User, data: Mapping[str, Any]) -> tuple[Withdrawal,
 
     try:
         with db_transaction.atomic():
-            # Serialize this user's withdrawals on their available account row
-            # and re-check the balance under the lock.
-            #
-            # The check above read the balance outside any transaction, so it
-            # cannot be the one that decides: two concurrent requests would both
-            # see enough, and `post` neither locks the account nor asserts that
-            # it stays non-negative. Locking the account row makes the second
-            # request wait for the first to commit and then see the reduced
-            # balance, which is what turns "sufficient funds" from a check into
-            # an invariant.
             locked = (
                 LedgerAccount.objects.select_for_update()
                 .filter(pk=account_for(user).pk)
@@ -325,38 +302,17 @@ def request_withdrawal(user: User, data: Mapping[str, Any]) -> tuple[Withdrawal,
                 account_holder_name=holder,
                 status=WithdrawalStatus.PROCESSING,
                 provider="xendit",
-                # The reference id doubles as the provider_ref until the gateway
-                # answers. Both columns are unique, so this cannot collide, and
-                # leaving it set is what lets a replay or a callback find the row
-                # when the payout id was never learned.
                 provider_ref=external_id,
                 external_id=external_id,
             )
             _reserve(withdrawal)
     except IntegrityError:
-        # The check above races: two concurrent retries both see no in-flight row
-        # and both insert. The conditional unique constraint refuses the second,
-        # and the loser returns the winner's row. The read happens *after* the
-        # atomic block has exited, because a failed statement marks the
-        # transaction broken and any further query inside it would fail too.
         existing = _identical_in_flight(user, amount, bank_code, account_number)
         if existing is None:
-            # The constraint fired but the row is not there: the duplicate was
-            # not an in-flight withdrawal, so something else went wrong.
             raise
         return existing, False
 
     if settings.XENDIT_MODE != "live":
-        # Test mode stops after the reserve. The sandbox account has no domestic
-        # bank payout channel — `POST /v3/payouts` answers "No identifiers were
-        # matching for the provided channel" — so a gateway call here would only
-        # ever fail, and a failed row is one the simulator cannot finish. The row
-        # stays `processing` and `POST .../simulate/` completes it through the
-        # same settle and reversal a callback uses.
-        #
-        # The consequence is honest and worth naming: test mode does not exercise
-        # `create_payout`. That adapter is covered by unit tests and by going
-        # live, the same way the QRIS placeholder is.
         return withdrawal, True
 
     try:
@@ -370,8 +326,6 @@ def request_withdrawal(user: User, data: Mapping[str, Any]) -> tuple[Withdrawal,
         )
     except ServiceError as exc:
         if xendit.outcome_is_unknown(exc):
-            # A payout may exist under this reference. Keep the reserve and the
-            # row in flight; reconciliation replays the request to find out.
             logger.error(
                 "Withdrawal %s has an unknown provider outcome (status=%s code=%s): %s",
                 external_id,
@@ -383,8 +337,6 @@ def request_withdrawal(user: User, data: Mapping[str, Any]) -> tuple[Withdrawal,
             withdrawal.save(update_fields=["failure_code", "updated_at"])
             return withdrawal, True
 
-        # The gateway refused it before acting, so no payout exists and the money
-        # must be spendable again.
         with db_transaction.atomic():
             _reverse(withdrawal, settled=False)
             withdrawal.status = WithdrawalStatus.FAILED
@@ -475,9 +427,6 @@ def settle(withdrawal_id: uuid.UUID) -> Withdrawal:
             WithdrawalStatus.FAILED,
             WithdrawalStatus.REVERSED,
         ):
-            # A `succeeded` arriving after a failure is a stale retry, not a
-            # second payment. Honouring it would mark money as gone that has
-            # already been given back.
             logger.warning(
                 "Ignoring SUCCEEDED for withdrawal %s in state %s",
                 withdrawal.external_id,
@@ -500,18 +449,11 @@ def settle(withdrawal_id: uuid.UUID) -> Withdrawal:
 
         withdrawal.status = WithdrawalStatus.SUCCEEDED
         withdrawal.settled_at = timezone.now()
-        # A row that was in flight with an unknown provider outcome carries
-        # `GATEWAY_UNCONFIRMED`, and a failed-then-settled row carries whatever
-        # the refusal was. Once the money has left, neither describes the row any
-        # more, and the serializer would report it on a succeeded withdrawal.
         withdrawal.failure_code = ""
         withdrawal.save(
             update_fields=["status", "settled_at", "failure_code", "updated_at"]
         )
 
-        # FR-011: an asynchronous payout has no other way to reach its owner.
-        # `unknown` sends nothing (§7.5), which is why this sits on the terminal
-        # branch only.
         notify(
             recipient=withdrawal.user,
             type=NotificationType.WITHDRAWAL_SETTLED,
@@ -547,8 +489,6 @@ def fail(
             withdrawal.status == WithdrawalStatus.SUCCEEDED
             and not reversed_after_settlement
         ):
-            # A plain failure arriving after success is a stale retry. Reversing
-            # it would credit money that already reached the bank.
             logger.warning(
                 "Ignoring FAILED for withdrawal %s after it succeeded",
                 withdrawal.external_id,
@@ -634,24 +574,11 @@ def apply_callback(payload: Mapping[str, Any]) -> Withdrawal:
             reversed_after_settlement=True,
         )
     if status in xendit.PAYOUT_TERMINAL_FAILURES:
-        # FAILED, REJECTED, CANCELLED and EXPIRED all mean the same thing to us:
-        # no money will ever leave, so the reserve goes back. `CANCELLED` and
-        # `EXPIRED` used to fall through to "still moving", which left the funds
-        # in clearing forever — the sweep only re-reads PROCESSING rows, so it
-        # kept asking and kept being told the same terminal answer.
         return fail(withdrawal.id, code=str(data.get("failure_code", "")) or status)
 
-    # ACCEPTED, PENDING_COMPLIANCE_ASSESSMENT, ROUTING, REQUESTED, READY and
-    # LOCKED all mean "still moving". None is terminal, so the row stays
-    # `processing` and the sweep catches it if the next callback never arrives.
     return withdrawal
 
 
-# The two outcomes an operator may record. Deliberately not the full
-# `WithdrawalStatus` set: `processing` is what a reconciliation resolves, and a
-# `reversed` is a `failed` that the bank had already credited — an accounting
-# distinction the operator does not choose, because the callback that reports it
-# does.
 RECONCILE_SUCCEEDED = WithdrawalStatus.SUCCEEDED
 RECONCILE_FAILED = WithdrawalStatus.FAILED
 
@@ -744,16 +671,11 @@ def reconcile_withdrawal(
         now = timezone.now()
 
         if outcome == RECONCILE_SUCCEEDED:
-            # The money left the system: clearing -> external. No balance change
-            # for the user, because the reserve already debited them.
             _post_settle(withdrawal)
             withdrawal.status = WithdrawalStatus.SUCCEEDED
             withdrawal.settled_at = now
             withdrawal.failure_code = ""
         else:
-            # Serialize the refund on the owner's available account, so a
-            # concurrent withdrawal request sees the restored balance rather than
-            # the one from before this credit.
             LedgerAccount.objects.select_for_update().filter(
                 pk=account_for(withdrawal.user).pk
             ).first()
@@ -787,15 +709,11 @@ def reconcile_withdrawal(
                 "previous_status": previous,
                 "new_status": withdrawal.status,
                 "amount": str(withdrawal.amount),
-                # The operator's evidence, and never the destination: the account
-                # number is a bank detail, and a log line is a copy of it.
                 "provider_reference": withdrawal.reconciliation_reference,
                 "reason": withdrawal.reconciliation_note,
             },
         )
 
-        # E-66 is the second emitter of the terminal pair (§16.2): a decision
-        # made by hand reaches the owner the same way a callback's does.
         if withdrawal.status == WithdrawalStatus.SUCCEEDED:
             notify(
                 recipient=withdrawal.user,

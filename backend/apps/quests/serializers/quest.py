@@ -151,8 +151,6 @@ def quest_payload(
     Built in one place on purpose: a second builder is how a list endpoint
     leaks the precise point that the detail endpoint carefully hides.
     """
-    # Compared through the related object: django-stubs does not expose the
-    # `<fk>_id` attribute to pyright, and every caller select_relateds it.
     is_giver = quest.quest_giver.id == viewer_id
 
     is_accepted_adventurer = (
@@ -161,9 +159,6 @@ def quest_payload(
         and quest.status in {QuestStatus.ACCEPTED, QuestStatus.IN_PROGRESS}
     )
 
-    # The precise point goes to the owner always, and to the accepted Adventurer
-    # only while the work is live. After that it is history, and the owner is the
-    # only one who keeps it.
     if is_giver or is_accepted_adventurer:
         location = {
             "precision": "precise",
@@ -214,7 +209,6 @@ def quest_payload(
         if accepted_app is not None:
             adv = accepted_app.adventurer
             is_participant_suspended = adv.account_status == AccountStatus.SUSPENDED
-            # Hide suspended executor details from non-owners.
             if is_giver or not is_participant_suspended:
                 assigned_applicant = {
                     "application_id": str(accepted_app.id),
@@ -234,9 +228,6 @@ def quest_payload(
                     ),
                 }
 
-    # Role-based applicant visibility: Quest Giver sees live applicants (active
-    # first, then suspended with `is_suspended=True`; banned excluded). Public /
-    # other Adventurers never receive suspended or banned applicants.
     visible_applicants: list[dict] = []
     if is_giver:
         owner_apps = list(
@@ -277,7 +268,6 @@ def quest_payload(
             "trust_score": str(quest.quest_giver.trust_score),
             "photo_url": photo_url(quest.quest_giver.avatar_key),
         },
-        # Only the owner learns how many people are competing for the quest.
         "application_count": (application_count or 0) if is_giver else None,
         "start_by": quest.start_by.isoformat(),
         "expires_at": quest.expires_at.isoformat(),
@@ -318,8 +308,6 @@ def quest_payload(
         tip = getattr(quest, "tip", None)
         payload["tip_amount"] = tip.amount if tip else None
 
-    # Present only when the request supplied a position, so a caller can tell
-    # "0 km away" from "distance unknown".
     if distance_km is not None:
         payload["distance_km"] = round(distance_km, 2)
 

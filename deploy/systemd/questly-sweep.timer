@@ -2,9 +2,6 @@
 Description=Run the Questly sweeps every 5 minutes
 
 [Timer]
-# The value mirrors SWEEP_INTERVAL_MINUTES in backend/config/settings.py. A test
-# asserts the two agree, because a schedule that silently drifts from the
-# documented cadence is the failure this file exists to prevent.
 OnBootSec=1min
 OnUnitActiveSec=5min
 AccuracySec=15s

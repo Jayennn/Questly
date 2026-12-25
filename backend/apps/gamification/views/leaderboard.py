@@ -30,9 +30,6 @@ def leaderboard(request: Request) -> Response:
             details={"period": [f"must be one of {list(PERIODS)}"]},
         )
 
-    # `metric` exists so a future metric does not change the shape. Only `xp` is
-    # implemented, and an unimplemented one is refused rather than silently
-    # answered with XP numbers under a different name.
     metric = str(params.get("metric") or "xp")
     if metric != "xp":
         return errorResponse(

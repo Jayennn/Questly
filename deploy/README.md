@@ -48,9 +48,9 @@ ships in it):
 
 ```bash
 railway login
-railway init                 # a new project, or `railway link` for an existing one
-bun install                  # the `railway` package: the authoring file imports it
-railway config plan          # what would be added, changed or removed
+railway init
+bun install
+railway config plan
 railway config apply
 ```
 
@@ -169,8 +169,6 @@ uv sync --frozen
 uv run python manage.py migrate
 uv run python manage.py collectstatic --noinput
 
-# 4 workers is `2 x cores + 1` for a 2-vCPU host; the request work here is
-# database-bound, so more workers than that mostly adds connection pressure.
 uv run gunicorn config.wsgi:application \
   --bind 127.0.0.1:8000 \
   --workers 4 \
@@ -201,7 +199,7 @@ as the API, or from a separate static host such as Vercel:
 ```bash
 cd /srv/questly/admin
 bun install --frozen-lockfile
-bun run build          # tsc -b && vite build -> dist/
+bun run build
 ```
 
 Serve `dist/` as static files from the reverse proxy, with a fallback to
@@ -265,7 +263,7 @@ manage.py expire_quests --dry-run
 manage.py expire_assignments --dry-run
 manage.py auto_release --dry-run
 manage.py expire_sanctions --dry-run
-manage.py sweep --dry-run          # all four, counts only
+manage.py sweep --dry-run
 ```
 
 ## Not scheduled here
