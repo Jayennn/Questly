@@ -22,12 +22,14 @@ erDiagram
     USER ||--o{ QUEST_APPLICATION : submits
     QUEST ||--o{ QUEST_APPLICATION : receives
     QUEST ||--o{ QUEST_EVIDENCE : has
+    QUEST ||--o| TIP : receives
+    USER ||--o{ TIP : sends
+    USER ||--o{ TIP : earns
     USER ||--o{ QUEST_EVIDENCE : uploads
     QUEST ||--|| QUEST_LOCATION : uses
     QUEST ||--o{ LOCATION_UPDATE : records
     USER ||--o{ LOCATION_UPDATE : sends
-    QUEST ||--o{ CONVERSATION : enables
-    QUEST_APPLICATION ||--|| CONVERSATION : opens
+    QUEST_APPLICATION ||--o| CONVERSATION : opens
     CONVERSATION ||--o{ MESSAGE : contains
     USER ||--o{ MESSAGE : sends
 
@@ -85,6 +87,16 @@ erDiagram
         datetime decided_at
     }
 
+    TIP {
+        uuid quest_id PK, FK
+        uuid giver_id FK
+        uuid runner_id FK
+        string idempotency_key
+        bigint amount
+        string note
+        datetime created_at
+    }
+
     QUEST_EVIDENCE {
         uuid id PK
         uuid quest_id FK
@@ -112,8 +124,8 @@ erDiagram
 
     CONVERSATION {
         uuid id PK
-        uuid quest_id FK
-        uuid assignment_id FK "one conversation per assignment"
+        uuid assignment_id FK "unique, quest via application"
+        bigint latest_seq
         string assignment_outcome
         datetime closed_at
         datetime created_at
@@ -123,14 +135,17 @@ erDiagram
         uuid id PK
         uuid conversation_id FK
         uuid sender_id FK
-        int seq "monotonic per conversation"
-        int updated_seq
-        text body
+        uuid client_id "optional retry ID per sender and conversation"
+        bigint seq "immutable per conversation"
+        bigint updated_seq
+        string body "up to 1000 characters"
+        string object_key "private image"
         string moderation_status
+        string moderation_engine
         datetime read_at
         datetime deleted_at
-        uuid deleted_by FK
-        datetime sent_at
+        uuid deleted_by_id FK
+        datetime created_at "sent_at on the wire"
     }
 ```
 
@@ -141,7 +156,7 @@ erDiagram
 - One quest has one logical location record, which contains both precise and fuzzy representations.
 - Location updates are historical records and are used only during `In Progress`.
 - A quest owns zero or many conversations, one per assignment. `CONVERSATION.assignment_id` is unique, so a quest that returns to `open` and is accepted again opens a second conversation and never reopens the first, which would expose the previous Adventurer's messages.
-- `MESSAGE.seq` is monotonic per conversation and is the polling watermark; `updated_seq` changes when a message is edited or soft-deleted, so a poller can detect a tombstone without losing the timeline.
+- `CONVERSATION.latest_seq` advances under a row lock. `MESSAGE.seq` fixes the original position and `updated_seq` advances on a read receipt, review or deletion. Each is unique within the conversation. A tombstone retains its position.
 - Quest lifecycle timestamps (`accepted_at`, `started_at`, `completed_at`, `paid_at`, `cancelled_at`, `deleted_at`, `deleted_by`, `deletion_reason`) exist so that the API can report them and the audit trail can reconstruct the transition history.
 
 ## View 2 — Wallet and Escrow
@@ -493,8 +508,11 @@ the real Django table names.
 | `QUEST` | `quests_quest` | Plus `completed_at`, `paid_at`, `confirmation_deadline_at`, soft-delete columns |
 | `QUEST_APPLICATION` | `quests_quest_application` | Partial unique index on `(quest, status='accepted')` — invariant 11 holds in the database |
 | — | `quests_quest_evidence` | **Added by the implementation**: completion photos (E-34/E-35) |
+| `CONVERSATION` | `chat_conversation` | One per accepted assignment, including closed archives. Invariant 13 is enforced. |
+| `MESSAGE` | `chat_message` | Unique sequence and update positions, optional retry UUID, receipts and deletion tombstones |
 | `LEDGER_ACCOUNT` | `wallet_ledger_account` | |
-| `LEDGER_TRANSACTION` | `wallet_ledger_transaction` | Unique idempotency key |
+| `TIP` | `quests_tip` | One per quest, unique (giver, idempotency_key), distinct users, positive IDR, optional 200-character note |
+| `LEDGER_TRANSACTION` | `wallet_ledger_transaction` | Unique idempotency key. A `tip` references the quest and has two available-account entries. |
 | `LEDGER_ENTRY` | `wallet_ledger_entry` | |
 | `ESCROW_HOLD` | `wallet_escrow_hold` | One per quest |
 | `TOP_UP` | `wallet_top_up` | |
@@ -504,8 +522,8 @@ the real Django table names.
 | `XP_TRANSACTION` | `gamification_xp_transaction` | |
 | `REPORT` | `moderation_report` | |
 | — | `moderation_action` | **Added**: the recorded moderation decision |
-| `AUDIT_LOG` | `audit_audit_log` | Append-only |
-| `NOTIFICATION` | `notifications_notification` | Plus `seq`, a `bigint` drawn from `notifications_notification_seq` — the polling watermark and cursor key |
+| `AUDIT_LOG` | `audit_audit_log` | Includes `tip_sent` and `message_deleted`. Append-only |
+| `NOTIFICATION` | `notifications_notification` | Includes `tip_received`, `new_message` and `message_removed`. Plus `seq`, a `bigint` drawn from `notifications_notification_seq` — the polling watermark and cursor key |
 | `PUSH_DEVICE` | `notifications_push_device` | `expo_push_token` unique across the platform, not per user: a device that changes hands is one row reassigned |
 | — | `questly_cache` | The database cache backend; created by `migrate`, not by a model |
 
@@ -513,8 +531,6 @@ the real Django table names.
 
 | Entity | Status |
 |---|---|
-| `CONVERSATION` | `[Post-MVP / Not Yet Implemented]` — chat is not built; invariant 13 is untestable |
-| `MESSAGE` | `[Post-MVP / Not Yet Implemented]` |
 | `LOCATION_UPDATE` | `[Post-MVP / Not Yet Implemented]` — location is a static per-quest point |
 | `BADGE` | `[Post-MVP / Not Yet Implemented]` — no catalogue exists; `badges: []` |
 | `USER_BADGE` | `[Post-MVP / Not Yet Implemented]` |

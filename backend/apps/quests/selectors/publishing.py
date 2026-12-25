@@ -45,7 +45,7 @@ class QuestPage:
 def browse_quests(user: User, params: Mapping[str, Any]) -> QuestPage:
     """List quests for the Guild, the caller's own, or those assigned to them."""
     filters = parse_quest_filters(params)
-    queryset: QuerySet[Quest] = Quest.objects.select_related("quest_giver")
+    queryset: QuerySet[Quest] = Quest.objects.select_related("quest_giver", "tip")
 
     if filters.scope == "mine":
         queryset = queryset.filter(quest_giver=user)
@@ -128,7 +128,9 @@ def read_quest(
     after the first application moved it out of the Guild. Everyone else gets a
     refusal rather than a hint that a private quest exists.
     """
-    quest = Quest.objects.select_related("quest_giver").filter(id=quest_id).first()
+    quest = (
+        Quest.objects.select_related("quest_giver", "tip").filter(id=quest_id).first()
+    )
     if quest is None:
         raise ServiceError("Quest not found", 404, code=ErrorCode.QUEST_NOT_FOUND)
 

@@ -6,14 +6,7 @@ from django.db import models
 
 
 class ReportTargetType(models.TextChoices):
-    """What a report is about.
-
-    `message` is declared but not reachable: chat does not exist in this build, so
-    a report naming a message answers `404` rather than being stored against an
-    object nothing can display. The value is kept because a client written to the
-    contract sends it, and rejecting it with a sentence is better than a 400 that
-    says the enum is wrong.
-    """
+    """Polymorphic target checked against the reporter's access."""
 
     QUEST = "quest"
     USER = "user"

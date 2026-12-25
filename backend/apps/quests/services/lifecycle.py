@@ -22,6 +22,7 @@ from django.utils import timezone
 
 from apps.audit import services as audit
 from apps.audit.models import AuditAction
+from apps.chat.assignments import close_chat
 from apps.notifications.enums import NotificationType
 from apps.notifications.services import notify, notify_many
 from apps.quests.enums import ApplicationStatus, QuestStatus
@@ -161,17 +162,7 @@ def complete_work(adventurer: User, quest_id: uuid.UUID) -> LifecycleResult:
         return LifecycleResult(quest=quest)
 
 
-def _release_and_pay(quest: Quest) -> LifecycleResult:
-    """Pay out a completed quest: escrow to the Adventurer, then mark it paid.
-
-    Shared by the Quest Giver's confirmation and the auto-release sweep, because
-    the two are one operation with two triggers. A separate implementation for
-    the sweep is how the automatic path would come to pay out differently from
-    the manual one.
-
-    Release first: if it fails, the quest stays `completed` and the caller can
-    try again, rather than being marked paid with money stuck.
-    """
+def accepted_assignment(quest: Quest) -> QuestApplication:
     # The Adventurer is whoever holds the accepted application. A quest can only
     # be confirmed from `completed`, which is only reachable after an
     # acceptance, so this cannot be missing.
@@ -187,6 +178,21 @@ def _release_and_pay(quest: Quest) -> LifecycleResult:
             code=ErrorCode.QUEST_NO_ASSIGNED_ADVENTURER,
         )
 
+    return application
+
+
+def _release_and_pay(quest: Quest) -> LifecycleResult:
+    """Pay out a completed quest: escrow to the Adventurer, then mark it paid.
+
+    Shared by the Quest Giver's confirmation and the auto-release sweep, because
+    the two are one operation with two triggers. A separate implementation for
+    the sweep is how the automatic path would come to pay out differently from
+    the manual one.
+
+    Release first: if it fails, the quest stays `completed` and the caller can
+    try again, rather than being marked paid with money stuck.
+    """
+    application = accepted_assignment(quest)
     release = escrow.release_escrow(quest, application.adventurer)
 
     quest.status = QuestStatus.PAID
@@ -226,7 +232,7 @@ def confirm_completion(giver: User, quest_id: uuid.UUID) -> LifecycleResult:
     This is where escrow releases the funds and takes the commission.
     """
     with transaction.atomic():
-        quest = _owned_locked(giver, quest_id)
+        quest = owned_locked(giver, quest_id)
 
         if quest.status != QuestStatus.COMPLETED:
             raise ServiceError(
@@ -266,7 +272,7 @@ def cancel_quest(
         )
 
     with transaction.atomic():
-        quest = _owned_locked(giver, quest_id)
+        quest = owned_locked(giver, quest_id)
 
         if quest.status not in {QuestStatus.OPEN, QuestStatus.APPLIED}:
             # Reached with no adventurer too: the expiry sweep sets EXPIRED, and
@@ -352,7 +358,7 @@ def request_revision(
         )
 
     with transaction.atomic():
-        quest = _owned_locked(giver, quest_id)
+        quest = owned_locked(giver, quest_id)
 
         if quest.status != QuestStatus.COMPLETED:
             raise ServiceError(
@@ -411,7 +417,7 @@ def _locked(quest_id: uuid.UUID) -> Quest:
     return quest
 
 
-def _owned_locked(giver: User, quest_id: uuid.UUID) -> Quest:
+def owned_locked(giver: User, quest_id: uuid.UUID) -> Quest:
     quest = Quest.objects.select_for_update().filter(id=quest_id).first()
     if quest is None or quest.quest_giver.id != giver.id:
         raise ServiceError("Quest not found", 404, code=ErrorCode.QUEST_NOT_FOUND)
@@ -451,6 +457,7 @@ def close_assignment(
     not to the assignment, so the next Adventurer inherits it and the Quest Giver
     is never asked to fund the same quest twice.
     """
+    close_chat(application, now, status)
     application.status = status
     application.decided_at = now
     if reason:
@@ -787,6 +794,10 @@ def expire_quests(now: datetime | None = None) -> list[Quest]:
             QuestApplication.objects.filter(
                 quest=quest, status=ApplicationStatus.APPLIED
             ).update(status=ApplicationStatus.EXPIRED, decided_at=moment)
+
+            for row in closed_rows:
+                if row.status == ApplicationStatus.ACCEPTED:
+                    close_chat(row, moment, ApplicationStatus.EXPIRED)
 
             # An accepted assignment is closed the same way: the Adventurer did
             # not deliver, and the application records that outcome.

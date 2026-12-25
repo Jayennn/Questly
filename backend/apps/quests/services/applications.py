@@ -19,6 +19,7 @@ from typing import Any
 from django.db import transaction
 from django.utils import timezone
 
+from apps.chat.assignments import close_chat, open_chat
 from apps.notifications.enums import NotificationType
 from apps.notifications.services import notify, notify_many
 from apps.quests.enums import ApplicationStatus, QuestStatus
@@ -261,6 +262,7 @@ def approve_application(
         application.status = ApplicationStatus.ACCEPTED
         application.decided_at = now
         application.save(update_fields=["status", "decided_at"])
+        open_chat(application)
 
         # Read before the bulk update: `.update()` returns a count, and a
         # notification needs the applicant it belongs to.
@@ -436,6 +438,7 @@ def reassign_applicant(
         accepted.status = ApplicationStatus.WITHDRAWN_BY_GIVER
         accepted.decided_at = now
         accepted.save(update_fields=["status", "decided_at"])
+        close_chat(accepted, now, accepted.status)
 
         # Restore applicants auto-rejected at the same acceptance timestamp.
         restored = QuestApplication.objects.filter(
@@ -534,6 +537,7 @@ def release_suspended_assignee(
         accepted.status = ApplicationStatus.CANCELLED_BY_ADMIN
         accepted.decided_at = now
         accepted.save(update_fields=["status", "decided_at"])
+        close_chat(accepted, now, accepted.status)
 
         quest.status = QuestStatus.OPEN
         quest.accepted_at = None

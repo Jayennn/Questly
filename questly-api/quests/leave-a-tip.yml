@@ -1,0 +1,38 @@
+info:
+  name: Leave a Tip
+  type: http
+  seq: 35
+
+http:
+  method: POST
+  url: "{{baseUrl}}/api/v1/quests/{{questId}}/tip/"
+  headers:
+    - name: Idempotency-Key
+      value: "tip:{{questId}}"
+  auth:
+    type: bearer
+    token: "{{verifiedAccessToken}}"
+  body:
+    type: json
+    data: |-
+      {
+        "amount": 5000,
+        "note": "Terima kasih!"
+      }
+
+runtime:
+  scripts:
+    - type: tests
+      code: |-
+        test("the original or replayed tip receipt matches the quest", function () {
+          expect(res.getStatus()).to.equal(200);
+          const receipt = res.getBody().data;
+          expect(receipt.quest_id).to.equal(bru.getVar("questId"));
+          expect(receipt.amount).to.equal(5000);
+          expect(receipt.note).to.equal("Terima kasih!");
+          expect(receipt.created_at).to.be.a("string");
+        });
+
+docs: |-
+  E-72 transfers Rp5.000 to the accepted Adventurer. Run after confirmation.
+  Repeat with the same quest to retrieve the original timestamp without another debit.

@@ -170,7 +170,7 @@ can find the code.
 | `wallet` | **`apps.wallet`** | balances, double-entry ledger, top-ups, gateway webhooks, withdrawals, **saved bank accounts** |
 | `escrow` | **inside `apps.wallet`** | `services/escrow.py`: holds, releases, refunds, commission split. Not a separate app — a hold is a ledger posting, and splitting it from the ledger would let the two disagree. |
 | `quests` | **`apps.quests`** | quest lifecycle, applications, radius filtering and filters, **completion evidence** |
-| `chat` | — | `[Deferred to Post-MVP]` — no app, no models, no routes |
+| `chat` | `apps/chat/` | Assignment conversations, messages, receipts, review and moderator removal |
 | `gamification` | **`apps.gamification`** | XP, level, Trust Score, leaderboard (weekly and monthly). No badges. |
 | `ratings` | **`apps.ratings`** | two-way ratings and the closing window |
 | `reports` | **`apps.moderation`** | reports **and** the moderation flow: quest deletion, user sanctions, reported-quest and reported-user queues |
@@ -215,7 +215,7 @@ Open       -> Cancelled   quest giver cancels, escrow returned
 
 **Content moderation.** Checks are performed before content is stored, not afterward. If the moderation service cannot be reached, the system uses a keyword filter as a fallback so that the flow does not stop.
 
-**Polling, not WebSocket.** Chat and location updates use periodic polling at an interval of 3 to 5 seconds. There is no real-time infrastructure in the MVP.
+**Polling.** Mobile chat polls every four seconds while focused. E-39 exposes an assignment-scoped `latest_seq` and signed continuation cursors. Periodic location updates remain deferred.
 
 **Trust Score.** It is calculated from the average rating and completion rate with weights of 0.6 and 0.4, with the rating normalised to a percentage. Recalculation is triggered by four events: a quest reaching `paid`, a new rating, a cancellation or assignment timeout after acceptance, and a nightly reconciliation pass over stored events.
 
@@ -263,7 +263,8 @@ In addition to the entities already implied by the DFD (users, quests, wallet, c
 | KTP retention in private storage | ✅ Retained, but **with a 5-year deadline** rather than forever — `KTP_RETENTION_YEARS`, `retention_until`, `manage.py purge_expired_documents` (see SPEC §5.7) |
 | — | **Added:** `wallet_bank_account` (saved payout destinations), `quests_quest_evidence` (completion photos), `wallet_withdrawal` reconciliation columns |
 | `notifications_notification`, `notifications_push_device` | **Added:** the inbox and the delivery addresses. `seq` comes from a PostgreSQL sequence (`notifications_notification_seq`) via `db_default` |
-| — | **Not built:** `CONVERSATION`, `MESSAGE`, `LOCATION_UPDATE`, `BADGE`, `USER_BADGE` |
+| `chat` | `CONVERSATION`, `MESSAGE` |
+| — | **Not built:** `LOCATION_UPDATE`, `BADGE`, `USER_BADGE` |
 
 ## Testing Decisions
 
@@ -325,13 +326,10 @@ The suite is also where the *documents* are checked: `apps/audit/tests/test_api_
 
 **Genuinely out of scope:**
 
-- **WebSocket and real-time communication.** Polling was the MVP decision; in
-  practice neither chat nor location updates is built at all, so nothing polls.
+- **WebSockets.** E-39 polling supplies chat messages, receipts and moderation updates.
 - **High-frequency real-time GPS tracking.** Periodic updates were planned; they
   are not built. Location is a static per-quest point.
 - **Banned-account resolution.** Balances remain in the ledger and withdrawals are blocked; active quests are resolved by current state and open/applied QG quests are cancelled and refunded.
-- **WebSocket and real-time communication.** Uses polling in the MVP.
-- **High-frequency real-time GPS tracking.** Uses periodic location updates.
 - **Dispute UI and force-release by Admin.** Removed from scope.
 - **Voice and video calls.**
 - **Bidding or price negotiation system.**

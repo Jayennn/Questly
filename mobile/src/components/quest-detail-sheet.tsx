@@ -7,6 +7,7 @@ import { QuestEvidenceSection } from "@/components/quest-evidence";
 import { QuestExecutorCard } from "@/components/quest-executor-card";
 import { QuestRatingSection } from "@/components/quest-rating";
 import { QuestReportSection } from "@/components/quest-report";
+import { QuestTip } from "@/components/quest-tip";
 import { AppBottomSheet } from "@/components/ui/app-bottom-sheet";
 import { Box } from "@/components/ui/box";
 import { Button } from "@/components/ui/button";
@@ -16,6 +17,7 @@ import { Text } from "@/components/ui/text";
 import { VStack } from "@/components/ui/vstack";
 import { colors } from "@/constants/theme";
 import { describeError } from "@/lib/api";
+import { chatAssignment } from "@/lib/chat";
 import { canStartWork, footerAction } from "@/lib/completion";
 import {
   payoutFooterLabel,
@@ -60,6 +62,7 @@ export function QuestDetailSheet({ questId, onClose }: QuestDetailSheetProps) {
   const start = useStartWork(questId);
   const releaseSuspended = useReleaseSuspendedAssignee(questId);
   const [confirmingRelease, setConfirmingRelease] = useState(false);
+  const assignment = quest && chatAssignment(quest);
   const action = quest ? footerAction(quest) : null;
   const isSuspendedGiverView =
     quest?.my_role === "quest_giver" && Boolean(quest.is_participant_suspended);
@@ -99,6 +102,20 @@ export function QuestDetailSheet({ questId, onClose }: QuestDetailSheetProps) {
             {formatRupiah(quest.payment_amount)}
           </Text>
         </VStack>
+        {assignment ? (
+          <Pressable
+            accessibilityRole="button"
+            accessibilityLabel="Chat"
+            onPress={() => router.replace({
+              pathname: "/quest/[id]/chat",
+              params: { id: quest.id, assignment },
+            })}
+            className="flex-row items-center gap-2 rounded-full bg-accent px-5 py-3 active:opacity-75"
+          >
+            <Ionicons name="chatbubble-ellipses-outline" color={colors.primary} size={19} />
+            <Text bold className="text-primary">Chat</Text>
+          </Pressable>
+        ) : null}
       </HStack>
 
       {isSuspendedGiverView ? (
@@ -399,6 +416,8 @@ export function QuestDetailSheet({ questId, onClose }: QuestDetailSheetProps) {
               quest.status === "paid" ? (
                 <QuestEvidenceSection quest={quest} />
               ) : null}
+
+              <QuestTip key={quest.id} quest={quest} />
 
               {/*
                 One-way performance rating (E-37/E-38): Quest Giver rates the

@@ -14,6 +14,7 @@
  */
 
 export { queryKeys } from "./keys";
+export { useChat, useSendMessage } from "./chat";
 
 export {
   useDeactivateAccount,
@@ -41,6 +42,7 @@ export {
   useReleaseSuspendedAssignee,
   useRequestRevision,
   useReportQuest,
+  useSendTip,
   useSubmitRating,
   useWithdrawAssignment,
   useGuild,

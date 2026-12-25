@@ -314,6 +314,10 @@ def quest_payload(
         "my_role": my_role,
     }
 
+    if is_giver:
+        tip = getattr(quest, "tip", None)
+        payload["tip_amount"] = tip.amount if tip else None
+
     # Present only when the request supplied a position, so a caller can tell
     # "0 km away" from "distance unknown".
     if distance_km is not None:

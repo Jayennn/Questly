@@ -1,16 +1,16 @@
 # Questly — Implementation Status
 
 **File:** `docs/IMPLEMENTATION-STATUS.md`
-**Version:** 1.14
-**Date:** 15 December 2026
+**Version:** 1.21
+**Date:** 25 December 2026
 **Status:** Authoritative. The codebase is the source of truth; this document is its map.
 
 ---
 
 ## 0. What this document is
 
-The design documents ([`SPECIFICATION.md`](SPECIFICATION.md) v2.12,
-[`API-CONTRACT.md`](API-CONTRACT.md) v1.12, [`IMPLEMENTATION.md`](IMPLEMENTATION.md),
+The design documents ([`SPECIFICATION.md`](SPECIFICATION.md) v2.15,
+[`API-CONTRACT.md`](API-CONTRACT.md) v1.22, [`IMPLEMENTATION.md`](IMPLEMENTATION.md),
 [`ERD.md`](ERD.md)) describe the **intended** system. This document describes the
 **built** one, endpoint by endpoint and feature by feature, and records every
 place the two differ on purpose.
@@ -21,11 +21,10 @@ still wins — and this document is a bug to be fixed.
 
 **Verification basis.** Every route below was read from
 `backend/apps/*/urls.py` and confirmed by walking Django's URL resolver
-(`django.urls.get_resolver()`), which reports **60 API routes** under
+(`django.urls.get_resolver()`), which reports **79 API routes** under
 `api/v1/`. Every limit, status code and field name was read from
 `backend/config/settings.py`, the service layer, and the serializers. Test counts
-come from `manage.py test apps` (1060 tests, 0 failures). Bruno counts come from a
-full headless run of `questly-api/` (95 requests, 320 tests).
+come from `manage.py test apps` (1278 tests, 0 failures).
 
 **Maintenance rule.** Any change to an endpoint, model, status transition or
 retention rule must update this file in the same task — see `AGENTS.md`
@@ -40,7 +39,7 @@ Base path: **`/api/v1/`**. Every route ends with a trailing slash.
 The contract's §2.3 said no version prefix would be introduced; the build uses
 one. See §1.3 for that decision.
 
-### 1.1 Contract endpoints E-01 … E-67
+### 1.1 Contract endpoints E-01 … E-72
 
 | ID | Contract title | Implemented route | Methods | Status |
 |---|---|---|---|---|
@@ -83,14 +82,14 @@ one. See §1.3 for that decision.
 | E-36 | Confirm completion | `/api/v1/quests/{id}/confirm/` | `POST` | ✅ Implemented |
 | E-37 | Submit a rating | `/api/v1/quests/{id}/rating/` | `POST` | ✅ Implemented |
 | E-38 | Read the ratings of a quest | `/api/v1/quests/{id}/ratings/` | `GET` | ✅ Implemented |
-| **E-39** | **Read the chat history** | — | — | ⛔ **Post-MVP / Not Implemented** |
-| **E-40** | **Send a message** | — | — | ⛔ **Post-MVP / Not Implemented** |
+| E-39 | Read and mark messages | `/api/v1/quests/{id}/chat/` | `GET` | ✅ Implemented with signed cursors and `after_seq` |
+| E-40 | Send text or an image | `/api/v1/quests/{id}/chat/` | `POST` | ✅ Implemented for current participants |
 | E-41 | Create a report | `/api/v1/reports/` | `POST` | ✅ Implemented |
 | E-42 | Admin: list reports | `/api/v1/admin/reports/` | `GET` | ✅ Implemented |
 | E-43 | Admin: read one report | `/api/v1/admin/reports/{id}/` | `GET` | ✅ Implemented |
 | E-44 | Admin: forward a report | `/api/v1/admin/reports/{id}/forward/` | `POST` | ✅ Implemented |
 | E-45 | Admin: reject a report | `/api/v1/admin/reports/{id}/reject/` | `POST` | ✅ Implemented |
-| **E-46** | **Admin: delete a violating chat message** | — | — | ⛔ **Post-MVP / Not Implemented** |
+| E-46 | Admin message removal | `/api/v1/admin/chat/{messageId}/` | `DELETE` | ✅ Implemented with an optional report |
 | E-47 | List my notifications | `/api/v1/notifications/` | `GET` | ✅ Implemented (cursor listing + `after_seq`) |
 | E-48 | Mark one notification as read | `/api/v1/notifications/{id}/read/` | `POST` | ✅ Implemented (idempotent) |
 | E-49 | Mark all notifications as read | `/api/v1/notifications/read-all/` | `POST` | ✅ Implemented |
@@ -110,23 +109,17 @@ one. See §1.3 for that decision.
 | E-64 | Admin: lift a suspension or a ban | `/api/v1/admin/users/{id}/sanction/lift/` | `POST` | ✅ Implemented |
 | E-65 | Admin: list withdrawals awaiting reconciliation | `/api/v1/admin/withdrawals/` | `GET` | ✅ Implemented |
 | E-66 | Admin: reconcile one withdrawal | `/api/v1/admin/withdrawals/{id}/reconcile/` | `POST` | ✅ Implemented |
-| **E-67** | **Read closed conversations of a quest** | — | — | ⛔ **Post-MVP / Not Implemented** |
+| E-67 | List closed conversations | `/api/v1/quests/{id}/chat/history/` | `GET` | ✅ Implemented for the giver |
 | E-68 | Upload or remove my avatar | `/api/v1/users/me/avatar/` | `POST`, `DELETE` | ✅ Implemented (own private bucket, EXIF stripped) |
 | E-69 | Deactivate my account | `/api/v1/users/me/` | `DELETE` | ✅ Implemented (soft; guarded by running quests and in-flight payouts) |
 | E-70 | Verify email OTP | `/api/v1/auth/verify-otp/` | `POST` | ✅ Implemented (6-digit hashed code, 10-minute TTL, 5 attempts, issues JWT pair on success) |
 | E-71 | Resend email OTP | `/api/v1/auth/resend-otp/` | `POST` | ✅ Implemented (60-second per-email cooldown, generic 200 for unknown/verified addresses) |
+| E-72 | Tip the accepted Adventurer | `/api/v1/quests/{id}/tip/` | `POST` | ✅ Implemented with required `Idempotency-Key` |
 
-**Totals: 64 implemented, 7 not implemented.**
-
-Deferred set, stated explicitly: `E-21`, `E-32`, `E-33`, `E-39`, `E-40`, `E-46`,
-`E-67`.
-
-The deferred seven fall into three groups and are blocked on the same three
-absent subsystems:
+**69 of 72 endpoints are implemented.** Three endpoints remain deferred.
 
 | Group | Endpoints | Blocked on |
 |---|---|---|
-| Chat | `E-39`, `E-40`, `E-46`, `E-67` | No `CONVERSATION` / `MESSAGE` tables, no chat service, no moderation of messages |
 | Location tracking | `E-32`, `E-33` | No `LOCATION_UPDATE` table; location is static per quest |
 | Escrow read | `E-21` | No escrow read endpoint; escrow state is reachable only through the quest and the admin queue |
 
@@ -251,12 +244,11 @@ trailing slash.
 | Device registration | token unique across the platform, reassigned when the device changes hands | Implemented; one row per token, `last_seen_at` refreshed |
 | Device removal | `204` | Implemented; another account's token is `404` |
 
-**Emitted types (15 of 17).** `new_application`, `application_approved`,
+**Emitted types (18).** `new_application`, `application_approved`,
 `application_rejected`, `quest_cancelled`, `quest_reopened`, `quest_expired`,
 `assignment_timed_out`, `evidence_uploaded`, `funds_released`, `new_rating`,
 `verification_approved`, `verification_rejected`, `withdrawal_settled`,
-`withdrawal_failed`, `sanction_lifted`. `new_message` and `message_removed` are
-declared and never produced: chat is not built.
+`withdrawal_failed`, `sanction_lifted`, `tip_received`, `new_message` and `message_removed`.
 
 **Transaction safety.** A row is written in the caller's transaction, so a
 rollback takes it with the transition that produced it. Push dispatch is
@@ -278,6 +270,32 @@ type for "your assignment ended because the other party was banned", and
 emitter is omitted: the Quest Giver sees the reopened quest on the board, and the
 notification gap is recorded here instead of papered over.
 
+### 1.7 Assignment chat (E-39, E-40, E-46, E-67)
+
+Chat was deferred until each assignment could have an isolated history, a reliable
+polling cursor and moderation. `apps/chat/` now creates a conversation on approval
+and backfills existing accepted applications. Withdrawal, replacement, release or
+expiry closes the assignment's conversation. Only the giver can list and read those
+archives. A new Adventurer starts with an empty thread.
+
+The current participants can send while `accepted` or `in_progress` and read through
+`completed` and `paid`. An optional `assignment_id` pins the recipient. A `client_id`
+UUID deduplicates retries by sender and conversation. E-40 accepts up to 1,000
+characters and/or a 5 MiB JPEG, PNG or WebP. `DJANGO_THROTTLE_CHAT` defaults to
+`30/min` on sends. Approved messages emit `new_message` to the other participant.
+E-46 clears the content, records the decision and emits `message_removed` to both.
+
+E-39 returns the newest page in send order. `mark_read=true` acknowledges only
+approved peer messages on that page. Poll with `after_seq` for new rows, receipts,
+moderation decisions and tombstones. Drain all change pages before advancing to
+`latest_seq`. Above `POLL_BACKFILL_MAX_ROWS` (500), reload the newest page.
+
+Setting `CHAT_MODERATION_API_KEY` enables external moderation of chat text and
+images. Without a decision, text uses a local keyword check and images remain
+private to the sender pending review. `IMAGE_MODERATION_SIMULATION=false` instead
+refuses unreviewed images with 503. `manage.py sweep` retries pending images when
+a key is configured. `purge_orphan_objects` covers the private `chat/` prefix.
+
 ---
 
 ## 2. Functional & NFR Delta
@@ -286,7 +304,6 @@ notification gap is recorded here instead of papered over.
 
 | Feature | Contract reference | State | Why deferred |
 |---|---|---|---|
-| **Chat** | E-39, E-40, E-46, E-67; FR-024–026; US 43–46 | Not built | Needs `CONVERSATION`/`MESSAGE`, a polling watermark, and message moderation. The largest remaining product gap. |
 | **Push transport** | FR-036–038 (the delivery half) | Built as a seam, not a provider | `E-47`…`E-51` are implemented and every live transition emits a `NOTIFICATION` row, so the in-app inbox is authoritative. Delivery to a phone is a `PushDispatcher` seam whose shipped implementation (`LocalDispatcher`) makes no network call: there is no Expo credential in this build. A deployment sets `PUSH_DISPATCHER` to its own implementation. |
 | **Periodic location updates** | E-32, E-33; FR-022/023; US 26/35 | Not built | Needs `LOCATION_UPDATE`. Location is a static per-quest point; fuzzy before acceptance, precise after. |
 | **Badges** | FR-033; `BADGE`/`USER_BADGE` | Not built | No catalogue exists. `GET /gamification/me/` returns `badges: []` — the truthful answer rather than a placeholder award. |
@@ -303,11 +320,13 @@ notification gap is recorded here instead of papered over.
 | **Password hashing** | bcrypt, 12 rounds (NFR) | Django's default PBKDF2-SHA256 | One fewer dependency; PBKDF2 is an accepted password KDF with a tunable work factor. The NFR's *intent* (a slow, salted KDF) is met; the named algorithm is not. |
 | **Distance filtering** | "database spatial capabilities" / PostGIS | Latitude/longitude columns with a computed distance filter | The radius is fixed at 2 km and the dataset is a campus. A spatial index is the right answer at a different scale; `pyproject.toml` carries no GIS dependency and the schema has no geometry column. |
 | **Payment gateway** | Midtrans sandbox (plan) | **Xendit** — QRIS in, Payouts out | Both sides of the money move through one provider with one credential pair. `XENDIT_MODE` refuses to start when the key and the mode disagree. |
-| **Test runner** | pytest / pytest-django (plan) | Django's `TestCase` via `manage.py test` | No second test framework to configure; the suite is 1060 tests over two seams (HTTP API, escrow service). |
+| **Test runner** | pytest / pytest-django (plan) | Django's `TestCase` via `manage.py test` | No second test framework to configure; the suite is 1278 tests over two seams (HTTP API, escrow service). |
 | **Auto-release** | `AUTO_RELEASE_HOURS = 24` | Implemented: 24 h default, `AUTO_RELEASE_ENABLED` default **true**, `confirmation_deadline_at` written at completion | The deadline is stored on the quest, not recomputed at sweep time, so changing the setting cannot move a promise already made. |
 | **Assignment grace** | `ASSIGNMENT_START_GRACE_HOURS = 2` | Implemented, 2 h default | Read by both the start endpoint and the timeout sweep, so the two cannot disagree. |
 | **Commission** | 10 %, a parameter | `COMMISSION_RATE = 0.10`, `split_commission` rounds half-up and gives the net the remainder | The two parts always add back to the payment. |
+| **Tips** | E-72 | One optional transfer on `completed` or `paid`, 0% fee, `tip_sent` audit and `tip_received` inbox event | A giver can thank the runner independently of escrow and ratings |
 | **Rating window** | 3 days | `RATING_WINDOW_DAYS = 3`; closed window answers `410`, not a delete | "This participant never rated" is worth keeping. |
+| **Chat** | FR-024–026 and FR-038 | Assignment isolation, four-second mobile polling, page receipts and moderation are live | There is no presence signal. Every approved message produces an inbox event even when the recipient has chat open. |
 | **Moderation of quest text** | FR-026 (AI moderation for descriptions) | Not built | Quest descriptions are validated for shape, not content. Reports and Admin deletion are the moderation path. |
 
 ### 2.3 Non-functional requirements — status
@@ -373,6 +392,7 @@ identity documents, completion evidence and profile photos.
 | Profile | `/(tabs)/profile` | ✅ Built — trust score, rating average, verification state, navigation, the **My Profile** row, and the uploaded photo when there is one |
 | **My Profile** | `/my-profile` | ✅ Built — avatar upload/remove (`expo-image-picker`, camera on native only), editable Username/Bio/Social Media with per-field validation and a saved banner, masked private rows (legal name from the approved identity, phone, email) behind an eye toggle, identity section from `users/me/verification/`, and **Delete Account** as a warning → password → `DELETE /users/me/` flow |
 | Quest detail sheet | `/quest/[id]` | ✅ Built — apply, **applicant list with approve / reject (E-27/E-28/E-29)** for the Quest Giver while the quest is `open`/`applied`, **start work (E-31)**, evidence, complete, confirm payout, two-way rating, **Location mini-map**. The footer offers Start work on an `accepted` quest to its assigned Adventurer; before that the only way to reach `in_progress` was the API |
+| **Chat** | `/quest/[id]/chat` | ✅ Quest Detail Sheet and inbox links, participant and quest header, text and photos, receipts, older pages, retry and read-only states |
 | **Quest map & route** | `/quest/[id]/route` | ✅ Built — full-screen in-app map, exact pin vs fuzzy ring, OSRM route polyline + distance/ETA, external-maps link as a secondary action |
 | Top-up | `/top-up` | ✅ Built — QRIS |
 | Withdraw | `/withdraw` | ✅ Built — destination account number shown with a `Kelola rekening` button (no bank picker), payout status; creating and deleting destinations live under `/bank-accounts` |
@@ -380,6 +400,7 @@ identity documents, completion evidence and profile photos.
 | **Add Bank Account (intro)** | `/bank-accounts/intro` | ✅ Built — the holder-name-must-match notice, Continue / Maybe later |
 | **Add Bank Account (form)** | `/bank-accounts/new` | ✅ Built — read-only legal name from the approved identity, searchable bank picker from `GET /wallet/banks/`, numeric account number with the server's 6–20-digit rule, CTA gated until both are valid; unverified callers are routed to verification |
 | **Bank Account Detail** | `/bank-accounts/[id]` | ✅ Built — full bank name, masked number, holder, Verified status, default switch with an info dialog |
+| Leave a Tip | Quest Detail Sheet and History | ✅ Giver-only presets, custom amount, optional note, available balance and persistent `tip_amount` badge |
 | Statement | `/statement` | ✅ Built — paginated ledger |
 | Verification | `/verification` | ✅ Built — KTP wizard |
 
@@ -388,7 +409,6 @@ working features):
 
 | Element | Where | What is missing |
 |---|---|---|
-| **"Chat" affordance** | Removed from `components/running-mission-card.tsx` | There is no chat route, chat hook or chat API, so the card draws no Chat button. It offers **View details** only; a disabled control would still be a promise the app cannot keep. |
 | **Quest photo on the sheet** | Removed from `components/quest-detail-sheet.tsx` | Quests carry no media field, so the sheet no longer reserves a photo frame. The old `image-outline` placeholder read as a broken image. |
 | **Periodic live location** | — | `E-32`/`E-33` live location tracking stays deferred (no `LOCATION_UPDATE` table, no endpoint). The map reads a single foreground fix per attempt (`useCurrentLocation`); it does not stream positions. A failed fix is a visible state — `denied`, `unavailable`, `insecure_context`, `timeout` — with a Retry, never a silent fallback. |
 | **Guild search** | `app/(tabs)/explore.tsx` | The listing has no free-text parameter, so the search box filters the page already fetched. It says "Search on this page" rather than implying a server-side search. |
@@ -418,14 +438,13 @@ See [`ERD.md`](ERD.md) §"Implementation alignment" for the table-level markers.
 
 **Live (Django tables exist):** `users_user`, `users_verification_submission`,
 `users_revoked_token`, `quests_quest`, `quests_quest_application`,
-`quests_quest_evidence`, `wallet_ledger_account`, `wallet_ledger_transaction`,
+`quests_quest_evidence`, `quests_tip`, `wallet_ledger_account`, `wallet_ledger_transaction`,
 `wallet_ledger_entry`, `wallet_escrow_hold`, `wallet_top_up`, `wallet_withdrawal`,
 `wallet_bank_account`, `ratings_rating`, `gamification_xp_transaction`,
 `moderation_report`, `moderation_action`, `audit_audit_log`, `questly_cache`,
-`notifications_notification`, `notifications_push_device`.
+`notifications_notification`, `notifications_push_device`, `chat_conversation`, `chat_message`.
 
-**Declared in the ERD but not built:** `CONVERSATION`, `MESSAGE`,
-`LOCATION_UPDATE`, `BADGE`, `USER_BADGE`, `USER_GAMIFICATION`.
+**Declared in the ERD but not built:** `LOCATION_UPDATE`, `BADGE`, `USER_BADGE`, `USER_GAMIFICATION`.
 
 **Schema deviations from the ERD:**
 
@@ -444,16 +463,16 @@ See [`ERD.md`](ERD.md) §"Implementation alignment" for the table-level markers.
 
 | Gate | Command | Result |
 |---|---|---|
-| Backend tests | `uv run python manage.py test apps` | 1189 tests, 0 failures, 0 errors |
+| Backend tests | `uv run python manage.py test apps` | 1278 tests, 0 failures, 0 errors |
 | Backend lint | `uv run ruff check apps config` | clean |
-| Backend format | `uv run ruff format --check apps config` | clean, 270 files |
+| Backend format | `uv run ruff format --check apps config` | clean, 300 files |
 | Type check | `uvx pyright apps config` | 0 errors |
 | Django checks | `uv run python manage.py check` | no issues |
 | Deploy checks | `uv run python manage.py check --deploy` (production env) | 0 warnings, 0 errors |
 | Migrations | `uv run python manage.py makemigrations --check --dry-run` | no changes |
-| Bruno collection | `bunx @usebruno/cli run -r --env questly` | 95 requests, 320 tests, all pass |
-| Mobile | `bun run test` / `bunx tsc --noEmit` / `bunx expo lint` | 201 tests pass, clean, clean |
-| Admin | `bun run lint` / `bun run build` | clean, builds |
+| Bruno chat and withdrawal flow | Bruno CLI against the local Django server, `quests/` sequences 23–32 | 10 requests passed, 17 tests passed |
+| Mobile | `bun run test` / `bunx tsc --noEmit` / `bunx expo lint` | 276 tests pass, clean, clean |
+| Admin | `bun run lint` / `bun run build` | Builds with an existing lint warning in `use-mobile.ts` |
 
 ---
 
@@ -461,6 +480,8 @@ See [`ERD.md`](ERD.md) §"Implementation alignment" for the table-level markers.
 
 | Version | Date | Change |
 |---|---|---|
+| 1.21 | 25 Dec 2026 | E-39, E-40, E-46 and E-67 are live. Assignment chat adds read receipts, moderation, two inbox events and a mobile screen. |
+| 1.20 | 24 Dec 2026 | E-72 adds one fee-free tip per quest, the runner inbox event and giver receipts on E-23/E-24. |
 | 1.19 | 15 Dec 2026 | **One-way performance ratings (Quest Giver → Adventurer) & mobile quest reporting.** E-37 (`POST /api/v1/quests/{id}/rating/`) now accepts submissions only from the Quest Giver to rate the accepted Adventurer's work (refusing the Adventurer with `403 QUEST_NOT_RATEABLE`); both participants still read the rating via E-38 (`max_items: 1`). Mobile: `QuestRatingSection` shows the form only to the Quest Giver and read-only received rating to the Adventurer; added `QuestReportSection` (`E-41: POST /api/v1/reports/`) on `QuestDetailSheet` for non-owners; added full-screen proof-of-work image viewer route (`/quest/[id]/evidence`) and profile photo preview modal on `/my-profile`. |
 | 1.18 | 15 Dec 2026 | **Quest description is optional; mobile Android OSM map + full-screen location picker.** E-23 (`POST /api/v1/quests/`) now accepts blank or omitted `description` (optional, max 2000 characters, defaults to `""`). Mobile: added `quest-map.android.tsx` (Leaflet + OpenStreetMap via `react-native-webview` so Android needs no Google Maps API key), full-screen location picker modal with Nominatim address autocomplete (`src/lib/geocoding.ts`), optional description field on `/publish`, and hides empty descriptions on the quest detail sheet. |
 | 1.17 | 15 Dec 2026 | **Transactional email switched to Resend HTTPS API.** Added `config.mail.ResendEmailBackend` posting JSON to `https://api.resend.com/emails` so OTP delivery works on Railway tiers that block outbound SMTP ports (`25`/`465`/`587`). `MAILERS["default"]` now reads `RESEND_API_KEY`, `RESEND_API_URL` (default `https://api.resend.com/emails`) and `EMAIL_TIMEOUT` (default `10`), with `DEFAULT_FROM_EMAIL` defaulting to `Questly <onboarding@resend.dev>` when `RESEND_API_KEY` is set and falling back to the console backend when unset. CI, `.railway/railway.ts` and `deploy/README.md` updated to the Resend variables. No endpoint, model or status transition changed. |

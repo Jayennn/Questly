@@ -1,0 +1,41 @@
+info:
+  name: Admin Remove Chat Message
+  type: http
+  seq: 29
+
+http:
+  method: DELETE
+  url: "{{baseUrl}}/api/v1/admin/chat/{{chatMessageId}}/"
+  auth:
+    type: bearer
+    token: "{{adminAccessToken}}"
+  body:
+    type: json
+    data: |-
+      {
+        "reason": "Remove the collection test message."
+      }
+
+runtime:
+  scripts:
+    - type: tests
+      code: |-
+        test("removal keeps the original sequence and omits the optional report", function () {
+          expect(res.getStatus()).to.equal(200);
+          const data = res.getBody().data;
+          expect(data.message.id).to.equal(bru.getVar("chatMessageId"));
+          expect(data.message.deleted).to.equal(true);
+          expect(data.message.seq).to.equal(Number(bru.getVar("chatSeq")));
+          expect(data.message.updated_seq).to.be.greaterThan(data.message.seq);
+          expect(data).not.to.have.property("report");
+        });
+
+docs: |-
+  E-46. A moderator can remove a message by ID without a report.
+
+settings:
+  encodeUrl: true
+  timeout: 0
+  followRedirects: true
+  maxRedirects: 5
+  forwardAuthorizationHeader: false

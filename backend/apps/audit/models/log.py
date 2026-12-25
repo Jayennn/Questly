@@ -9,7 +9,7 @@ class AuditAction(models.TextChoices):
     """Every event written to the audit log.
 
     The catalogue is the contract's `audit_action` (§3.12), minus the values whose
-    writers do not exist in this build: `message_deleted`, `report_resolved`,
+    writers do not exist in this build: `report_resolved`,
     `payment_top_up_applied`, `payment_reconciliation_required`,
     `withdrawal_submitted`, `withdrawal_reconciled` and
     `session.refresh_replay`.
@@ -23,6 +23,7 @@ class AuditAction(models.TextChoices):
     """
 
     # Moderation
+    MESSAGE_DELETED = "message_deleted"
     QUEST_DELETED = "quest_deleted"
     QUEST_DELETE_REFUSED = "quest_delete_refused"
     REPORT_FORWARDED = "report_forwarded"
@@ -45,6 +46,7 @@ class AuditAction(models.TextChoices):
     # Financial
     ESCROW_HELD = "escrow_held"
     ESCROW_RELEASED = "escrow_released"
+    TIP_SENT = "tip_sent"
     ESCROW_REFUNDED = "escrow_refunded"
     WITHDRAWAL_RESERVED = "withdrawal_reserved"
     WITHDRAWAL_SETTLED = "withdrawal_settled"

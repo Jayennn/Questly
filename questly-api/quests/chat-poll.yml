@@ -1,0 +1,36 @@
+info:
+  name: Poll Chat Receipts
+  type: http
+  seq: 28
+
+http:
+  method: GET
+  url: "{{baseUrl}}/api/v1/quests/{{withdrawQuestId}}/chat/?after_seq={{chatSeq}}"
+  auth:
+    type: bearer
+    token: "{{verifiedAccessToken}}"
+
+runtime:
+  scripts:
+    - type: tests
+      code: |-
+        test("the giver receives the receipt after the original sequence", function () {
+          expect(res.getStatus()).to.equal(200);
+          const data = res.getBody().data;
+          const msg = data.results[0];
+          expect(msg.id).to.equal(bru.getVar("chatMessageId"));
+          expect(msg.seq).to.equal(Number(bru.getVar("chatSeq")));
+          expect(msg.updated_seq).to.be.greaterThan(msg.seq);
+          expect(msg.read_at).to.be.a("string");
+          expect(data.latest_seq).to.equal(msg.updated_seq);
+        });
+
+docs: |-
+  E-39. A receipt advances the change sequence and preserves the send position.
+
+settings:
+  encodeUrl: true
+  timeout: 0
+  followRedirects: true
+  maxRedirects: 5
+  forwardAuthorizationHeader: false

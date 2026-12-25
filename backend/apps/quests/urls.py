@@ -5,6 +5,7 @@ from apps.quests import views
 urlpatterns = [
     path("quests/", views.index, name="quest-list"),
     path("quests/<uuid:quest_id>/", views.detail, name="quest-detail"),
+    path("quests/<uuid:quest_id>/tip/", views.tip, name="quest-tip"),
     path(
         "quests/<uuid:quest_id>/apply/",
         views.apply_to_quest,

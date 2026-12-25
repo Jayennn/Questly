@@ -1,0 +1,35 @@
+info:
+  name: List Closed Chats
+  type: http
+  seq: 31
+
+http:
+  method: GET
+  url: "{{baseUrl}}/api/v1/quests/{{withdrawQuestId}}/chat/history/"
+  auth:
+    type: bearer
+    token: "{{verifiedAccessToken}}"
+
+runtime:
+  scripts:
+    - type: tests
+      code: |-
+        test("the giver sees the withdrawn assignment as read-only", function () {
+          expect(res.getStatus()).to.equal(200);
+          const row = res.getBody().data.results[0];
+          expect(row.conversation_id).to.equal(bru.getVar("chatConversationId"));
+          expect(row.assignment_id).to.equal(bru.getVar("withdrawApplicationId"));
+          expect(row.assignment_outcome).to.equal("adventurer_cancelled");
+          expect(row.message_count).to.equal(1);
+          expect(row.read_only).to.equal(true);
+        });
+
+docs: |-
+  E-67. After withdrawal the giver sees the closed conversation and the tombstone still counts.
+
+settings:
+  encodeUrl: true
+  timeout: 0
+  followRedirects: true
+  maxRedirects: 5
+  forwardAuthorizationHeader: false

@@ -1,4 +1,5 @@
 import {
+  type InfiniteData,
   useInfiniteQuery,
   useMutation,
   useQuery,
@@ -758,6 +759,34 @@ export function useReleaseSuspendedAssignee(questId: string | undefined) {
         refetchType: "all",
       });
       void queryClient.invalidateQueries({ queryKey: ["notifications"] });
+    },
+  });
+}
+
+export function useSendTip(id: string) {
+  const client = useQueryClient();
+  return useMutation({
+    mutationFn: (body: { amount: number; note: string }) =>
+      request<{ amount: number; quest_id: string; created_at: string; note: string }>(
+        `/quests/${id}/tip/`,
+        // One tip per quest, including retries after a lost response or app restart.
+        { method: "POST", body, idempotencyKey: `tip:${id}` },
+      ),
+    onSuccess: ({ amount }) => {
+      const update = (quest: Quest) =>
+        quest.id === id ? { ...quest, tip_amount: amount } : quest;
+      client.setQueryData<Quest>(queryKeys.quest(id), (old) => old && update(old));
+      client.setQueryData<InfiniteData<QuestPage>>(queryKeys.questHistory("mine"), (old) =>
+        old && {
+          ...old,
+          pages: old.pages.map((page) => ({ ...page, results: page.results.map(update) })),
+        },
+      );
+    },
+    onSettled: () => {
+      invalidateLedger(client);
+      void client.invalidateQueries({ queryKey: queryKeys.quest(id) });
+      void client.invalidateQueries({ queryKey: queryKeys.questHistory("mine") });
     },
   });
 }

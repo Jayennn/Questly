@@ -27,6 +27,7 @@ from .application import (
 )
 from .evidence import evidence, remove
 from .quest import cancel, complete, confirm, detail, index, revision, start
+from .tip import tip
 
 __all__ = [
     "admin_release_suspended_assignee",
@@ -45,5 +46,6 @@ __all__ = [
     "remove",
     "revision",
     "start",
+    "tip",
     "withdraw",
 ]

@@ -61,6 +61,9 @@ MAILERS = {
 }
 
 # The product values, copied from `config.settings` and never read from `.env`.
+CHAT_MODERATION_API_KEY = ""
+IMAGE_MODERATION_SIMULATION = True
+
 TEST_THROTTLE_RATES: dict[str, str] = {
     "top-up": "30/hour",
     "webhook": "240/min",
@@ -73,6 +76,7 @@ TEST_THROTTLE_RATES: dict[str, str] = {
     "withdrawal-reconcile": "60/hour",
     "report": "10/day",
     "evidence": "60/hour",
+    "chat": "30/min",
     "device": "60/hour",
 }
 

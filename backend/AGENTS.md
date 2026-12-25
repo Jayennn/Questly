@@ -36,10 +36,10 @@ The apps in this repository:
 - `ratings` — reviews after a quest is paid
 - `moderation` — reports and their handling
 - `audit` — the audit catalogue and its writers
+- `notifications` — inbox, device registration and push dispatch
+- `chat` — conversations per assignment, messages, read receipts and moderation
 
-Each app owns a clearly defined business domain. There is no `notifications` app
-despite it appearing in some plans; do not create one speculatively, and do not
-add an app for a domain that is already covered above.
+Keep changes in the app that owns the domain.
 
 ### Recommended App Structure
 
@@ -293,8 +293,9 @@ A `BankAccount` foreign key may be retained for provenance, but deleting or edit
 
 Payloads carry identifiers and display strings only — never a KTP reference, a
 precise coordinate, a bank account number, or a chat body. The type vocabulary is
-fixed by `docs/API-CONTRACT.md` §3.12; `new_message` and `message_removed` are
-declared and unproduced because chat is not built.
+fixed by `docs/API-CONTRACT.md` §3.12. Chat emits `new_message` to the other
+participant once a message is approved. E-46 sends `message_removed` to both
+participants after writing the tombstone and audit action.
 
 Push delivery is a seam, not a provider: `PUSH_DISPATCHER` resolves a
 `PushDispatcher`, and the shipped `LocalDispatcher` makes no network call. A test

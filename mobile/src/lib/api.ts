@@ -320,6 +320,7 @@ http.interceptors.response.use(
 );
 
 export interface RequestOptions {
+  idempotencyKey?: string;
   method?: "GET" | "POST" | "PUT" | "PATCH" | "DELETE";
   body?: unknown;
   /** Query values, encoded by axios rather than pasted into the path. */
@@ -348,6 +349,9 @@ export async function request<T>(
     url: withTrailingSlash(path),
     method: options.method ?? "GET",
     data: options.body,
+    headers: options.idempotencyKey
+      ? { "Idempotency-Key": options.idempotencyKey }
+      : undefined,
     params: options.params,
     signal: options.signal,
     authenticated: options.authenticated ?? true,

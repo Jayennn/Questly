@@ -108,6 +108,7 @@ INSTALLED_APPS = [
     "apps.audit",
     "apps.moderation",
     "apps.notifications",
+    "apps.chat",
     # The project's own settings package is an app for one reason: it holds the
     # cache table's model, and a table created by a migration is a table every
     # environment gets. It has no views, no urls and no admin registrations.
@@ -566,6 +567,7 @@ REST_FRAMEWORK = {
         # the decode of an image. Generous per quest — `EVIDENCE_MAX_ITEMS` bounds
         # the useful count anyway — and the scope exists so a loop cannot fill the
         # bucket.
+        "chat": _throttle_rate("CHAT", "30/min"),
         "evidence": _throttle_rate("EVIDENCE", "60/hour"),
         # E-50/E-51: device registration writes a row and is reachable by any
         # signed-in account. A real client registers once per launch, so a
@@ -626,7 +628,12 @@ CORS_ALLOW_CREDENTIALS = False
 #   Both clients carry the id on the error they build (`ApiError.requestId`);
 #   the error body carries the same value, so a client that never reads headers
 #   still has it.
-CORS_ALLOW_HEADERS = [*default_headers, "x-request-id", "cache-control"]
+CORS_ALLOW_HEADERS = [
+    *default_headers,
+    "x-request-id",
+    "cache-control",
+    "idempotency-key",
+]
 CORS_EXPOSE_HEADERS = ["X-Request-ID"]
 
 # Quest timing
@@ -854,6 +861,12 @@ EVIDENCE_MAX_ITEMS = _positive_int("EVIDENCE_MAX_ITEMS", 5)
 EVIDENCE_MODERATOR = os.environ.get(
     "EVIDENCE_MODERATOR", "apps.quests.services.moderation.LocalModerator"
 )
+
+CHAT_MODERATION_API_KEY = os.environ.get("CHAT_MODERATION_API_KEY", "").strip()
+IMAGE_MODERATION_SIMULATION = os.environ.get(
+    "IMAGE_MODERATION_SIMULATION", "true"
+).lower() in ("true", "yes", "1", "on")
+POLL_BACKFILL_MAX_ROWS = _positive_int("POLL_BACKFILL_MAX_ROWS", 500)
 
 # Push delivery (E-47 to E-51).
 #

@@ -117,9 +117,7 @@ class CreateReportTests(TestCase):
         self.assertEqual(caught.exception.status_code, 404)
         self.assertEqual(caught.exception.code, ErrorCode.REPORT_TARGET_NOT_FOUND)
 
-    def test_a_message_target_is_not_found_because_chat_does_not_exist(self) -> None:
-        # The enum value is accepted; there is nothing behind it. The answer is
-        # the same 404 as a missing target, which is honest: there is no message.
+    def test_a_missing_message_is_not_reportable(self) -> None:
         with self.assertRaises(ServiceError) as caught:
             create_report(
                 self.reporter,

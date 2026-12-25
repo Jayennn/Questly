@@ -147,6 +147,7 @@ export default function RootLayout() {
             */}
             <Stack.Screen name="publish" />
             <Stack.Screen name="quest/[id]/route" />
+            <Stack.Screen name="quest/[id]/chat" />
             <Stack.Screen
               name="quest/[id]/evidence"
               options={{ animation: "fade" }}

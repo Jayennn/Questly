@@ -12,9 +12,9 @@ in `docs/`, and they are the contract this codebase is held to:
 
 | Order | Document | What it settles |
 |---|---|---|
-| 1 | [`docs/IMPLEMENTATION-STATUS.md`](docs/IMPLEMENTATION-STATUS.md) | **What exists.** Every endpoint `E-01`…`E-67` mapped to its real route, status, and intentional evolution; deferred features; client surface gaps. |
-| 2 | [`docs/API-CONTRACT.md`](docs/API-CONTRACT.md) **v1.14** | The HTTP surface: paths, payloads, status codes, error codes, state transitions. |
-| 3 | [`docs/SPECIFICATION.md`](docs/SPECIFICATION.md) **v2.12** | Product decisions: lifecycle, escrow, retention, gamification, NFRs. |
+| 1 | [`docs/IMPLEMENTATION-STATUS.md`](docs/IMPLEMENTATION-STATUS.md) | **What exists.** Every endpoint `E-01`…`E-72` mapped to its real route, status, and intentional evolution; deferred features; client surface gaps. |
+| 2 | [`docs/API-CONTRACT.md`](docs/API-CONTRACT.md) **v1.22** | The HTTP surface: paths, payloads, status codes, error codes, state transitions. |
+| 3 | [`docs/SPECIFICATION.md`](docs/SPECIFICATION.md) **v2.15** | Product decisions: lifecycle, escrow, retention, gamification, NFRs. |
 | 4 | [`docs/IMPLEMENTATION.md`](docs/IMPLEMENTATION.md) | Testing seams, module layout, and the deltas between plan and build. |
 | 5 | [`docs/ERD.md`](docs/ERD.md) | The logical entity model, with live and unbuilt tables marked. |
 
@@ -35,7 +35,7 @@ When documents disagree with each other or with the code, resolve in this order:
    code does another, the code is right and the document is a bug.
 2. **`docs/IMPLEMENTATION-STATUS.md`.** It is maintained as the accurate map of
    that code, so it outranks the older design documents.
-3. **`docs/API-CONTRACT.md` v1.14** and **`docs/SPECIFICATION.md` v2.12**, then
+3. **`docs/API-CONTRACT.md` v1.22** and **`docs/SPECIFICATION.md` v2.15**, then
    **`docs/IMPLEMENTATION.md`** and **`docs/ERD.md`.**
 4. **Everything else.** `docs/plans/`, `docs/reviews/`, and `docs/archive/` are
    **historical**. They record what was believed at the time, including things
@@ -67,6 +67,32 @@ A code change that leaves these stale is **incomplete**, not "documented later".
 The documents drifting from the code is the exact failure this file exists to
 prevent — it has happened once already, and `v1.12`/`v2.12` are the reconciliation.
 
+### Post-completion tips
+
+E-72 (`POST /api/v1/quests/{id}/tip/`) requires the giver's `Idempotency-Key`.
+Allow one tip across `completed` and `paid`. Use the accepted Adventurer and
+the available accounts in `ledger.post`. Keep the full transfer, `Tip` receipt,
+`tip_sent` audit event and `tip_received` inbox event in one transaction.
+A replay must never pay or notify twice. Escrow and XP stay unchanged.
+
+### Assignment chat
+
+| Live endpoint | Method and path | Access |
+|---|---|---|
+| E-39 | `GET /api/v1/quests/{id}/chat/` | Current participants. Only the giver may select a closed `conversation_id`. |
+| E-40 | `POST /api/v1/quests/{id}/chat/` | Giver and assigned Adventurer while `accepted` or `in_progress` |
+| E-46 | `DELETE /api/v1/admin/chat/{messageId}/` | Admin moderation with a reason and optional matching report |
+| E-67 | `GET /api/v1/quests/{id}/chat/history/` | Giver only, closed assignments |
+
+Open a fresh conversation for each accepted application. Close it in the same
+transaction as release or reassignment. Keep `completed` and `paid` read-only.
+Lock the quest before the conversation when both are needed. Preserve `seq` and
+advance `updated_seq` for receipts, review decisions and deletion. Poll with
+`after_seq` and consume all change pages before advancing to `latest_seq`.
+Send `new_message` only to the other participant on approval. E-46 sends
+`message_removed` to both. Pin notification links to `assignment_id`. Keep
+message content and signed URLs out of events.
+
 ### Marking deferred work
 
 Anything in the design documents that is not built is tagged
@@ -78,7 +104,6 @@ Current deferred set — **do not assume any of these exist**:
 
 | Area | Endpoints | What is missing |
 |---|---|---|
-| Chat | `E-39`, `E-40`, `E-46`, `E-67` | No `CONVERSATION`/`MESSAGE` tables, no chat service |
 | Push delivery | `E-47`…`E-51` (delivery half) | Inbox and device registration are built; `PUSH_DISPATCHER` ships as a local no-op, so no push reaches a phone |
 | Location updates | `E-32`, `E-33` | No `LOCATION_UPDATE` table |
 | Escrow read | `E-21` | No endpoint |

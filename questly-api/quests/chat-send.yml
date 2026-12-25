@@ -1,0 +1,44 @@
+info:
+  name: Send Chat Message
+  type: http
+  seq: 26
+
+http:
+  method: POST
+  url: "{{baseUrl}}/api/v1/quests/{{withdrawQuestId}}/chat/"
+  auth:
+    type: bearer
+    token: "{{verifiedAccessToken}}"
+  body:
+    type: json
+    data: |-
+      {
+        "body": "Meet me at the main entrance.",
+        "assignment_id": "{{withdrawApplicationId}}"
+      }
+
+runtime:
+  scripts:
+    - type: tests
+      code: |-
+        test("sends to this assignment and records the initial sequence", function () {
+          expect(res.getStatus()).to.equal(201);
+          const msg = res.getBody().data;
+          expect(msg.assignment_id).to.equal(bru.getVar("withdrawApplicationId"));
+          expect(msg.updated_seq).to.equal(msg.seq);
+          expect(msg.read_at).to.equal(null);
+          expect(msg.body).to.equal("Meet me at the main entrance.");
+          bru.setVar("chatMessageId", msg.id);
+          bru.setVar("chatConversationId", msg.conversation_id);
+          bru.setVar("chatSeq", String(msg.seq));
+        });
+
+docs: |-
+  E-40. The giver sends to the accepted Adventurer before withdrawal.
+
+settings:
+  encodeUrl: true
+  timeout: 0
+  followRedirects: true
+  maxRedirects: 5
+  forwardAuthorizationHeader: false

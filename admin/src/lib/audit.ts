@@ -20,6 +20,7 @@ export interface CatalogueEntry {
 }
 
 export const AUDIT_ACTIONS: CatalogueEntry[] = [
+  { value: "message_deleted", label: "Chat message removed" },
   { value: "quest_deleted", label: "Quest deleted" },
   { value: "quest_delete_refused", label: "Quest delete refused" },
   { value: "quest_evidence_added", label: "Quest evidence added" },
@@ -37,6 +38,7 @@ export const AUDIT_ACTIONS: CatalogueEntry[] = [
   { value: "ktp_document_purged", label: "KTP document purged" },
   { value: "escrow_held", label: "Escrow held" },
   { value: "escrow_released", label: "Escrow released" },
+  { value: "tip_sent", label: "Tip sent" },
   { value: "escrow_refunded", label: "Escrow refunded" },
   { value: "withdrawal_reserved", label: "Withdrawal reserved" },
   { value: "withdrawal_settled", label: "Withdrawal settled" },

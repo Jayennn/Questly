@@ -1,8 +1,8 @@
 # Questly — Specification
 
 **File:** `docs/SPECIFICATION.md`
-**Version:** 2.12
-**Date:** 5 October 2026 (revised 20 October 2026; **aligned with the built system 2 December 2026**)
+**Version:** 2.15
+**Date:** 25 December 2026 (originally 5 October 2026)
 **Status:** Single project document, approved by the project owner
 **Document Owner:** Gian Alharitz Ueldy Secondri (NIM 11241033)
 **Document Nature:** Single source of truth for all Questly product decisions
@@ -95,9 +95,9 @@ rather than the difference being silently rewritten.
 | Cloud storage | S3-compatible, two **private** buckets (`KTP_BUCKET_NAME`, `EVIDENCE_BUCKET_NAME`); MinIO locally, any S3 in a deployment. Presigned URLs only. |
 | Location API | **Not used** — coordinates are supplied by the client; there is no geocoding call |
 | Push notification | `[Deferred to Post-MVP]` — no notifications subsystem is built |
-| Real-time communication | `[Deferred to Post-MVP]` — chat itself is not built, so there is nothing to poll |
+| Real-time communication | Assignment chat polls every four seconds while the mobile screen is focused |
 | Payment gateway | **Xendit** — QRIS for money in, Payouts for money out, one credential pair for both; `XENDIT_MODE` refuses to start when the key and the mode disagree |
-| AI moderation | `[Deferred to Post-MVP]` — `EvidenceModerator` is a one-method interface with a deterministic local implementation; quest text is not moderated |
+| AI moderation | Optional chat provider, local text fallback and private pending images. Evidence uses local review. Quest description moderation remains deferred. |
 | Password hashing | Django's default **PBKDF2-SHA256** — one fewer dependency, same intent (a slow, salted KDF). The declared bcrypt-12 is not used. |
 | Test framework | Django `TestCase` via `manage.py test` — 1060 tests over two seams (HTTP API, escrow service). The plan's pytest is not used. |
 | Server operating system | Ubuntu Server 24.04 LTS or Debian 11 |
@@ -118,7 +118,7 @@ rather than the difference being silently rewritten.
 
 As built, there are **two** private buckets rather than one: identity documents and quest completion photos. A prefix is a naming convention; a bucket is a policy, and an IAM principal scoped to one cannot read the other, so a mistake on one path cannot expose both.
 
-**Polling, not WebSocket, in the MVP.** The decision stands and the reasoning is unchanged: for the low conversation volume per quest, polling at 3- to 5-second intervals is sufficient and eliminates the need for Redis infrastructure and ASGI connection management. **`[Deferred to Post-MVP]`** — neither chat nor periodic location updates is built, so nothing polls today. The decision is what a future chat implementation would inherit.
+**Polling.** At the expected message volume, polling every 3 to 5 seconds keeps coordination timely without a persistent connection. Mobile chat polls for changes every four seconds while focused. Live location updates remain deferred.
 
 ### 2.4 User Roles
 
@@ -568,9 +568,9 @@ Location access rules:
 
 | ID | Requirement |
 |---|---|
-| FR-024 | Chat is active only after a quest is Accepted — `[Deferred to Post-MVP]` |
-| FR-025 | Chat supports text and images — `[Deferred to Post-MVP]` |
-| FR-026 | AI moderation for chat text and quest descriptions — `[Deferred to Post-MVP]`; quest descriptions are validated for shape, not content |
+| FR-024 | Each approved assignment opens a separate conversation for the giver and assigned Adventurer. They may send in Accepted and In Progress and read in Completed and Paid. After an assignment ends early, only the giver can read its archive. |
+| FR-025 | Send trimmed text up to 1,000 characters, one JPEG, PNG or WebP up to 5 MiB, or both. Support paged history, read receipts, retry without duplicates and moderator removal. |
+| FR-026 | Chat uses external moderation when configured. Text falls back to keyword checks. Unreviewed images remain private to their sender pending approval, or fail if simulated review is disabled. Quest description moderation is `[Post-MVP / Not Yet Implemented]`. |
 | FR-027 | AI moderation for evidence photos — **partially built**: `EvidenceModerator` is the interface and `LocalModerator` the deterministic implementation; there is no content classifier |
 | FR-028 | Reporting feature for messages, quests, and users |
 
@@ -597,15 +597,14 @@ Location access rules:
 |---|---|
 | FR-036 | Notification when a new application is received — **implemented** (in-app row `new_application`, emitted in the apply transaction) |
 | FR-037 | Notification upon approval, evidence upload, and fund release — **implemented** (in-app rows `application_approved` / `application_rejected`, `evidence_uploaded`, `funds_released`) |
-| FR-038 | Notification when a new message is received — `[Deferred to Post-MVP]`, with chat |
+| FR-038 | Each approved message produces a `new_message` inbox event for the other participant. Admin removal informs both participants via `message_removed`. Events exclude message content. |
 
 **What "implemented" covers, and what it does not.** The in-app half is complete:
 every live transition writes a `NOTIFICATION` row in the caller's transaction, and
 `E-47`…`E-51` read and acknowledge them. Delivery to a phone is a `PUSH_DISPATCHER`
 seam whose shipped implementation makes no network call — this build holds no Expo
 credential — so "push" in the requirement text is satisfied by the inbox being
-authoritative and the transport being wired, not by a configured provider. FR-038
-stays deferred because there is no message to notify about.
+authoritative. Device delivery requires a configured provider.
 
 ### 8.9 Admin Moderation (FR-039 through FR-042)
 
@@ -617,6 +616,16 @@ stays deferred because there is no message to notify about.
 | FR-042 | Audit log for all Admin actions and transactions |
 
 ### 8.10 New Requirements Not Yet Numbered
+
+**Post-completion tip (E-72).** Once work is `completed` or confirmed
+(`paid`), the Quest Giver may send the accepted Adventurer one optional tip
+in whole rupiah with a thank-you note of up to 200 characters. The full
+amount moves immediately between available balances at 0% commission. It
+does not confirm work, release escrow, award XP or depend on the rating window.
+Insufficient funds leave both wallets unchanged. Retries return the existing
+receipt. Record the transfer in the audit log and send the Adventurer a
+`tip_received` inbox notification. Show the giver the amount on History and
+Quest Detail in place of the action.
 
 Identity verification (Chapter 4) is not yet included in the list of 42 FRs above and must receive an official number in the SRS revision. Its scope includes uploading a KTP photo, storing the submission status, manual review by an Admin, transaction restrictions for Unverified accounts, and audit recording of verification decisions.
 
@@ -642,7 +651,7 @@ Identity verification (Chapter 4) is not yet included in the list of 42 FRs abov
 | Reliability | The auto-release worker runs every five minutes and posts the same balanced release as confirmation, guarded by an idempotency key |
 | Availability | 99 percent uptime with redundant servers |
 | Scalability | Horizontal scaling of the Django API tier |
-| Scalability | Periodic polling instead of persistent WebSocket connections — `[Deferred to Post-MVP]`, neither chat nor location updates are built |
+| Scalability | Chat uses focused polling and signed pagination. Clients merge receipts and moderator removals by message ID and version. |
 | Usability | Informative error messages, bottom tab navigation ✅; push notifications `[Deferred to Post-MVP]` |
 | Usability | Rate limiting per scope ✅ (login, register, top-up, withdrawal, evidence, …), overridable through `DJANGO_THROTTLE_*` |
 
@@ -893,5 +902,7 @@ Every product decision is now locked. Nothing in this specification depends on a
 | 2.9 | 21 October 2026 | Sanction policy locked: suspension may carry an automatic expiry while a ban never expires automatically; the Admin who imposed a sanction may not lift it unless they are the only active Admin; lift reasons use a closed enum |
 | 2.10 | 21 October 2026 | Fourth review corrections: retention stated as locked with no purge on decision; the full set of post-acceptance exits enumerated; `timed_out` added as an application outcome and to the state diagram; the gamification gaps closed; duplicate decision numbering disambiguated |
 | 2.11 | 25 October 2026 | Assignment start grace locked at two hours, and the missing deadline transition for `Accepted` and `In Progress` added, so a started quest whose Adventurer disappears cannot hold escrow indefinitely. Section 13.1 now carries every numeric limit the contract enforces, and Section 15 now lists delivery work instead of open decisions |
+| 2.15 | 25 December 2026 | Activated FR-024, FR-025, chat moderation under FR-026 and in-app FR-038. Defined per-assignment archives and read-only completion. |
+| 2.14 | 24 December 2026 | Added optional one-time tips after completion, independent of confirmation and commission. |
 | 2.13 | 2 December 2026 | **FR-036 and FR-037 are implemented.** §8.8 records the in-app notification rows each transition emits and states plainly that the push transport is a configured seam rather than a live provider. FR-038 remains deferred with chat. |
 | 2.12 | 2 December 2026 | **Aligned with the built system.** The tech-stack table now records what is actually used (PostgreSQL without PostGIS, Xendit, Django `TestCase`, PBKDF2) with the reason for each difference stated in §2.2–2.3. KTP retention gains a stated deadline: `KTP_RETENTION_YEARS` (5), `retention_until`, `document_state = purged`, enforced by `manage.py purge_expired_documents`, with the legal reasoning in §5.7. Unbuilt MVP-scope features — chat, notifications, periodic location updates, profile avatar, badges, terminal coordinate purge, gamification nightly reconciliation — are marked `[Deferred to Post-MVP]` in §8 and §9 rather than reading as delivered. `docs/IMPLEMENTATION-STATUS.md` added as the authoritative endpoint map |

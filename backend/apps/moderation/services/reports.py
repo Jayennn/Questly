@@ -21,6 +21,7 @@ from django.utils import timezone
 
 from apps.audit import services as audit
 from apps.audit.models import AuditAction
+from apps.chat.access import can_report
 from apps.moderation.models import (
     ModerationAction,
     ModerationActionType,
@@ -92,10 +93,8 @@ def _target_visible_to(reporter: User, target_type: str, target_id: uuid.UUID) -
             )
         return
 
-    # `message` is a legal enum value with nothing behind it: chat does not exist
-    # in this build. Refusing with the same 404 as a missing target keeps the
-    # answer honest — there is no message to report — and keeps the enum
-    # accepted rather than rejecting a value the contract defines.
+    if target_type == ReportTargetType.MESSAGE and can_report(reporter, target_id):
+        return
     raise ServiceError("Target not found", 404, code=ErrorCode.REPORT_TARGET_NOT_FOUND)
 
 
@@ -263,8 +262,6 @@ def forward(admin: User, report_id: uuid.UUID, data: Mapping[str, Any]) -> Repor
 
         wanted = expected.get(report.target_type)
         if wanted is None or wanted != destination:
-            # A message target cannot be forwarded: it is handled in place, and
-            # this build has no messages at all.
             raise ServiceError(
                 "That destination does not match this report's target",
                 409,

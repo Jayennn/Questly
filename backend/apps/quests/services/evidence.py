@@ -79,6 +79,17 @@ class ValidatedEvidence:
 
 
 def _decode(raw: Any) -> ValidatedEvidence:
+    return decode_photo(
+        raw,
+        max_bytes=settings.EVIDENCE_MAX_BYTES,
+        min_width=settings.EVIDENCE_MIN_WIDTH,
+        min_height=settings.EVIDENCE_MIN_HEIGHT,
+    )
+
+
+def decode_photo(
+    raw: Any, *, max_bytes: int, min_width: int = 1, min_height: int = 1
+) -> ValidatedEvidence:
     """Decode an upload, refusing anything that is not an acceptable image.
 
     The refusals reuse the transport codes the identity path already uses —
@@ -104,9 +115,9 @@ def _decode(raw: Any) -> ValidatedEvidence:
             code=ErrorCode.EVIDENCE_INVALID,
         )
 
-    if len(data) > settings.EVIDENCE_MAX_BYTES:
+    if len(data) > max_bytes:
         raise ServiceError(
-            f"The photo must be at most {settings.EVIDENCE_MAX_BYTES} bytes",
+            f"The photo must be at most {max_bytes} bytes",
             413,
             code=ErrorCode.DOCUMENT_TOO_LARGE,
         )
@@ -145,10 +156,10 @@ def _decode(raw: Any) -> ValidatedEvidence:
             code=ErrorCode.DOCUMENT_UNPROCESSABLE,
         )
 
-    if width < settings.EVIDENCE_MIN_WIDTH or height < settings.EVIDENCE_MIN_HEIGHT:
+    if width < min_width or height < min_height:
         raise ServiceError(
-            f"The photo must be at least {settings.EVIDENCE_MIN_WIDTH}x"
-            f"{settings.EVIDENCE_MIN_HEIGHT} so the work is visible",
+            f"The photo must be at least {min_width}x"
+            f"{min_height} so the work is visible",
             415,
             code=ErrorCode.DOCUMENT_TOO_SMALL,
         )

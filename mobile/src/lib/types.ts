@@ -207,6 +207,7 @@ export interface Quest {
     applied_at: string;
   } | null;
   my_role: QuestRole;
+  tip_amount?: number | null;
   /** Present only when the request supplied a position. */
   distance_km?: number;
 }
@@ -665,6 +666,7 @@ export type LedgerEventType =
   | "top_up"
   | "escrow_hold"
   | "escrow_release"
+  | "tip"
   | "commission"
   | "escrow_refund"
   | "withdrawal_reserve"
@@ -708,6 +710,7 @@ export type NotificationType =
   | "quest_expired"
   | "evidence_uploaded"
   | "funds_released"
+  | "tip_received"
   | "new_rating"
   | "verification_approved"
   | "verification_rejected"
@@ -738,4 +741,45 @@ export interface PushDevice {
   expo_push_token: string;
   platform: "android" | "ios";
   last_seen_at: string;
+}
+
+export interface ChatParticipant {
+  id: string;
+  full_name: string;
+  photo_url: string | null;
+}
+
+export interface ChatConversation {
+  id: string;
+  quest_id: string;
+  assignment_id: string;
+  quest_title: string;
+  my_role: "quest_giver" | "adventurer";
+  other_participant: ChatParticipant;
+  is_read_only: boolean;
+  created_at: string;
+  closed_at: string | null;
+}
+
+export interface ChatMessage {
+  id: string;
+  conversation_id: string;
+  assignment_id: string;
+  sender: ChatParticipant;
+  seq: number;
+  updated_seq: number;
+  body: string;
+  attachment: { url: string; expires_at: string; moderation_status: string } | null;
+  moderation_status: "approved" | "pending" | "rejected";
+  sent_at: string;
+  read_at: string | null;
+  deleted_at: string | null;
+}
+
+export interface ChatPage {
+  conversation: ChatConversation;
+  results: ChatMessage[];
+  latest_seq: number;
+  next_cursor: string | null;
+  has_more: boolean;
 }

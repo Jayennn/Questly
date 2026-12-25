@@ -63,6 +63,13 @@ const MESSAGES: Record<string, string> = {
     "Nama pemilik rekening harus sama dengan identitas yang sudah diverifikasi.",
   BANK_ACCOUNT_ALREADY_SAVED: "Rekening ini sudah tersimpan.",
 
+  CHAT_NOT_AVAILABLE: "Percakapan ini sudah tidak tersedia.",
+  CONTENT_PROHIBITED: "Pesan tidak dapat dikirim. Periksa isi pesan atau foto.",
+  FILE_TOO_LARGE: "Ukuran foto maksimal 5 MB.",
+  UNSUPPORTED_FILE_TYPE: "Pilih foto JPEG, PNG, atau WebP yang bisa dibuka.",
+  DEPENDENCY_UNAVAILABLE: "Pemeriksaan pesan sedang tidak tersedia.",
+  POLL_CURSOR_TOO_OLD: "Muat ulang untuk melihat pesan terbaru.",
+
   // Quests and their evidence. These are the refusals the quest sheet can
   // actually receive: applying, uploading proof, completing, confirming.
   QUEST_NOT_FOUND: "Misi ini tidak ditemukan.",
@@ -103,6 +110,9 @@ const MESSAGES: Record<string, string> = {
 
   // Money
   INSUFFICIENT_BALANCE: "Saldo kamu tidak mencukupi.",
+  TIP_ALREADY_SENT: "Tip untuk quest ini sudah terkirim.",
+  IDEMPOTENCY_KEY_REUSED: "Tip sudah diproses dengan rincian berbeda.",
+  QUEST_NOT_TIPPABLE: "Quest ini belum selesai.",
   AMOUNT_INVALID: "Nominal tidak valid.",
   AMOUNT_NOT_WHOLE: "Nominal harus rupiah bulat.",
   AMOUNT_MUST_BE_POSITIVE: "Nominal harus lebih dari nol.",

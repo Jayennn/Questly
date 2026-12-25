@@ -89,13 +89,19 @@ All 123 requests and 393 tests pass against a clean database.
 | `quests/Read Evidence (forbidden)` | `GET /api/v1/quests/{id}/evidence/` | bearer (applicant, not assigned) | 403 |
 | `quests/Complete Work` | `POST /api/v1/quests/{id}/complete/` | bearer, accepted adventurer | 200 |
 | `quests/Confirm Completion` | `POST /api/v1/quests/{id}/confirm/` | bearer, quest giver | 200 |
+| `quests/Leave a Tip` | `POST /api/v1/quests/{id}/tip/` | bearer, quest giver, `Idempotency-Key` | 200 receipt |
 | `quests/Submit Rating` | `POST /api/v1/quests/{id}/rating/` | bearer, participant | 201 rating |
 | `quests/Read Ratings` | `GET /api/v1/quests/{id}/ratings/` | bearer, participant | 200 bounded array |
 | `quests/Publish Quest to Cancel` | `POST /api/v1/quests/` | bearer, verified | 201 quest |
 | `quests/Publish Quest to Withdraw From` | `POST /api/v1/quests/` | bearer, verified | 201 quest (setup) |
 | `quests/Apply to Withdraw Quest` | `POST /api/v1/quests/{id}/apply/` | bearer, verified | 201 application (setup) |
 | `quests/Approve Applicant to Withdraw` | `POST /api/v1/quests/{id}/approve/` | bearer, quest giver | 200 (setup) |
+| `quests/Send Chat Message` | `POST /api/v1/quests/{id}/chat/` | bearer, giver | 201 message and sequence |
+| `quests/Read Chat Message` | `GET /api/v1/quests/{id}/chat/?mark_read=true` | bearer, assigned Adventurer | 200 page with a receipt |
+| `quests/Poll Chat Receipts` | `GET /api/v1/quests/{id}/chat/?after_seq={seq}` | bearer, giver | 200 receipt update |
+| `quests/Admin Remove Chat Message` | `DELETE /api/v1/admin/chat/{messageId}/` | bearer, admin | 200 tombstone |
 | `quests/Withdraw Application` | `POST /api/v1/quests/{id}/application/cancel/` | bearer, assigned adventurer | 200 quest reopened |
+| `quests/List Closed Chats` | `GET /api/v1/quests/{id}/chat/history/` | bearer, giver | 200 read-only history |
 | `quests/Cancel the Reopened Quest` | `POST /api/v1/quests/{id}/cancel/` | bearer, quest giver | 200 cancelled |
 | `quests/Cancel Quest` | `POST /api/v1/quests/{id}/cancel/` | bearer, quest giver | 200 |
 | `quests/Admin Remove Evidence` | `POST /api/v1/quests/{id}/evidence/{evidence_id}/remove/` | bearer (admin) | 200 removed, object deleted |
@@ -176,7 +182,7 @@ puts a real photo in `EVIDENCE_BUCKET_NAME`, `users/Upload Avatar` puts one in
 `docker compose up -d minio minio-init` creates all three (see `deploy/README.md`).
 
 **Each run spends money.** The confirmed quest's payment goes to the Adventurer
-and the platform, so 50 000 leaves the Quest Giver per run and does not come
+and the platform, and the tip adds 5 000, so 55 000 leaves the Quest Giver per run and does not come
 back. A collection run that answers **402** on `quests/Publish Quest to Cancel`
 is out of funds, not broken — credit more with a fresh `--reference`.
 
@@ -228,12 +234,17 @@ The collection is stateful: tokens and ids are captured as it runs. The folder
 33. `quests/Publish Quest to Withdraw From` — a fresh quest (setup)
 34. `quests/Apply to Withdraw Quest` — applicant one applies (setup)
 35. `quests/Approve Applicant to Withdraw` — creates the live assignment (setup)
+    - `quests/Send Chat Message` captures `chatConversationId`, `chatMessageId` and `chatSeq` on `withdrawQuestId`.
+    - `quests/Read Chat Message` runs as applicant one, then `quests/Poll Chat Receipts` reads the update as the giver.
+    - `quests/Admin Remove Chat Message` uses `adminAccessToken` from `users/Login Admin`.
 36. `quests/Withdraw Application` — `accepted` → `open`, application `withdrawn`
+    - `quests/List Closed Chats` checks that the giver's archive contains the same conversation.
 37. `quests/Cancel the Reopened Quest` — proves the reopen is real, and refunds
 38. `quests/Publish Quest to Cancel` — a fresh quest, since the first is paid
 39. `quests/Cancel Quest` — `open` → `cancelled`
 40. `quests/Read Assigned Quests` — the Adventurer's side of the history, after the payouts
 41. `quests/Admin Remove Evidence` — the moderator path, on the paid quest's photo
+    - `quests/Leave a Tip` — send Rp5.000 on the original paid quest and repeat to verify replay
 42. `wallet/Read My Wallet` — a derived balance
 43. `wallet/Read My Statement` — the entries behind it
 44. `session/Logout` — **last**: it revokes both tokens
@@ -846,6 +857,7 @@ actually does, so the differences are listed rather than hidden:
 | Password policy | 8–72 UTF-8 bytes, letter and digit, bcrypt 12 rounds | Minimum 8 characters, Django's default hasher |
 | Profile photo | `photo` upload to S3, signed `photo_url` | Not implemented |
 | Paths | No trailing slash | Trailing slash required |
+| Tips (E-72) | One tip after completion | Matches E-72. The client key is scoped to the giver and the journal key to the quest. |
 | Rating by a non-participant | `403 FORBIDDEN_RESOURCE` (E-37) | `404`, per the contract's own §3.6.3: a private resource must not confirm it exists |
 | Badges | `BADGE` catalogue with awarded codes | No catalogue; `badges` is an empty array rather than a placeholder award |
 | XP history | Cursor (`xp_cursor`, `xp_limit`) | First 20 awards plus `has_more`; cursor pagination is not built |
@@ -871,7 +883,9 @@ actually does, so the differences are listed rather than hidden:
 | Payout detail | Not defined | `GET /api/v1/wallet/withdrawals/{id}/` — one row, owner-scoped |
 | PostGIS | GeoDjango for the 2 km radius | Plain lat/lng decimals with a computed distance filter; no GIS dependency is installed |
 | Payment gateway | Midtrans **or** Xendit | **Xendit** — QRIS in, Payouts out |
-| Chat / notifications / location updates | E-39, E-40, E-46, E-67; E-47…E-51; E-32, E-33 | **`[Post-MVP / Not Yet Implemented]`** — no routes, no tables |
+| Chat | E-39, E-40, E-46, E-67 | Live per assignment. Optional `assignment_id` prevents stale sends and `client_id` deduplicates retries. Receipts and deletions update `updated_seq`. Only the giver can read earlier assignments. |
+| Notifications | E-47…E-51 | Inbox and devices are live. Chat emits `new_message` and `message_removed`. Device push requires configuration. |
+| Location updates | E-32, E-33 | `[Post-MVP / Not Yet Implemented]` |
 
 ## Coverage
 
@@ -879,7 +893,7 @@ actually does, so the differences are listed rather than hidden:
 decisions behind them), wallet and ledger (`E-14`…`E-19`), the withdrawal queue
 (`E-65`) and its reconcile action (`E-66`), top-up and payout gateways with
 reconciliation, quests and applications (`E-22`…`E-29`), start, complete and
-confirm (`E-31`, `E-36`), completion evidence (`E-34`, `E-35`), ratings (`E-37`,
+confirm (`E-31`, `E-36`), tips (`E-72`), completion evidence (`E-34`, `E-35`), ratings (`E-37`,
 `E-38`), and the gamification reads (`E-52`, `E-53`).
 
 Adventurer cancel after approval (`E-30`) and the assignment timeout (T13) are
@@ -895,16 +909,14 @@ Identity documents now have real storage: `E-05` takes a `multipart/form-data`
 upload, `E-08` returns a presigned URL to the claiming Admin, and `E-63` is the
 claim. `manage.py purge_orphan_objects` cleans the residue.
 
-**Absent, and a request would answer 404:** location updates (`E-32`, `E-33`),
-chat and message deletion (`E-39`, `E-40`, `E-46`, `E-67`), notifications
-(`E-47`…`E-51`), and escrow read (`E-21`).
+Chat (`E-39`, `E-40`, `E-46`, `E-67`) and notifications (`E-47`…`E-51`) are live.
+The chat examples use text, so no storage or moderation credentials are needed
+for these requests. An image requires private evidence storage. Images stay
+pending without a provider decision under the default configuration.
 
-That is **55 of the contract's 67 endpoints implemented and 12 deferred**. The
-deferred twelve are `E-21`, `E-32`, `E-33`, `E-39`, `E-40`, `E-46`, `E-47`,
-`E-48`, `E-49`, `E-50`, `E-51`, `E-67` — the endpoint-by-endpoint map, with the
-implemented extensions listed beside them, is
-[`docs/IMPLEMENTATION-STATUS.md`](../docs/IMPLEMENTATION-STATUS.md) — the hub is
-[`docs/README.md`](../docs/README.md).
+**69 of 72 endpoints are implemented.** The remaining deferred routes are
+location updates (`E-32`, `E-33`) and escrow read (`E-21`). See the
+[endpoint matrix](../docs/IMPLEMENTATION-STATUS.md).
 
 Rate limiting **is** implemented, per scope, and overridable through
 `DJANGO_THROTTLE_*`; the earlier entry here said otherwise.
@@ -1209,7 +1221,7 @@ paid `amount`, and the fee is the platform's own commission.
 | `state_history` | **cannot be represented** — no transition table. The audit log carries reserved/settled/failed but no `submitted`, and its actor is a `User`, not the contract's `user`/`gateway`/`admin`/`system` |
 | `reconciliation.{attempts, next_attempt_at, open_since}` | **cannot be represented** — no columns; `reconcile_withdrawals` is stateless |
 | `reconciliation.window_expires_at` | **cannot be represented** — no `RECONCILIATION_MAX_AGE_HOURS` setting |
-| cursor pagination (`cursor`, `limit`, `INVALID_CURSOR`) | **implemented for notifications (E-47) only** — the contract's cursor rules (§3.7) are enforced there, including `CURSOR_FILTER_MISMATCH`. Every other listing is page-numbered, and a page past the end is `404 PAGE_OUT_OF_RANGE` |
+| cursor pagination (`cursor`, `limit`, `INVALID_CURSOR`) | Notifications (E-47) and chat (E-39) support signed, filter-scoped cursors and `after_seq`. |
 
 A synthesised `state_history` would be worse than its absence: it would claim to
 know when the gateway answered, and nothing stored can support that claim.

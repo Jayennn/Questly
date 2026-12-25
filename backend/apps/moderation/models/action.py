@@ -15,11 +15,12 @@ class ModerationActionType(models.TextChoices):
     or an account, and it is what E-43 and E-58 list beside the thing it is about.
 
     The values with no writer in this build — `quest_delete_refused`,
-    `message_deleted`, `report_resolved` — are omitted for the same reason the
+    `report_resolved` — are omitted for the same reason the
     audit catalogue omits them: a row type nothing writes is a filter that returns
     an empty page, which reads as "this never happened".
     """
 
+    MESSAGE_DELETED = "message_deleted"
     QUEST_DELETED = "quest_deleted"
     USER_SUSPENDED = "user_suspended"
     USER_BANNED = "user_banned"

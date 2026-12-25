@@ -1,8 +1,8 @@
 # Questly — API Contract
 
 **File:** `docs/API-CONTRACT.md`
-**Version:** 1.20
-**Date:** 15 December 2026 (**aligned with the built system 15 December 2026**)
+**Version:** 1.22
+**Date:** 25 December 2026
 **Status:** Revised after lecturer decisions, then reconciled with the implementation. Supersedes version 1.11 and earlier versions, archived at `docs/archive/QUESTLY-API-CONTRACT-2026-001-v1.0.md`
 **Document Owner:** Gian Alharitz Ueldy Secondri (NIM 11241033)
 **Protocol:** HTTP/JSON (REST), Django REST Framework
@@ -407,7 +407,7 @@ Every polled resource exposes `seq` and accepts `after_seq`:
 
 1. A request with `after_seq=N` returns rows with `seq > N`, ordered by `seq` ascending, plus `latest_seq` (the highest `seq` that existed when the query ran) and `has_more`.
 2. `seq` is assigned inside the same transaction that writes the row, so a row returned to any reader has a `seq` greater than every row returned earlier.
-3. A moderated change to an existing row (message deleted, evidence rejected) is returned as an **update**, not as a new row: the tombstone keeps its original `seq`, gains `updated_seq`, and the poller receives it when `after_seq` is below `updated_seq`. The poller therefore stores `max(seq, updated_seq)`.
+3. A moderated change to an existing row (message deleted, evidence rejected) is returned as an **update**, not as a new row: the tombstone keeps its original `seq`, gains `updated_seq`, and the poller receives it when `after_seq` is below `updated_seq`. For E-39, drain all pages for the original `after_seq` before saving the response's `latest_seq`. Chat orders these changes by `updated_seq`.
 4. `after_seq` older than `POLL_BACKFILL_MAX_ROWS` (default 500) returns `400 POLL_CURSOR_TOO_OLD` and the client must refresh the collection from the start.
 5. `since` (a timestamp) remains accepted on E-39 for compatibility with version 1.0 clients, but its semantics are **inclusive** (`sent_at >= since`) and the client must de-duplicate by `id`; `after_seq` is the documented mechanism and the only one that cannot lose a row.
 
@@ -415,17 +415,16 @@ Every polled resource exposes `seq` and accepts `after_seq`:
 
 v1.11 declared four uploadable content classes. Version 1.0 named only two and thereby contradicted avatar upload and chat attachments (R-15).
 
-As built (`v1.13`): **three** classes exist. The `chat_attachment` row is kept so
-the table still says what was planned, and is marked as deferred.
+All four classes are live. Chat uses a separate `chat/` prefix in the private evidence bucket.
 
 | Class | Endpoint | Types | Max size | Minimum dimensions | Moderation | Retention |
 |---|---|---|---|---|---|---|
 | `ktp` | E-05 | JPEG, PNG, WebP | `KTP_MAX_BYTES` (5 MB) | `KTP_MIN_WIDTH` × `KTP_MIN_HEIGHT` (640 × 480) | None (never sent to AI, §3.13) | `KTP_RETENTION_YEARS` (5) from the decision, then purged — §5.7 |
 | `quest_evidence` | E-34 | JPEG, PNG, WebP | `EVIDENCE_MAX_BYTES` (**8 MB**) | `EVIDENCE_MIN_WIDTH` × `EVIDENCE_MIN_HEIGHT` (320 × 240) | `LocalModerator`, synchronous (§12.4.1) | Retained while the quest is readable; `EVIDENCE_MAX_ITEMS` (5) per quest |
 | `avatar` | E-68 | JPEG, PNG, WebP | `AVATAR_MAX_BYTES` (5 MB) | `AVATAR_MIN_WIDTH` × `AVATAR_MIN_HEIGHT` (96 × 96) | None — a profile photo is the one image a stranger is meant to see | Replaced or removed by the owner; the previous object is deleted after the new key commits |
-| `chat_attachment` | E-40 | — | — | — | — | **`[Post-MVP / Not Yet Implemented]`** — chat is not built |
+| `chat_attachment` | E-40 | JPEG, PNG, WebP | 5 MiB | Decodable | §14.3 | Private while referenced. Removed on rejection or E-46. |
 
-Upload procedure, identical for both live classes (as built):
+Upload procedure for the four content classes
 
 1. Validate size and dimensions from the **decoded image**, not from the declared header. The format is whatever Pillow reports — a text file named `.jpg` is refused with `415`. EXIF is stripped by **re-encoding** the image, which is also what makes the stored bytes not the uploaded bytes.
 2. Moderate per §3.13. For evidence, the verdict is recorded on the row but does **not** stop the write: a flagged photo is stored and shown to the participants (§12.4.1). KTP is never moderated.
@@ -457,7 +456,7 @@ Values are lowercase `snake_case` in JSON. The specification's capitalised names
 
 **`escrow_status`** — `held`, `released`, `refunded`.
 
-**`ledger_event_type`** — `top_up`, `escrow_hold`, `escrow_release`, `commission`, `escrow_refund`, `withdrawal_reserve`, `withdrawal_settle`, `withdrawal_reversal` (ERD View 2). `commission` is a separate event only when the platform is credited outside a release; the normal release is one `escrow_release` transaction with two credit lines.
+**`ledger_event_type`** — `top_up`, `escrow_hold`, `escrow_release`, `tip`, `commission`, `escrow_refund`, `withdrawal_reserve`, `withdrawal_settle`, `withdrawal_reversal` (ERD View 2). `commission` is a separate event only when the platform is credited outside a release; the normal release is one `escrow_release` transaction with two credit lines.
 
 **`ledger_account_code`** — a pattern, not a closed list: `USER_AVAILABLE:<user_id>`, `USER_ESCROW:<quest_id>`, `PLATFORM_COMMISSION`, `WITHDRAWAL_CLEARING`, `EXTERNAL_GATEWAY` (ERD View 2 notes).
 
@@ -477,32 +476,33 @@ Values are lowercase `snake_case` in JSON. The specification's capitalised names
 
 **`report_resolution`** — `quest_deleted`, `message_deleted`, `user_suspended`, `user_banned`, `no_violation`. Written with `resolved` or `rejected` respectively.
 
-**`notification_type`** — `new_application`, `application_approved`, `application_rejected`, `assignment_timed_out`, `quest_cancelled`, `evidence_uploaded`, `funds_released`, `new_message`, `verification_approved`, `verification_rejected`, `quest_reopened`, `new_rating`, `quest_expired`, `message_removed`, `withdrawal_settled`, `withdrawal_failed`, `sanction_lifted`. The first eight map onto FR-036 to FR-038 and SD-019; `quest_reopened`, `new_rating`, `quest_expired`, and `message_removed` were added in version 1.0 (§24.2); `assignment_timed_out` is required because an assignment timeout is neither a cancellation nor a rejection (§3.14 T13); `quest_cancelled` distinguishes a cancelled quest from a rejected application (§3.12); `withdrawal_settled` and `withdrawal_failed` are required by the withdrawal state machine (§7.5); `sanction_lifted` is required because lifting a sanction is a separate action (E-64).
+**`notification_type`** — `new_application`, `application_approved`, `application_rejected`, `assignment_timed_out`, `quest_cancelled`, `evidence_uploaded`, `funds_released`, `new_message`, `tip_received`, `verification_approved`, `verification_rejected`, `quest_reopened`, `new_rating`, `quest_expired`, `message_removed`, `withdrawal_settled`, `withdrawal_failed`, `sanction_lifted`. The first eight map onto FR-036 to FR-038 and SD-019; `quest_reopened`, `new_rating`, `quest_expired`, and `message_removed` were added in version 1.0 (§24.2); `assignment_timed_out` is required because an assignment timeout is neither a cancellation nor a rejection (§3.14 T13); `quest_cancelled` distinguishes a cancelled quest from a rejected application (§3.12); `withdrawal_settled` and `withdrawal_failed` are required by the withdrawal state machine (§7.5); `sanction_lifted` is required because lifting a sanction is a separate action (E-64).
 
 **`sanction_reason_code`** — `appeal_accepted`, `false_positive`, `sanction_period_completed`, `case_resolved`, `admin_error`. Used when a sanction is lifted or expires. `sanction_period_completed` applies only to a suspension, never to a ban.
 
 **`moderation_action`** — `quest_deleted`, `quest_delete_refused`, `user_suspended`, `user_banned`, `sanction_lifted`, `report_forwarded`, `report_resolved`, `report_rejected`, `message_deleted`, `verification_approved`, `verification_rejected`. `report_resolved` is written when a destination decision resolves a report without naming a more specific action, so that the action vocabulary has an explicit value for that case instead of overloading `report_rejected`. Every value here is also a legal `action` filter value on E-61; `report_forwarded` and `sanction_lifted` were missing from the version 1.0 catalogue while being written by endpoints (R-17).
 
-**`audit_action`** — the union of `moderation_action` and `escrow_held`, `escrow_released`, `escrow_refunded`, `payment_top_up_applied`, `payment_reconciliation_required`, `withdrawal_reserved`, `withdrawal_submitted`, `withdrawal_settled`, `withdrawal_failed`, `withdrawal_reconciled`, `assignment_cancelled`, `ktp_document_viewed`, `ktp_document_purged`, `session.refresh_replay`, `verification_review_claimed`.
+**`audit_action`** — the union of `moderation_action` and `escrow_held`, `escrow_released`, `tip_sent`, `escrow_refunded`, `payment_top_up_applied`, `payment_reconciliation_required`, `withdrawal_reserved`, `withdrawal_submitted`, `withdrawal_settled`, `withdrawal_failed`, `withdrawal_reconciled`, `assignment_cancelled`, `ktp_document_viewed`, `ktp_document_purged`, `session.refresh_replay`, `verification_review_claimed`.
 
 **`badge_code`** — defined by the `BADGE.criteria` data rows, not by the API. The API returns whatever codes the badge catalogue contains.
 
 ### 3.13 Content moderation contract
 
-- Moderation runs **before** persistence for text, and before delivery for images (IMPL, "Content moderation"). A rejected item is never stored, or is stored as `rejected` and never delivered.
-- Content classes are moderated differently. Version 1.0 applied one rule to all of them and asserted a keyword fallback over binary images, which is not implementable (R-15).
+E-40 moderates chat before delivery (§14.3). `CHAT_MODERATION_API_KEY` is
+optional and empty by default. A rejected submission returns `422 CONTENT_PROHIBITED`
+without recording a message. An asynchronous rejection erases pending content.
+The sender receives `moderation_engine`. The recipient sees only the status.
 
-| Class | Fields | Primary | Fallback | If both fail |
-|---|---|---|---|---|
-| Text | quest `title`, quest `description`, chat `body`, rating `review`, application `message`, report `reason` | `OPENAI_MODERATION` | `KEYWORD_FALLBACK` after a 2-second timeout | `503 DEPENDENCY_UNAVAILABLE`; nothing is persisted |
-| Image, non-identity | evidence photo, chat attachment, avatar | `IMAGE_MODERATION` (multimodal moderation on the decoded image) | `SIMULATED_IMAGE_REVIEW` when `IMAGE_MODERATION_SIMULATION = true` (the MVP default, Spec §11.4) | `503 DEPENDENCY_UNAVAILABLE`; nothing is persisted |
-| Identity document | KTP photo | None. Never sent to any moderation provider. | — | — |
+| Class | Fields | Primary | Fallback |
+|---|---|---|---|
+| Chat text | `body` | OpenAI moderation when configured | Local keyword checks after an unavailable decision |
+| Chat image | `file` | OpenAI moderation when configured | Sender-only pending image with `IMAGE_MODERATION_SIMULATION=true`, otherwise `503 DEPENDENCY_UNAVAILABLE` |
+| Evidence | E-34 photo | Local evidence moderator (§12.4.1) | See the evidence policy |
+| Identity document | KTP photo | Never submitted to a moderation provider | — |
 
-- A **simulated image review does not claim approval**. It records `moderation_status = pending`, `moderation_engine = simulated_image_review`, keeps the object private to its uploader, and enqueues a retry every `MODERATION_RETRY_INTERVAL_MINUTES` (5). On a later approval the object becomes deliverable and the owning transition completes (E-34, §12.4); on rejection the object is deleted and the row becomes `rejected`. The response never reports `approved` when only a simulation ran.
-- A text rejection is `422` with `details[0].field` naming the offending field and `details[0].issue` naming the category, never the matched keyword, so that the filter cannot be probed.
-- Quest publication also checks the category against the prohibited-activity policy in Spec §3.4. Because the category enumeration contains only permitted values, a "prohibited category" (as written in SD-007) is realised as prohibited content in the title or description: the response is `422 CONTENT_PROHIBITED` naming `title` or `description`. This closes the wording gap between SD-007 and Spec §3.4.
-- `moderation_engine` is returned to the Admin on Admin reads and to the uploader on the uploader's own object. It is never returned to the counterparty, who sees `moderation_status` only.
-- A moderation decision is recorded with the object it judged. It is not re-evaluated later, and an approved object is not re-moderated on read.
+Chat moderation is scoped to E-40. Quest description moderation remains
+`[Post-MVP / Not Yet Implemented]`. The chat provider receives no avatars,
+application messages, reviews or report reasons.
 
 ### 3.14 Quest state machine reference
 
@@ -539,7 +539,7 @@ Limits are per authenticated account (per IP for unauthenticated calls). Exceedi
 | `POST /api/auth/login`, `POST /api/auth/register` | 10 per 15 minutes per IP + account identifier |
 | `POST /api/quests` | 10 per hour |
 | `POST /api/quests/{id}/apply` | 30 per hour |
-| `POST /api/quests/{id}/chat` | 30 per minute |
+| `POST /api/v1/quests/{id}/chat/` | 30 per minute |
 | `POST /api/wallet/withdraw` | 5 per hour |
 | `POST /api/reports` | 10 per day |
 | `POST /api/quests/{id}/location` | 1 per 3 seconds (polling is 3 to 5 seconds; a faster client is throttled, not disconnected) |
@@ -1376,7 +1376,7 @@ Derivation, stated so that a client or a test can reproduce every number:
 
 | Parameter | Type | Default | Rules |
 |---|---|---|---|
-| `event_type` | enum list | all | `top_up`, `escrow_hold`, `escrow_release`, `commission`, `escrow_refund`, `withdrawal_reserve`, `withdrawal_settle`, `withdrawal_reversal` |
+| `event_type` | enum list | all | `top_up`, `escrow_hold`, `escrow_release`, `tip`, `commission`, `escrow_refund`, `withdrawal_reserve`, `withdrawal_settle`, `withdrawal_reversal` |
 | `direction` | enum | all | `debit`, `credit`, from the point of view of the caller's account |
 | `account_code` | string | all | `USER_AVAILABLE:<caller>` or `USER_ESCROW:<quest>` for a quest the caller owns; any other value returns `403 FORBIDDEN_RESOURCE` |
 | `quest_id` | UUID | — | Only rows whose transaction references that quest |
@@ -2141,10 +2141,9 @@ Version 1.0 said its error order followed SD-009, which checks quest state befor
 
 ```json
 {
-  "quest": { "id": "e77a…", "status": "accepted", "accepted_at": "2026-10-19T15:20:00Z" },
+  "quest": { "id": "e77a…", "status": "accepted" },
   "application": { "id": "b0f4…", "status": "accepted", "decided_at": "2026-10-19T15:20:00Z" },
-  "rejected_application_count": 2,
-  "conversation": { "id": "5c9d…", "available": true }
+  "rejected_application_count": 2
 }
 ```
 
@@ -2221,9 +2220,7 @@ The Adventurer may cancel while the quest is `accepted` **or `in_progress`.** In
 {
   "quest": { "id": "e77a…", "status": "open", "reopened": true },
   "application": { "id": "b0f4…", "status": "withdrawn", "decided_at": "2026-10-19T16:40:00Z" },
-  "conversation": { "id": "5c9d…", "closed_at": "2026-10-19T16:40:00Z", "access": "revoked" },
-  "gamification": { "trust_score": 88.00, "completion_rate": 88.24, "level": 3, "xp": 20 },
-  "escrow": { "status": "held", "amount": 50000 }
+  "gamification": { "trust_score": "88.00", "completion_rate": "88.24", "level": 3, "xp": 20 }
 }
 ```
 
@@ -2239,7 +2236,7 @@ The Adventurer may cancel while the quest is `accepted` **or `in_progress`.** In
 **Side effects (one transaction)**
 
 1. Application → `withdrawn`; if the current time is before `expires_at`, `QUEST.status = open`; otherwise `QUEST.status = expired` and the hold is refunded in full without commission.
-2. **The conversation is closed, not merely frozen.** `CONVERSATION.closed_at` is set and `assignment_outcome = adventurer_cancelled`. Chat access is revoked for the previous Adventurer: E-39 and E-40 answer `403 CHAT_NOT_AVAILABLE` for that principal, on that quest, permanently, because the participant list of a closed assignment excludes them. The Quest Giver retains read access to the closed conversation as history. Precise location access is revoked for both parties at the same moment, because the quest is no longer `accepted` (Spec §5.4 items 2 and 4; R-08).
+2. **The conversation is closed, not merely frozen.** `CONVERSATION.closed_at` is set and `assignment_outcome = adventurer_cancelled`. Chat access is revoked for the previous Adventurer: E-39 answers `404 RESOURCE_NOT_FOUND` and E-40 answers `403 CHAT_NOT_AVAILABLE` for that principal, on that quest, permanently, because the participant list of a closed assignment excludes them. The Quest Giver retains read access to the closed conversation as history. Precise location access is revoked for both parties at the same moment, because the quest is no longer `accepted` (Spec §5.4 items 2 and 4; R-08).
 3. A new conversation is created only when a new applicant is accepted (E-28 step 4). One quest can therefore accumulate several conversations, one per assignment, and no message is ever readable by a later Adventurer.
 4. **Escrow handling.** If the quest reopens, escrow stays `held`. If the quest expires because its deadline has passed, the hold moves to `refunded` and the full amount returns to the Quest Giver without commission.
 5. Trust Score is recomputed from stored events, not decremented arithmetically (R-13): `completion_rate = round_half_up(completed_paid / (completed_paid + cancelled_after_approval) × 100, 2)` using `0.00` when the denominator is zero, and `trust_score = round_half_up(rating_percentage × 0.6 + completion_rate × 0.4, 2)` where `rating_percentage = rating_average / 5 × 100` (§13.2). Level and XP are untouched, because a level never decreases (Spec §10.2).
@@ -2580,6 +2577,41 @@ a quest id learns that the evidence is not theirs, not that it exists.
 8. `AUDIT_LOG` `action = "escrow_released"` with `payment_amount`, `platform_commission`, `adventurer_net`, and the ledger transaction id (FR-042).
 9. Notification `funds_released` to the Adventurer (FR-037, user story 72).
 
+### 12.7 E-72 — Leave a tip
+
+`POST /api/v1/quests/{id}/tip/` accepts the authenticated Quest Giver on
+`completed` or `paid` quests, including automatic confirmation. Supply
+`Idempotency-Key` (8–128 printable characters, nonblank, reserved `gw:` prefix excluded) and a JSON body.
+
+```json
+{"amount": 5000, "note": "Terima kasih!"}
+```
+
+`amount` is 1–999999999999 whole IDR, within ledger precision. The optional
+`note` is trimmed, defaults to an empty string and allows 200 characters.
+The server resolves the accepted Adventurer. A **200** response contains
+`data` with `quest_id`, `amount`, `note` and the ISO timestamp `created_at`.
+E-23 and E-24 include `tip_amount` for the giver only, null until tipped.
+
+The quest lock and unique `TIP.quest_id` enforce one tip across both states.
+The receipt stores the giver and key. A matching retry returns that receipt,
+including the original timestamp. Concurrent requests serialize. A failed
+transfer consumes no key. The journal key is `tip:quest:<quest_id>`.
+A single atomic operation debits the giver's available account, credits the
+runner's available account in full, records `tip_sent` without the note and
+emits `tip_received`. Escrow, commission, quest status and XP are unchanged.
+
+| HTTP | Code | Condition |
+|---|---|---|
+| 400 | `VALIDATION_ERROR` | Missing or invalid key, amount or note |
+| 400 | `INSUFFICIENT_BALANCE` | Available funds cannot cover the tip |
+| 401 | Authentication required | No valid session |
+| 404 | `QUEST_NOT_FOUND` | Missing, deleted or owned by someone else |
+| 409 | `QUEST_NOT_TIPPABLE` | Wrong status or self-transfer |
+| 409 | `QUEST_NO_ASSIGNED_ADVENTURER` | Missing accepted assignment |
+| 409 | `TIP_ALREADY_SENT` | A different key already funded this quest |
+| 409 | `IDEMPOTENCY_KEY_REUSED` | The giver used this key with different quest, amount or note |
+
 ## 13. Ratings
 
 ### 13.1 Rating object
@@ -2677,6 +2709,11 @@ The reviewee is implied: if the caller is the Quest Giver the reviewee is the Ad
 
 ## 14. Chat
 
+E-39, E-40, E-46 and E-67 require a bearer token. Anonymous requests receive
+`401`. Success examples in these sections show the envelope's `data` field.
+All participant summaries use the public username for `full_name` and a nullable
+signed `photo_url`. A legal identity is never exposed through chat.
+
 ### 14.1 Message object
 
 ```json
@@ -2686,7 +2723,7 @@ The reviewee is implied: if the caller is the Quest Giver the reviewee is the Ad
   "assignment_id": "b0f4…",
   "seq": 8814,
   "updated_seq": 8814,
-  "sender": { "id": "9f2c…", "full_name": "Rani Puspita", "photo_url": "https://…signed…" },
+  "sender": { "id": "9f2c…", "full_name": "rani", "photo_url": "https://…signed…" },
   "body": "I am at the pharmacy now.",
   "attachment": null,
   "moderation_status": "approved",
@@ -2696,22 +2733,23 @@ The reviewee is implied: if the caller is the Quest Giver the reviewee is the Ad
 }
 ```
 
-`attachment` is either `null` or `{ "url": "…signed…", "expires_at": "…", "moderation_status": "approved" }`. Image messages and text messages share one row; `body` may be empty only when `attachment` is present, and vice versa.
+`attachment` is either `null` or `{ "url": "…signed…", "expires_at": "…", "moderation_status": "approved" }`. An approved, live message has text, an image or both. Pending images and their captions are visible only to the sender. A rejected or deleted message has an empty body and no attachment. The sender also receives `moderation_engine`.
 
-`assignment_id` is the accepted application that owns the conversation, so a message always belongs to one assignment and can never be read through another (§14.2, R-08). `seq` is the message's position in the conversation and the polling watermark; `updated_seq` changes when the row is modified (read receipt, moderation deletion) while `seq` stays fixed, which is what lets a poller receive a tombstone for a message it already has (§3.10.1). `deleted_at` is set for a moderated message, whose `body` and `attachment` are erased.
+`assignment_id` is the accepted application that owns the conversation, so a message always belongs to one assignment and can never be read through another (§14.2, R-08). `seq` orders sends. `updated_seq` advances for receipts, review decisions and deletion, preserving the original position (§3.10.1). `deleted_at` is set for a moderated message, whose `body` and `attachment` are erased.
 
-### 14.2 E-39 — Read the chat history `[Post-MVP / Not Yet Implemented]`
+### 14.2 E-39 — Read the chat history
 
-`GET /api/quests/{id}/chat` — Quest Giver or the Adventurer of the current assignment, quest `accepted`, `in_progress`, `completed`, or `paid` — UC-014, FR-024, SD-014
+`GET /api/v1/quests/{id}/chat/` — Quest Giver or the Adventurer of the current assignment, quest `accepted`, `in_progress`, `completed`, or `paid` — UC-014, FR-024, SD-014
 
-**Conversation routing.** `/quests/{id}/chat` resolves to **one** conversation by default: the one belonging to the current accepted assignment. The Quest Giver may instead pass `conversation_id` to read a closed conversation from an earlier assignment; the previous Adventurer receives no path to any conversation of that quest after reassignment (R-08). After a reassignment there is a new conversation, and the path without `conversation_id` resolves to the new one. Closed assignments are listed by E-67, which returns identifiers only.
+**Conversation routing.** `/quests/{id}/chat/` resolves to **one** conversation by default: the one belonging to the current accepted assignment. The Quest Giver may instead pass `conversation_id` to read a closed conversation from an earlier assignment; the previous Adventurer receives no path to any conversation of that quest after reassignment (R-08). After a reassignment there is a new conversation, and the path without `conversation_id` resolves to the new one. Closed assignments are listed by E-67, which returns summaries without message content.
 
 **Query parameters**
 
 | Parameter | Type | Rules |
 |---|---|---|
 | `conversation_id` | uuid | Optional. Selects a specific conversation of this quest. Only the Quest Giver may use it, and only for a closed conversation. A current participant omitting it reads the current conversation. An Adventurer who is not the current assignment's Adventurer receives `404` |
-| `cursor`, `limit` | — | Cursor pagination, newest first by `seq`; a returned page is ordered ascending within itself |
+| `assignment_id` | uuid | Optional for the current thread. A changed assignment fails with `403 CHAT_NOT_AVAILABLE`. |
+| `cursor`, `limit` | string, integer | Signed continuation scoped to viewer, conversation, `after_seq` and `since`. Default 20, minimum 1, capped at 100. The initial page covers the newest messages, in ascending send order. Subsequent pages cover earlier messages. |
 | `after_seq` | integer | The polling mechanism: return messages and updates with `seq > after_seq` or `updated_seq > after_seq`, plus `latest_seq` |
 | `since` | ISO 8601 date-time | Compatibility only: inclusive (`sent_at >= since`). Clients must de-duplicate by `id`; `after_seq` is the documented mechanism |
 | `mark_read` | boolean | `true` marks the messages returned by this response as read for the caller. Reading a page marks only the messages in that page, and only those sent by the other participant |
@@ -2720,10 +2758,13 @@ The reviewee is implied: if the caller is the Quest Giver the reviewee is the Ad
 
 ```json
 {
-  "conversation": { "id": "5c9d…", "quest_id": "e77a…", "assignment_id": "b0f4…", "created_at": "2026-10-19T15:20:00Z", "closed_at": null, "is_read_only": false },
+  "conversation": { "id": "5c9d…", "quest_id": "e77a…", "assignment_id": "b0f4…",
+    "quest_title": "Pick up a prescription", "my_role": "quest_giver",
+    "other_participant": { "id": "9f2c…", "full_name": "rani", "photo_url": null },
+    "created_at": "2026-10-19T15:20:00Z", "closed_at": null, "is_read_only": false },
   "results": [ { "id": "7d3e…", "seq": 8814, "updated_seq": 8814, "body": "I am at the pharmacy now.", "sent_at": "2026-10-19T15:50:00Z", "deleted_at": null } ],
   "latest_seq": 8814,
-  "next_cursor": "…",
+  "next_cursor": null,
   "has_more": false
 }
 ```
@@ -2734,30 +2775,48 @@ The reviewee is implied: if the caller is the Quest Giver the reviewee is the Ad
 |---|---|---|
 | `403` | `CHAT_NOT_AVAILABLE` | The current conversation's quest has not reached `accepted`, or has been cancelled or expired, or the caller is a participant of that quest but not of the selected conversation |
 | `404` | `RESOURCE_NOT_FOUND` | No such quest, no conversation exists yet, or the caller has no relationship to this quest or conversation. An outsider never learns that a conversation exists (§3.6.3) |
-| `400` | `POLL_CURSOR_TOO_OLD` | `after_seq` is further behind than `POLL_BACKFILL_MAX_ROWS` |
+| `400` | `POLL_CURSOR_TOO_OLD` | More than `POLL_BACKFILL_MAX_ROWS` (default 500) changes. Refresh the newest page. |
+| `400` | `INVALID_CURSOR`, `CURSOR_FILTER_MISMATCH`, `VALIDATION_ERROR` | Expired or invalid cursor, different viewer or filters, or malformed parameters |
 
-**Send policy is explicit.** Messages can be sent while the quest is `accepted` or `in_progress`. From `completed` onward the conversation is **read-only**: history remains readable, sends are refused. Version 1.0 said in E-39 that messages were still allowed until `paid` while E-40 allowed them only in `accepted`/`in_progress`, and `is_read_only` therefore described a rule the send endpoint did not implement. Version 1.1 chooses the stricter, simpler rule and makes `is_read_only` truthful (R-08): `is_read_only` is `true` when `closed_at` is set or when the quest is `completed` or `paid`.
+Each `results` entry is a §14.1 message, abbreviated above. `my_role` is
+`quest_giver` or `adventurer`. Sending is allowed for current active participants
+during `accepted` and `in_progress`. Closed archives, `completed` and `paid` quests,
+and suspended callers have `is_read_only=true`.
 
-**Side effects** — none, except that `mark_read=true` sets `read_at` on the other participant's messages in the returned page, and each such change bumps `updated_seq` so that the sender's poller sees the receipt. Read state is per message and per reader, so a poller cannot clear unread state for a message it never rendered.
+With `mark_read=true`, approved, undeleted messages from the other participant on
+this page receive their first `read_at`. The default is false. Receipts advance
+`updated_seq` so the sender can see them through polling.
 
-**Polling guidance** — 3 to 5 seconds while the chat screen is open (IMPL), passing `after_seq` and storing `max(seq, updated_seq)`. A deleted message is delivered as an update with `deleted_at` set and an empty body, so a client that already rendered it can replace it with the placeholder rather than keeping stale content (R-16).
+Poll every 3–5 seconds while focused. Start with the initial `latest_seq`. For each
+poll, retain the original `after_seq` and follow `next_cursor` until `has_more` is
+false, then save the returned `latest_seq`. Merge changes by message ID, keeping
+the greatest `updated_seq` and displaying in `seq` order. Each poll is bounded
+by its first page's snapshot. Later changes appear on the next poll.
 
-### 14.3 E-40 — Send a message `[Post-MVP / Not Yet Implemented]`
+### 14.3 E-40 — Send a message
 
-`POST /api/quests/{id}/chat` — Quest Giver or the Adventurer of the current assignment, quest `accepted` or `in_progress` — UC-014, FR-024, FR-025, FR-026, SD-014
+`POST /api/v1/quests/{id}/chat/` — Quest Giver or the Adventurer of the current assignment, quest `accepted` or `in_progress` — UC-014, FR-024, FR-025, FR-026, SD-014
 
 **Content type:** `application/json` for text, `multipart/form-data` when an image is attached.
 
 | Field | Type | Required | Rules |
 |---|---|---|---|
-| `body` | string | Conditional | 1 to 1000 characters; required unless `file` is present; moderated |
+| `body` | string | Conditional | 1 to 1,000 characters after trimming, required without an image |
+| `assignment_id` | UUID | No | Pins the intended current assignment so a stale draft cannot reach a replacement |
+| `client_id` | UUID | No | Use the same value on retries of the same message. Within one conversation and sender the first stored message wins. The response is `201` with that message and no duplicate event. |
 | `file` | binary | Conditional | JPEG/PNG/WebP, ≤ 5 MB; required unless `body` is present |
 
 A request with neither field, or with both empty after trimming, returns `400 VALIDATION_ERROR`.
 
 **Response `201 Created`** — the message object (§14.1) with `moderation_status: "approved"`.
 
-An image whose moderation is unavailable and simulated review is enabled returns `201` with `moderation_status: "pending"` and the attachment URL present for the **sender only**; the recipient's E-39 omits the attachment until it is approved. This is the same rule as E-34: an unreviewed image is never delivered to the counterparty, and the API never reports `approved` for a simulation (R-15).
+With `CHAT_MODERATION_API_KEY` set, chat submits text and decoded images to
+OpenAI moderation with a two-second timeout. When no decision is available,
+text uses a local keyword check. If `IMAGE_MODERATION_SIMULATION=true` (default),
+images are stored with `201` and `moderation_status: "pending"`. Only the sender
+sees the signed URL and caption. The recipient sees a placeholder. With a key,
+`manage.py sweep` retries up to 50 pending images per run. Approval releases the
+message and sends the notification. Rejection clears the image and caption.
 
 **Errors**
 
@@ -2768,13 +2827,16 @@ An image whose moderation is unavailable and simulated review is enabled returns
 | `413` | `FILE_TOO_LARGE` | Image above limit |
 | `415` | `UNSUPPORTED_FILE_TYPE` | Image type not accepted, or not decodable |
 | `422` | `CONTENT_PROHIBITED` | Moderation rejects the text or image (SD-014); nothing is stored |
-| `429` | `RATE_LIMITED` | 30 per minute |
+| `403` | `ACCOUNT_SUSPENDED` | Suspended sender |
+| `404` | `RESOURCE_NOT_FOUND` | Unknown quest |
+| `429` | `RATE_LIMITED` | `DJANGO_THROTTLE_CHAT` defaults to 30 sends per minute per caller |
+| `503` | `STORAGE_UNAVAILABLE`, `DEPENDENCY_UNAVAILABLE` | Upload failed or image review unavailable with simulation disabled |
 
 **Side effects**
 
 1. Text or image moderated **before** persistence (§3.13); on rejection no `MESSAGE` row exists, so a rejected message can never be replayed from history.
 2. `MESSAGE` row with `moderation_status = approved` (or `pending` for a simulated image), `seq` assigned in the transaction, `updated_seq = seq`.
-3. Notification `new_message` to the other participant (FR-038, user story 73), suppressed if the recipient's client reported the conversation as currently open. The payload carries `conversation_id`, `message_id`, and `seq`, so a client can resume polling from the right watermark without a full refresh.
+3. Approval emits `new_message` to the other participant with `quest_id`, `assignment_id`, `conversation_id`, `message_id` and `seq`. Mobile pins notification links to the original assignment to avoid acknowledging a replacement's messages. There is no presence signal. An open chat still receives an inbox event.
 4. `read_at` starts `null` and, when the image is `pending`, the recipient's notification is sent only after approval.
 5. No audit entry; chat is not an Admin or financial action, and Admin deletion is audited separately (E-46).
 
@@ -2972,17 +3034,17 @@ Used both for an unfounded report and as the "no violation" verdict after review
 
 **Side effects** — report → `rejected` with `resolution = "no_violation"`, `resolved_by`, `resolved_at`; `MODERATION_ACTION` `action = "report_rejected"` with `report_id`; `AUDIT_LOG` entry. The reporter is **not** notified, because telling a reporter that a report was rejected invites retaliation or repeated filing; the report remains visible in the reporter's own history if such a screen is added later.
 
-### 15.7 E-46 — Admin: delete a violating chat message `[Post-MVP / Not Yet Implemented]`
+### 15.7 E-46 — Admin: delete a violating chat message
 
-`DELETE /api/admin/chat/{messageId}` — Admin only — UC-018, SD-018 message branch
+`DELETE /api/v1/admin/chat/{messageId}/` — Admin only — UC-018, SD-018 message branch
 
-The path uses `chat` rather than `messages` because SD-018 already writes `DELETE /api/admin/chat/{pesanId}`; the identifier is the `MESSAGE.id`.
+`messageId` identifies a single `MESSAGE`. The moderation permission does not grant access to the participants’ chat listing.
 
 **Request body**
 
 | Field | Type | Required | Rules |
 |---|---|---|---|
-| `report_id` | UUID | No | Optional. When present, the action is recorded against that report and the report becomes `resolved`. When absent, the message is tombstoned and no report is touched, which is the case when an Admin finds a violation while reading a conversation nobody reported |
+| `report_id` | UUID | No | Resolve a matching open report. Omit to remove the message independently. |
 | `reason` | string | Yes | 10 to 500 characters |
 
 **Response `200 OK`**
@@ -2994,14 +3056,14 @@ The path uses `chat` rather than `messages` because SD-018 already writes `DELET
 }
 ```
 
-**Errors** — `400 VALIDATION_ERROR`, `403 FORBIDDEN_ROLE`, `404 RESOURCE_NOT_FOUND`, `409 MESSAGE_ALREADY_DELETED`, `409 REPORT_TARGET_MISMATCH`, `409 REPORT_ALREADY_HANDLED`.
+**Errors** — `400 VALIDATION_ERROR`, `403 PERMISSION_DENIED`, `404 RESOURCE_NOT_FOUND`, `404 REPORT_NOT_FOUND`, `409 MESSAGE_ALREADY_DELETED`, `409 REPORT_TARGET_MISMATCH`, `409 REPORT_ALREADY_HANDLED`.
 
 **Side effects**
 
 1. `MESSAGE` soft-deleted: `body` and attachment are erased and the object is deleted from storage, while a tombstone row remains with its original `seq`, a new `updated_seq`, and `deleted_at`. Ordering and polling therefore do not break, and a poller that already has the message receives the tombstone as an update rather than a silent change (§3.10.1, R-16).
 2. If `report_id` is present, `REPORT.status = resolved`, `resolution = "message_deleted"`, `resolved_by`, `resolved_at`. If it is absent, no report row changes and the `report` block is omitted from the response.
 3. `MODERATION_ACTION` `action = "message_deleted"` with `report_id` when supplied, otherwise with `report_id: null`; `AUDIT_LOG` entry either way.
-4. Both conversation participants are notified with type `message_removed`, carrying `conversation_id`, `message_id`, `seq`, and `updated_seq` in the payload. The notification is the trigger for the client to re-poll from its stored watermark, which is how a moderation change reaches a client that is not currently reading the conversation (R-16). SD-018 does not draw this notification, so it is an API proposal, recorded in §24.2 rather than attributed to the diagram.
+4. Both conversation participants are notified with type `message_removed`, carrying `quest_id`, `assignment_id`, `conversation_id`, `message_id`, `seq`, and `updated_seq` in the payload. The notification is the trigger for the client to re-poll from its stored watermark, which is how a moderation change reaches a client that is not currently reading the conversation (R-16). SD-018 does not draw this notification, so it is an API proposal, recorded in §24.2 rather than attributed to the diagram.
 
 ## 16. Notifications
 
@@ -3030,19 +3092,20 @@ Notifications are produced by the backend as a side effect of the transitions th
 | Type | Emitted by | Recipient | Payload keys | FR / user story |
 |---|---|---|---|---|
 | `new_application` | E-26 apply | Quest Giver | `quest_id`, `quest_title`, `application_id` | FR-036, story 69 |
-| `application_approved` | E-28 approve | Adventurer | `quest_id`, `quest_title`, `application_id`, `conversation_id` | FR-037, story 70 |
+| `application_approved` | E-28 approve | Adventurer | `quest_id`, `quest_title`, `application_id` | FR-037, story 70 |
 | `application_rejected` | E-28 (auto-reject others), E-29 | Adventurer | `quest_id`, `quest_title`, `application_id` | FR-037, story 70 |
 | `quest_cancelled` | E-25 cancellation, E-56 admin deletion, E-60 ban, T10 expiry worker, T14 deadline worker | Adventurer (every closed applicant) | `quest_id`, `quest_title`, `application_id`, `cancelled_by` (`quest_giver`, `admin`, or `system_expiry`) | FR-037, story 70, Spec §5.5 |
 | `assignment_timed_out` | T13 assignment-timeout worker | Quest Giver | `quest_id`, `quest_title`, `application_id`, `reopened` | story 31, Spec §5.4 |
 | `quest_reopened` | E-30 Adventurer cancels | Quest Giver | `quest_id`, `quest_title` | story 31 |
 | `evidence_uploaded` | E-34 approved | Quest Giver | `quest_id`, `evidence_id` | FR-037, story 71 |
+| `tip_received` | E-72 | Accepted Adventurer | `quest_id`, `amount`, optional `note` | §12.7 |
 | `funds_released` | E-36 confirm, T9 | Adventurer | `quest_id`, `amount`, `adventurer_net` | FR-037, story 72 |
-| `new_message` | E-40 send | Other participant | `quest_id`, `conversation_id`, `message_id`, `seq` | FR-038, story 73 |
+| `new_message` | E-40 send | Other participant | `quest_id`, `assignment_id`, `conversation_id`, `message_id`, `seq` | FR-038, story 73 |
 | `verification_approved` | E-09 | The user | `verification_status`, `account_status` | story 74 |
 | `verification_rejected` | E-10 | The user | `rejection_reason` | story 74 |
 | `new_rating` | E-37 | Reviewee | `quest_id`, `rating_id`, `score` | SD-013 |
 | `quest_expired` | T10 worker, T14 worker | Quest Giver | `quest_id`, `refunded_amount` | story 30 |
-| `message_removed` | E-46 | Both participants | `quest_id`, `conversation_id`, `message_id`, `seq`, `updated_seq` | SD-018 |
+| `message_removed` | E-46 | Both participants | `quest_id`, `assignment_id`, `conversation_id`, `message_id`, `seq`, `updated_seq` | SD-018 |
 | `withdrawal_settled` | E-66 reconciliation, E-62 payout callback | Withdrawal owner | `withdrawal_id`, `amount` | FR-011 |
 | `withdrawal_failed` | E-62 payout callback, E-66 reconciliation | Withdrawal owner | `withdrawal_id`, `amount`, `failure_reason` | FR-011 |
 | `sanction_lifted` | E-64, sanction-expiry worker | The user | `account_status`, `reason_code` | Spec §4.5 item 3 |
@@ -3052,8 +3115,8 @@ caller's transaction, so a rolled-back transition leaves no notification, and th
 push is dispatched on `transaction.on_commit`, so a phone is never told about
 something that did not happen. Push delivery itself is a `PUSH_DISPATCHER` seam:
 the shipped implementation makes no network call because this build holds no Expo
-credential, and a deployment supplies its own. `new_message` and `message_removed`
-are declared and never produced — chat is not built. One matrix cell is
+credential, and a deployment supplies its own. E-40 and E-46 emit `new_message` and
+`message_removed` respectively. One matrix cell is
 deliberately unimplemented: a ban (E-60) reopens the quests the banned account was
 assigned, and no type in this matrix describes that to the Quest Giver.
 
@@ -3187,7 +3250,7 @@ When `LEVEL_XP_THRESHOLDS` is configured, `level` is the highest threshold reach
   "period": "weekly",
   "window": { "from": "2026-10-19T00:00:00Z", "to": "2026-10-25T16:59:59Z", "timezone": "Asia/Jakarta", "label": "19 October 2026 to 25 October 2026" },
   "results": [
-    { "rank": 1, "user": { "id": "9f2c…", "full_name": "Rani Puspita", "photo_url": "https://…signed…", "level": 3, "trust_score": 96.40 }, "xp_earned": 40, "quests_completed": 4 }
+    { "rank": 1, "user": { "id": "9f2c…", "full_name": "rani", "photo_url": "https://…signed…", "level": 3, "trust_score": 96.40 }, "xp_earned": 40, "quests_completed": 4 }
   ],
   "me": { "rank": 12, "xp_earned": 10, "quests_completed": 1 }
 }
@@ -3518,6 +3581,7 @@ Every endpoint below is a trigger for exactly one transition, or for no transiti
 | E-32 location update | Adventurer | — | none | — |
 | E-34 upload proof | Adventurer | **T7** `in_progress` → `completed` when approved | none | `evidence_uploaded` |
 | E-36 confirm | Quest Giver | **T8** `completed` → `paid` | `escrow_release` | `funds_released` |
+| E-72 tip | Quest Giver | Unchanged (`completed` or `paid`) | `tip` | `tip_received` |
 | E-37 rating | Participant | — (window opens on `paid`) | none | `new_rating` |
 | E-40 send message | Participant | — | none | `new_message` |
 | E-44 forward report | Admin | report → `forwarded` | none | — |
@@ -3586,7 +3650,7 @@ Codes are stable. A code is never reused for a different meaning, and a client m
 
 | Code | Status | Meaning |
 |---|---|---|
-| `INSUFFICIENT_BALANCE` | `402` (quest publish) / `400` (withdrawal) | Derived available balance cannot cover the amount. SD-007 documents `402` for quest publication and SD-006 documents `400` for withdrawal; both are preserved, so clients branch on the code rather than on the status |
+| `INSUFFICIENT_BALANCE` | `402` (quest publish) / `400` (withdrawal or tip) | Derived available balance cannot cover the amount. SD-007 documents `402` for quest publication and SD-006 documents `400` for withdrawal; both are preserved, so clients branch on the code rather than on the status |
 | `WITHDRAWAL_IN_PROGRESS` | 409 | Another withdrawal is `requested`, `reserved`, `submitted`, or `unknown` |
 | `WITHDRAWAL_NOT_RECONCILABLE` | 409 | The withdrawal is already terminal (`settled` or `failed`) and needs no reconciliation |
 | `RECONCILIATION_WINDOW_EXPIRED` | 409 | `still_unknown` was chosen after the reconciliation window closed or after 5 inconclusive attempts |
@@ -3600,6 +3664,8 @@ Codes are stable. A code is never reused for a different meaning, and a client m
 
 | Code | Status | Meaning |
 |---|---|---|
+| `TIP_ALREADY_SENT` | 409 | This quest already has a tip under another key |
+| `QUEST_NOT_TIPPABLE` | 409 | Quest outside completed/paid or self-transfer |
 | `QUEST_NOT_AVAILABLE` | 409 | Quest is not accepting applications (`accepted` or later), or is no longer `applied` for approval |
 | `QUEST_EXPIRED` | 409 | Quest is `open` or `applied` but its `expires_at` has passed at commit time |
 | `SELF_APPLICATION_FORBIDDEN` | 403 | Caller is the Quest Giver |
@@ -3826,12 +3892,13 @@ Unnumbered requirements from Spec §4.2 and §8.10 (identity verification) are c
 | `MESSAGE` | E-40, E-46 tombstones | E-39, E-43 (`target_summary`) |
 | `WALLET` | E-01 | E-14, E-16, E-18, E-22, E-25, E-36 |
 | `LEDGER_ACCOUNT` | E-01, E-22, E-36 (created for each quest escrow) | E-14, E-15, E-21 |
-| `LEDGER_TRANSACTION` | E-20, E-22, E-25, E-36, E-18, E-56, E-62, E-66 | E-15, E-21, E-61 |
+| `LEDGER_TRANSACTION` | E-20, E-22, E-25, E-36, E-18, E-56, E-62, E-66, E-72 | E-15, E-21, E-61 |
 | `LEDGER_ENTRY` | all ledger-posting paths | E-15, E-14 (derived balances) |
 | `PAYMENT_TRANSACTION` | E-16, E-20 | E-17 |
 | `ESCROW_HOLD` | E-22, E-25, E-36, E-56, §10.6 | E-21, E-55 |
 | `WITHDRAWAL` | E-18, E-62, E-66 | E-19, E-58, E-65 |
 | `USER_VERIFICATION` | E-05, E-09, E-10, §5.7 retention | E-06, E-07, E-08 |
+| `TIP` | E-72 | E-23, E-24, E-72 |
 | `RATING` | E-37 | E-38 |
 | `USER_GAMIFICATION` | E-01, E-30, E-36, E-37 | E-02, E-11, E-52 |
 | `XP_TRANSACTION` | E-36 | E-52, E-53 |
@@ -4108,9 +4175,9 @@ No destination account number is returned beyond the masked last four digits. Th
 
 This endpoint is the only path that can return funds from `unknown`, and it requires provider evidence. Version 1.0 reversed the debit automatically on failure, which is exactly the failure mode that pays a user twice when the bank has already transferred the money (R-02).
 
-### 25.5 E-67 — Read closed conversations of a quest `[Post-MVP / Not Yet Implemented]`
+### 25.5 E-67 — Read closed conversations of a quest
 
-`GET /api/quests/{id}/chat/history` — Quest Giver only — read surface for the reassignment rule (§14.2, R-08)
+`GET /api/v1/quests/{id}/chat/history/` — Quest Giver only — read surface for the reassignment rule (§14.2, R-08)
 
 **Response `200 OK`**
 
@@ -4120,7 +4187,7 @@ This endpoint is the only path that can return funds from `unknown`, and it requ
     {
       "conversation_id": "8b11…",
       "assignment_id": "a0c1…",
-      "adventurer": { "id": "7e02…", "full_name": "Dewi Lestari" },
+      "adventurer": { "id": "7e02…", "full_name": "dewi", "photo_url": null },
       "closed_at": "2026-10-19T16:40:00Z",
       "assignment_outcome": "adventurer_cancelled",
       "message_count": 34,
@@ -4130,7 +4197,11 @@ This endpoint is the only path that can return funds from `unknown`, and it requ
 }
 ```
 
-Messages are read through `GET /api/quests/{id}/chat?conversation_id=…`, and only the Quest Giver may pass a `conversation_id` that is closed. The current Adventurer never sees a previous assignment's conversation, and a previous Adventurer sees none at all, which is the revocation Spec §5.4 item 2 requires.
+Results are ordered by most recent closure and include empty assignments.
+`message_count` includes tombstones. `assignment_outcome` records the closing
+application status, with `withdrawn` exposed as `adventurer_cancelled`.
+
+Messages are read through `GET /api/v1/quests/{id}/chat/?conversation_id=…`, and only the Quest Giver may pass a `conversation_id` that is closed. The current Adventurer never sees a previous assignment's conversation, and a previous Adventurer sees none at all, which is the revocation Spec §5.4 item 2 requires.
 
 **Errors** — `401`, `403 FORBIDDEN_RESOURCE` (not the Quest Giver), `404 RESOURCE_NOT_FOUND`.
 
@@ -4231,6 +4302,8 @@ every field an operator needs.
 
 | Version | Date | Author | Changes |
 |---|---|---|---|
+| 1.22 | 25 December 2026 | Questly | E-39, E-40, E-46 and E-67 are live. Documents assignment pins, retry IDs, change pagination, read receipts, moderation and inbox delivery. |
+| 1.21 | 24 December 2026 | Questly | E-72 adds a one-time tip, giver-only `tip_amount`, `tip` ledger posting, `tip_sent` audit action and `tip_received` notification. |
 | 1.20 | 15 December 2026 | Gian Alharitz Ueldy Secondri | **Unverified duplicate registration recovery.** E-01 judges identifier duplicates against verified accounts only: re-registering on an unverified email updates that row's username, phone and password and resends the OTP (respecting the 60-second cooldown), and a username or phone held by a stale unverified row is cleared so a corrected registration succeeds. Verified email/username/phone remain refused with `VALIDATION_ERROR`. `purge_unverified_users` runs in the maintenance job to delete unverified accounts older than 24 hours. No route or response shape changed. |
 | 1.19 | 15 December 2026 | Gian Alharitz Ueldy Secondri | **Email OTP verification.** E-01 now creates an unverified account, sends a six-digit code, and returns `{email, verification_required: true}` with no tokens. New E-70 (`POST /api/v1/auth/verify-otp/`) confirms the code, sets `USER.is_email_verified`, and issues JWTs; new E-71 (`POST /api/v1/auth/resend-otp/`) resends with a 60-second cooldown and a generic response. E-02 refuses an unverified login with `403 EMAIL_NOT_VERIFIED` and sends a fresh code when allowed. New codes: `EMAIL_NOT_VERIFIED`, `OTP_INVALID`, `OTP_EXPIRED`, `OTP_COOLDOWN`. |
 | 1.18 | 15 December 2026 | Gian Alharitz Ueldy Secondri | §25.6.1 adds `account_number_full` to the owner-scoped saved-destination payload for the withdrawal screen's destination confirmation. `account_number` remains masked everywhere, and withdrawal history keeps the masked copy. No route changed. |

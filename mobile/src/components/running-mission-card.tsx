@@ -71,8 +71,6 @@ export function RunningMissionCard({
         {mission.title}
       </Text>
 
-      {/* Chat has no screen or endpoint behind it, so the card offers no chat
-          control rather than one that does nothing. */}
       <Pressable
         className="flex-row items-center justify-center gap-1.5 rounded-2xl bg-background px-4 py-3.5 active:opacity-85"
         onPress={onDetails}

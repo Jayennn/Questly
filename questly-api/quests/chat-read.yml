@@ -1,0 +1,34 @@
+info:
+  name: Read Chat Message
+  type: http
+  seq: 27
+
+http:
+  method: GET
+  url: "{{baseUrl}}/api/v1/quests/{{withdrawQuestId}}/chat/?mark_read=true"
+  auth:
+    type: bearer
+    token: "{{applicantOneToken}}"
+
+runtime:
+  scripts:
+    - type: tests
+      code: |-
+        test("the assigned Adventurer sees the message and records a receipt", function () {
+          expect(res.getStatus()).to.equal(200);
+          const data = res.getBody().data;
+          expect(data.conversation.id).to.equal(bru.getVar("chatConversationId"));
+          expect(data.conversation.is_read_only).to.equal(false);
+          expect(data.results[0].id).to.equal(bru.getVar("chatMessageId"));
+          expect(data.results[0].read_at).to.be.a("string");
+        });
+
+docs: |-
+  E-39. Opening the newest page marks the giver's message as read.
+
+settings:
+  encodeUrl: true
+  timeout: 0
+  followRedirects: true
+  maxRedirects: 5
+  forwardAuthorizationHeader: false

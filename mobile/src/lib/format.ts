@@ -88,6 +88,7 @@ export const EVENT_TYPE_LABELS: Record<LedgerEventType, string> = {
   top_up: "Top up",
   escrow_hold: "Held for a quest",
   escrow_release: "Escrow released",
+  tip: "Quest tip",
   commission: "Platform commission",
   escrow_refund: "Escrow refunded",
   withdrawal_reserve: "Withdrawal requested",

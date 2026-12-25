@@ -20,6 +20,7 @@ from typing import Any
 
 from django.core.management.base import BaseCommand, CommandParser
 
+from apps.chat import content
 from apps.quests.services import evidence
 from apps.users.services import avatars, documents
 
@@ -38,6 +39,7 @@ class Command(BaseCommand):
         sweeps = (
             ("ktp", documents),
             ("evidence", evidence),
+            ("chat", content),
             ("avatar", avatars),
         )
 

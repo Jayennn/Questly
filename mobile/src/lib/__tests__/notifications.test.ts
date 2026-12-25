@@ -69,6 +69,7 @@ describe("NOTIFICATION_PRESENTATION", () => {
       "quest_expired",
       "evidence_uploaded",
       "funds_released",
+      "tip_received",
       "new_rating",
       "verification_approved",
       "verification_rejected",
@@ -173,6 +174,12 @@ describe("notificationSummary", () => {
         notification("quest_cancelled", { ...base, cancelled_by: "admin" }),
       ),
     ).toContain("tim moderasi");
+  });
+
+  it("shows the tip amount and optional thanks", () => {
+    const tip = notification("tip_received", { amount: 5000, note: "Terima kasih!" });
+    expect(notificationSummary(tip)).toContain("Rp 5.000");
+    expect(notificationSummary(tip)).toContain("Terima kasih!");
   });
 
   it("formats the amounts the payload carries", () => {

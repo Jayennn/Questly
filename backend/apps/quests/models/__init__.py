@@ -24,6 +24,7 @@ from .quest import (
     LiveQuestManager,
     Quest,
 )
+from .tip import Tip
 
 __all__ = [
     "MAX_LEVEL",
@@ -35,4 +36,5 @@ __all__ = [
     "Quest",
     "QuestApplication",
     "QuestEvidence",
+    "Tip",
 ]

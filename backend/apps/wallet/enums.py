@@ -36,6 +36,7 @@ class EventType(models.TextChoices):
     TOP_UP = "top_up"
     ESCROW_HOLD = "escrow_hold"
     ESCROW_RELEASE = "escrow_release"
+    TIP = "tip"
     COMMISSION = "commission"
     ESCROW_REFUND = "escrow_refund"
     WITHDRAWAL_RESERVE = "withdrawal_reserve"

@@ -10,6 +10,7 @@ import {
 
 import { Screen, StatusBlock, TabHeader } from "@/components/layout";
 import { NotificationBell } from "@/components/notification-bell";
+import { QuestTip } from "@/components/quest-tip";
 import { Box } from "@/components/ui/box";
 import { HStack } from "@/components/ui/hstack";
 import { StyledImage } from "@/components/ui/interop";
@@ -351,14 +352,10 @@ function QuestRow({ quest, scope }: { quest: Quest; scope: QuestHistoryScope }) 
   const isActiveExecution =
     quest.status === "accepted" || quest.status === "in_progress";
 
-  return (
+  const details = (
     <Pressable
       onPress={openQuest}
-      className={`gap-3 rounded-3xl border p-4 active:opacity-85 ${
-        actionKind
-          ? "border-primary/30 bg-accent/35"
-          : "border-border bg-card"
-      }`}
+      className="gap-3 active:opacity-85"
       accessibilityRole="button"
       accessibilityLabel={`${quest.title}, ${STATUS_LABELS[quest.status]}`}
     >
@@ -578,6 +575,19 @@ function QuestRow({ quest, scope }: { quest: Quest; scope: QuestHistoryScope }) 
         </Text>
       </HStack>
     </Pressable>
+  );
+
+  return (
+    <VStack
+      className={`gap-3 rounded-3xl border p-4 ${
+        actionKind
+          ? "border-primary/30 bg-accent/35"
+          : "border-border bg-card"
+      }`}
+    >
+      {details}
+      <QuestTip quest={quest} />
+    </VStack>
   );
 }
 

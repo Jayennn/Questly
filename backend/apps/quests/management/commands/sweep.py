@@ -15,15 +15,15 @@ Deliberately **not** here: the gateway reconciliation. Each of those runs makes
 outbound calls to Xendit, and a network dependency must not be able to delay a
 quest from expiring. They have their own command and their own cadence.
 
-Lives in `apps/quests` because three of its four steps are quest transitions.
-The alternative — a new app for one command — is more structure than the problem
-deserves; the sanction step reaches across because it must.
+Pending chat images are reviewed last so provider latency cannot delay the
+expiry and payment decisions in this run.
 """
 
 from typing import Any
 
 from django.core.management.base import BaseCommand, CommandParser
 
+from apps.chat.services import pending_images, review_pending
 from apps.quests.services import (
     auto_release_enabled,
     auto_release_quests,
@@ -38,7 +38,7 @@ from config.errors import ServiceError
 
 
 class Command(BaseCommand):
-    help = "Run the scheduled quest, assignment, auto-release and sanction sweeps"
+    help = "Run quest, assignment, auto-release, sanction, verification and chat sweeps"
 
     def add_arguments(self, parser: CommandParser) -> None:
         parser.add_argument(
@@ -60,6 +60,7 @@ class Command(BaseCommand):
         self._run("quests auto-released", self._auto_release)
         self._run("sanctions expired", self._expire_sanctions)
         self._run("verifications expired", self._expire_verifications)
+        self._run("chat images reviewed", review_pending)
 
         if not auto_release_enabled():
             # Reported on the real run too, not only in a dry run: an operator
@@ -80,6 +81,7 @@ class Command(BaseCommand):
             ),
             "sanctions expired": self._due_sanctions(),
             "verifications expired": self._due_verifications(),
+            "chat images awaiting review": pending_images().count(),
         }
         total = sum(counts.values())
 

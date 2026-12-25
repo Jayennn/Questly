@@ -65,6 +65,7 @@ export const NOTIFICATION_PRESENTATION: Record<
     icon: "image-outline",
     tone: "info",
   },
+  tip_received: { label: "Tip Diterima", icon: "gift-outline", tone: "success" },
   funds_released: {
     label: "Pembayaran Diterima",
     icon: "cash-outline",
@@ -153,6 +154,14 @@ export function notificationTarget(
   }
 
   if (typeof questId === "string" && questId.length > 0) {
+    if (notification.type === "new_message" || notification.type === "message_removed") {
+      // An old notification must not mark a replacement runner's messages read.
+      const assignment = notification.payload.assignment_id;
+      return {
+        pathname: "/quest/[id]/chat",
+        params: typeof assignment === "string" ? { id: questId, assignment } : { id: questId },
+      };
+    }
     return { pathname: "/quest/[id]", params: { id: questId } };
   }
   return null;
@@ -227,6 +236,11 @@ export function notificationSummary(
       return title
         ? `Bukti pekerjaan telah diunggah untuk quest "${title}".`
         : "Bukti pekerjaan telah diunggah untuk quest Anda.";
+    case "tip_received": {
+      const amount = typeof payload.amount === "number" ? formatRupiah(payload.amount) : "";
+      const note = typeof payload.note === "string" ? ` “${payload.note}”` : "";
+      return `Tip ${amount} telah masuk ke dompet Anda.${note}`;
+    }
     case "funds_released": {
       const net = payload.adventurer_net;
       return typeof net === "number"
